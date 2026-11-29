@@ -121,6 +121,10 @@ struct EnergyView: View {
     @State private var showUsed = false
     /// Tap and hold on Charge Level (the page doesn't scroll meanwhile).
     @State private var chargeHold = false
+    /// Links the two graphs' paging.
+    @StateObject private var link = PagerLink()
+    /// Where the plot sits inside the graph (the same for every period).
+    @State private var plot = CGRect.zero
 
     init(store: EnergyStore, start: EnergyComponent = .all) {
         _store = ObservedObject(wrappedValue: store)
@@ -141,8 +145,27 @@ struct EnergyView: View {
         return store.flowTotal(from: r.start, to: r.end)
     }
 
+    private func graph(_ r: PeriodRange, _ o: Int, scale: EnergyScale?) -> EnergyChartView {
+        EnergyChartView(store: store, vehicle: vehicle, period: period, comp: comp, range: r,
+                        selection: o == offset ? $selection : .constant(nil), look: look,
+                        canHold: true, showUsed: showUsed, shared: scale,
+                        onPlot: { if plot != $0 { plot = $0 } })
+    }
+
+    /// One scale for everything on screen: both periods while between them, then fitted to the one shown.
+    private var scale: EnergyScale {
+        var on = link.visible
+        if !on.contains(offset) || on.count > 2 { on = offset...offset }
+        let all = on.map { o in
+            graph(PeriodRange.make(period, offset: o, firstDay: store.firstDay, stored: periodRaw), o, scale: nil).ownScale
+        }
+        if all.count == 1 { return all[0] }
+        return EnergyScale(lo: all.map(\.domain.lowerBound).min() ?? 0, hi: all.map(\.domain.upperBound).max() ?? 0)
+    }
+
     var body: some View {
         let t = total
+        let shared = scale
         ZStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
                 // Pinned: the title row, the totals and the graph down to the line under it; only what's below scrolls.
@@ -150,15 +173,33 @@ struct EnergyView: View {
                 header(t)
                     .padding(.horizontal, 20)
                     PeriodPager(period: period, stored: periodRaw, firstDay: store.firstDay, offset: $offset,
-                                held: selection != nil) { o, r in
-                        EnergyChartView(store: store, vehicle: vehicle, period: period, comp: comp, range: r,
-                                        selection: o == offset ? $selection : .constant(nil), look: look,
-                                        canHold: true, showUsed: showUsed)
+                                held: selection != nil, link: link) { o, r in
+                        graph(r, o, scale: shared)
                             .frame(height: 248)
                     }
                     .frame(height: 248)   // 22 pt shorter for the lower title: the line below stays put
                     .scrollClipDisabled()
                     .clipShape(OpenTopClip())   // the slide stays inside the graph; the reading box may rise above it
+                    // Gridlines, numbers and Import / Export stay put; only the curves and times slide.
+                    .background { scaleLayer(shared, lines: true) }
+                    .overlay { scaleLayer(shared, lines: false) }
+                    .overlay(alignment: .topLeading) {
+                        if comp == .grid || comp == .all || comp == .vehicle {
+                            VStack {
+                                Text(comp == .vehicle ? "Charge" : "Import")
+                                Spacer()
+                                // Only when the graph goes below zero.
+                                if shared.domain.lowerBound < 0 { Text(comp == .vehicle ? "Used" : "Export") }
+                            }
+                            .font(.app(size: 10)).foregroundStyle(TeslaDark.dim)
+                            .chartLabelGlow()
+                            .padding(.vertical, 4).padding(.leading, 6)
+                            .frame(height: plot.height, alignment: .top)
+                            .offset(y: plot.minY)
+                            .allowsHitTesting(false)
+                        }
+                    }
+                    .animation(.easeInOut(duration: 0.25), value: shared.domain)
                     .padding(.top, 18)
                 if let note = cover.note(day: period == .day, loading: store.loading), cover.have > 0 {
                     Text(note).font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel)
@@ -171,7 +212,7 @@ struct EnergyView: View {
                         if comp == .vehicle {
                             // Battery % in front of the charge limit, edge to edge (Tesla app).
                             ChargeLevelGraph(vehicle: vehicle, period: period, range: range,
-                                             offset: $offset, stored: periodRaw, firstDay: store.firstDay,
+                                             offset: $offset, stored: periodRaw, firstDay: store.firstDay, link: link,
                                              onHold: { chargeHold = $0 }, selection: $selection)
                             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.top, 16)
                                 .opacity(selection == nil ? 1 : 0.25)
@@ -257,6 +298,12 @@ struct EnergyView: View {
             // Vehicle: the car's use and battery % from Tessie (saved days aren't read again).
             if comp == .vehicle { await vehicle.ensure(period, range) }
         }
+    }
+
+    private func scaleLayer(_ s: EnergyScale, lines: Bool) -> some View {
+        EnergyScaleLayer(lo: s.domain.lowerBound, hi: s.domain.upperBound, scale: s,
+                         unit: period == .day ? "kW" : "kWh", plot: plot, lines: lines)
+            .allowsHitTesting(false)
     }
 
     // MARK: Header
@@ -521,7 +568,7 @@ struct EnergyView: View {
 // MARK: - The graph (one period at a time)
 
 /// Draws one period (a page of the pager); tap and hold, then move, to read the values at a point.
-private struct EnergyChartView: View {
+struct EnergyChartView: View {
     @ObservedObject var store: EnergyStore
     @ObservedObject var vehicle: VehicleHistory
     let period: ImpactPeriod
@@ -533,6 +580,9 @@ private struct EnergyChartView: View {
     var canHold = true
     /// Vehicle view: draw the car's own use below zero (default: charging only).
     var showUsed = false
+    /// The scale to draw to (nil: fitted to this period alone).
+    var shared: EnergyScale? = nil
+    var onPlot: (CGRect) -> Void = { _ in }
     /// Day view step in minutes (days saved coarser stay as saved).
     @AppStorage(EnergyGraphSetting.key) private var dayStep = 5
 
@@ -612,9 +662,10 @@ private struct EnergyChartView: View {
 
     var body: some View {
         let pts = points
-        let scale = yScale(pts)
-        chart(pts, scale)
+        chart(pts, shared ?? yScale(pts))
     }
+
+    var ownScale: EnergyScale { yScale(points) }
 
     // MARK: What each view stacks
 
@@ -800,34 +851,17 @@ private struct EnergyChartView: View {
         .chartXAxis { xAxis(pts) }
         .chartYScale(domain: scale.domain)
         .chartYAxis(.hidden)   // the scale is drawn inside the graph instead (Tesla app), so the graph runs edge to edge
-        .chartBackground { proxy in
-            GeometryReader { g in
-                Canvas { ctx, size in drawScale(proxy, g, scale, &ctx, size, lines: true) }
-            }
-        }
         .chartOverlay { proxy in
             GeometryReader { g in
+                let frame = proxy.plotFrame.map { g[$0] } ?? .zero
                 ZStack {
-                    Canvas { ctx, size in drawScale(proxy, g, scale, &ctx, size, lines: false) }
+                    Canvas { ctx, size in drawTimes(proxy, g, &ctx) }
                         .allowsHitTesting(false)
                     Rectangle().fill(Color.clear).contentShape(Rectangle())
                         .holdToRead { read($0, proxy, g) }
                 }
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            if comp == .grid || comp == .all || comp == .vehicle {
-                VStack {
-                    Text(comp == .vehicle ? "Charge" : "Import")
-                    Spacer()
-                    // Only when the graph goes below zero.
-                    if scale.domain.lowerBound < 0 { Text(comp == .vehicle ? "Used" : "Export") }
-                }
-                .font(.app(size: 10)).foregroundStyle(TeslaDark.dim)
-                .chartLabelGlow()
-                .padding(.vertical, 4).padding(.leading, 6)
-                .padding(.bottom, 22)
-                .allowsHitTesting(false)
+                .onAppear { if frame.height > 0 { onPlot(frame) } }
+                .onChange(of: frame) { _, f in if f.height > 0 { onPlot(f) } }
             }
         }
         .overlay {
@@ -837,16 +871,12 @@ private struct EnergyChartView: View {
         }
     }
 
-    /// The kW / kWh scale inside the graph, at the right edge (Tesla app): each number sits at the end of its
-    /// line (the line stops just short of it); the top one just under the top line, the bottom one just above
-    /// the bottom line. Lines behind the graph, numbers over it.
-    private func drawScale(_ proxy: ChartProxy, _ g: GeometryProxy, _ scale: EnergyScale,
-                           _ ctx: inout GraphicsContext, _ size: CGSize, lines: Bool) {
+    /// The time / day labels under the graph (they slide with their period).
+    private func drawTimes(_ proxy: ChartProxy, _ g: GeometryProxy, _ ctx: inout GraphicsContext) {
         guard let anchor = proxy.plotFrame else { return }
         let plot = g[anchor]
-        let unitName = isDay ? "kW" : "kWh"
         // Day: 6 AM, 12 PM, 6 PM centred under their dotted lines.
-        if isDay && !lines {
+        if isDay {
             for h in [6, 12, 18] {
                 let d = range.start.addingTimeInterval(Double(h) * 3600)
                 guard let px = proxy.position(forX: d) else { continue }
@@ -855,35 +885,11 @@ private struct EnergyChartView: View {
             }
         }
         // Bars: day / month labels centred under their own bars.
-        if !isDay && !lines {
+        if !isDay {
             for (d, label) in barLabels() {
                 guard let px = proxy.position(forX: d) else { continue }
                 let t = ctx.resolve(Text(label).font(.app(size: 11)).foregroundColor(TeslaDark.rowLabel))
                 ctx.draw(t, at: CGPoint(x: plot.minX + px, y: plot.maxY + 6), anchor: .top)
-            }
-        }
-        // Every line runs to the edge; its number sits just under it at the right. The bottom line has none.
-        var v = scale.domain.lowerBound
-        while v <= scale.domain.upperBound + 0.0001 {
-            defer { v += scale.step }
-            guard let py = proxy.position(forY: v) else { continue }
-            let y = plot.minY + py
-            let isTop = abs(v - scale.domain.upperBound) < 0.0001
-            let isBottom = abs(v - scale.domain.lowerBound) < 0.0001
-            if lines {
-                var p = Path()
-                p.move(to: CGPoint(x: plot.minX, y: y))
-                p.addLine(to: CGPoint(x: plot.maxX, y: y))
-                if abs(v) < 0.0001 && scale.domain.lowerBound < 0 {
-                    // The 0 line between import and export: dotted, in the gap between the bars (Tesla app).
-                    ctx.stroke(p, with: .color(Color.white.opacity(0.25)), style: StrokeStyle(lineWidth: 0.7, dash: [5, 4]))
-                } else {
-                    ctx.stroke(p, with: .color(Color.white.opacity(0.09)), lineWidth: 0.7)
-                }
-            } else if !isBottom {
-                let text = ctx.resolve(Text(scale.label(v, top: isTop, unit: unitName))
-                    .font(.app(size: 10.5)).foregroundColor(TeslaDark.rowLabel))
-                ctx.drawGlowing(text, at: CGPoint(x: plot.maxX - 4, y: y + 2), anchor: .topTrailing)
             }
         }
     }
@@ -1319,6 +1325,51 @@ extension GraphicsContext {
 extension View {
     func chartLabelGlow() -> some View {
         shadow(color: TeslaDark.bg, radius: 1.5).shadow(color: TeslaDark.bg, radius: 1.5).shadow(color: TeslaDark.bg, radius: 3)
+    }
+}
+
+/// The kW / kWh scale, at the right edge (Tesla app): fixed over the sliding graphs, gliding to a new range.
+private struct EnergyScaleLayer: View, Animatable {
+    var lo: Double
+    var hi: Double
+    let scale: EnergyScale
+    let unit: String
+    let plot: CGRect
+    let lines: Bool
+
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(lo, hi) }
+        set { lo = newValue.first; hi = newValue.second }
+    }
+
+    var body: some View {
+        Canvas { ctx, _ in
+            let span = hi - lo
+            guard plot.height > 0, span > 0 else { return }
+            var v = scale.domain.lowerBound
+            while v <= scale.domain.upperBound + 0.0001 {
+                defer { v += scale.step }
+                let y = plot.minY + plot.height * CGFloat((hi - v) / span)
+                guard y >= plot.minY - 1, y <= plot.maxY + 1 else { continue }
+                let isTop = abs(v - scale.domain.upperBound) < 0.0001
+                let isBottom = abs(v - scale.domain.lowerBound) < 0.0001
+                if lines {
+                    var p = Path()
+                    p.move(to: CGPoint(x: plot.minX, y: y))
+                    p.addLine(to: CGPoint(x: plot.maxX, y: y))
+                    if abs(v) < 0.0001 && scale.domain.lowerBound < 0 {
+                        // The 0 line between import and export: dotted (Tesla app).
+                        ctx.stroke(p, with: .color(Color.white.opacity(0.25)), style: StrokeStyle(lineWidth: 0.7, dash: [5, 4]))
+                    } else {
+                        ctx.stroke(p, with: .color(Color.white.opacity(0.09)), lineWidth: 0.7)
+                    }
+                } else if !isBottom {
+                    let text = ctx.resolve(Text(scale.label(v, top: isTop, unit: unit))
+                        .font(.app(size: 10.5)).foregroundColor(TeslaDark.rowLabel))
+                    ctx.drawGlowing(text, at: CGPoint(x: plot.maxX - 4, y: y + 2), anchor: .topTrailing)
+                }
+            }
+        }
     }
 }
 

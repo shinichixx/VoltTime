@@ -351,6 +351,7 @@ struct ChargeLevelGraph: View {
     @Binding var offset: Int
     var stored = ""
     var firstDay: Date? = nil
+    var link: PagerLink? = nil
     var onHold: (Bool) -> Void = { _ in }
     /// The time being read, shared with the usage graph above: holding either graph sets it, and both show it.
     @Binding var selection: Date?
@@ -391,10 +392,23 @@ struct ChargeLevelGraph: View {
             .padding(.top, 18)
             if !folded {
                 PeriodPager(period: period, stored: stored, firstDay: firstDay, offset: $offset,
-                            held: holding) { o, r in
+                            held: holding, link: link) { o, r in
                     page(o, r)
                 }
                 .frame(height: 142)
+                .overlay(alignment: .top) {   // the scale stays put while the periods slide
+                    VStack(alignment: .trailing) {
+                        Text("100%").chartLabelGlow().padding(.top, 6)
+                        Spacer()
+                        Text("0").chartLabelGlow().padding(.bottom, 4)
+                    }
+                    .font(.app(size: 10.5, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    .padding(.trailing, 6)
+                    .frame(height: 112)
+                    .padding(.top, 10)
+                    .allowsHitTesting(false)
+                }
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -530,14 +544,6 @@ struct ChargeLevelGraph: View {
                              with: .color(big ? .white : Color(white: 0.45)))
                 }
             }
-        }
-        .overlay(alignment: .topTrailing) {
-            Text("100%").font(.app(size: 10.5, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
-                .chartLabelGlow().padding(.trailing, 6).padding(.top, 6)
-        }
-        .overlay(alignment: .bottomTrailing) {
-            Text("0").font(.app(size: 10.5, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
-                .chartLabelGlow().padding(.trailing, 6).padding(.bottom, 4)
         }
         .overlay {
             GeometryReader { g in
