@@ -1110,6 +1110,7 @@ struct RemindersPage: View {
                                 .labelsHidden()
                         }
                         .modifier(SwipeToDelete(enabled: model.reminderTimes.count > 1) { model.removeReminder(at: i) })
+                        .id("\(i)|\(model.reminderTimes.count)")   // shut again after a delete
                     }
                     if model.reminderTimes.count < 6 {
                         Button { model.addReminder() } label: {

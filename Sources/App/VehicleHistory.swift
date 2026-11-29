@@ -347,11 +347,10 @@ final class VehicleHistory: ObservableObject {
 struct ChargeLevelGraph: View {
     @ObservedObject var vehicle: VehicleHistory
     let period: ImpactPeriod
-    let range: PeriodRange
-    /// Changes with the period on screen: the graph slides out and the next one slides in (as the graph above).
-    var slideID = ""
-    var forward = false
-    var swipe: (Int) -> Void = { _ in }
+    var range: PeriodRange
+    @Binding var offset: Int
+    var stored = ""
+    var firstDay: Date? = nil
     var onHold: (Bool) -> Void = { _ in }
     /// The time being read, shared with the usage graph above: holding either graph sets it, and both show it.
     @Binding var selection: Date?
@@ -391,31 +390,36 @@ struct ChargeLevelGraph: View {
             .padding(.horizontal, 20)
             .padding(.top, 18)
             if !folded {
-                ZStack {
-                    VStack(spacing: 0) {
-                        graph
-                            .frame(height: 112)
-                            .padding(.top, 10)
-                        labels.padding(.top, 6)
-                    }
-                    .id(slideID)
-                    .transition(.asymmetric(insertion: .move(edge: forward ? .trailing : .leading),
-                                            removal: .move(edge: forward ? .leading : .trailing)))
+                PeriodPager(period: period, stored: stored, firstDay: firstDay, offset: $offset,
+                            held: holding) { o, r in
+                    page(o, r)
                 }
-                .clipped()
+                .frame(height: 142)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .clipped()
-        .onChange(of: slideID) { _, _ in endHold() }
+        .onChange(of: offset) { _, _ in endHold() }
+    }
+
+    /// One period's graph and time labels; only the one on screen shows the reading line.
+    private func page(_ o: Int, _ r: PeriodRange) -> some View {
+        var c = self
+        c.range = r
+        if o != offset { c._selection = .constant(nil) }
+        return VStack(spacing: 0) {
+            c.graph
+                .frame(height: 112)
+                .padding(.top, 10)
+            c.labels.padding(.top, 6)
+        }
     }
 
     private func endHold() {
         if holding { holding = false; selection = nil; onHold(false) }
     }
 
-    /// Touch on the graph: tap and hold (then move) reads the charge, a sideways swipe turns the page; a vertical
-    /// drag isn't taken, so the page scrolls from here too.
+    /// Tap and hold (then move) reads the charge; swipes are left to the pager and the page.
     private func touched(_ x: CGFloat?, width: CGFloat) {
         guard let x else { endHold(); return }
         let f = min(max(x / max(width, 1), 0), 1)
@@ -538,7 +542,8 @@ struct ChargeLevelGraph: View {
         .overlay {
             GeometryReader { g in
                 ZStack {
-                    ChargeTouch(onHold: { touched($0, width: g.size.width) }, onSwipe: swipe)
+                    Color.clear.contentShape(Rectangle())
+                        .holdToRead { touched($0, width: g.size.width) }
                     holdLayer(g.size, p)
                 }
             }
@@ -574,61 +579,5 @@ struct ChargeLevelGraph: View {
             }
         }
         .frame(height: 14)
-    }
-}
-
-/// UIKit touch layer for the Charge Level graph: a long press that follows the finger, and a pan that only starts
-/// for a sideways move (so a vertical drag goes on to scroll the page, and both can run beside the scroll view).
-struct ChargeTouch: UIViewRepresentable {
-    var onHold: (CGFloat?) -> Void
-    var onSwipe: (Int) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeUIView(context: Context) -> UIView {
-        let v = UIView()
-        v.backgroundColor = .clear
-        let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pressed(_:)))
-        press.minimumPressDuration = 0.25
-        press.allowableMovement = 12
-        press.delegate = context.coordinator
-        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.panned(_:)))
-        pan.delegate = context.coordinator
-        v.addGestureRecognizer(press)
-        v.addGestureRecognizer(pan)
-        return v
-    }
-
-    func updateUIView(_ uiView: UIView, context: Context) { context.coordinator.parent = self }
-
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var parent: ChargeTouch
-        init(_ p: ChargeTouch) { parent = p }
-
-        @objc func pressed(_ g: UILongPressGestureRecognizer) {
-            switch g.state {
-            case .began, .changed: parent.onHold(g.location(in: g.view).x)
-            case .ended, .cancelled, .failed: parent.onHold(nil)
-            default: break
-            }
-        }
-
-        @objc func panned(_ g: UIPanGestureRecognizer) {
-            guard g.state == .ended else { return }
-            let t = g.translation(in: g.view)
-            guard abs(t.x) > 50, abs(t.x) > abs(t.y) * 1.4 else { return }
-            parent.onSwipe(t.x < 0 ? 1 : -1)   // finger to the left: the next (later) period
-        }
-
-        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-            guard let pan = g as? UIPanGestureRecognizer else { return true }
-            let v = pan.velocity(in: pan.view)
-            return abs(v.x) > abs(v.y) * 1.4
-        }
-
-        func gestureRecognizer(_ a: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith b: UIGestureRecognizer) -> Bool {
-            // The page's own scroll may run beside ours; our press and pan never run together.
-            !(a.view === b.view)
-        }
     }
 }

@@ -360,9 +360,9 @@ final class S3XYLink: ObservableObject {
     }
 }
 
-// MARK: - Graph with press-and-slide
+// MARK: - Graph with touch-and-hold
 
-/// A line over time. Press and slide to see the value and date at that point; "start" and "Today" at the ends.
+/// A line over time. Touch and hold, then slide, to see the value and date at that point; "start" and "Today" at the ends.
 struct HistoryGraph: View {
     struct Point: Identifiable { let id = UUID(); let date: Date; let value: Double }
     let points: [Point]
@@ -417,15 +417,11 @@ struct HistoryGraph: View {
                     }
                 }
                 .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { v in
-                            guard !points.isEmpty else { return }
-                            let x = min(max(v.location.x, 0), w)
-                            scrub = points.indices.min { abs(xy(points[$0]).x - x) < abs(xy(points[$1]).x - x) }
-                        }
-                        .onEnded { _ in scrub = nil }
-                )
+                .holdToRead { at in
+                    guard let at, !points.isEmpty else { scrub = nil; return }
+                    let x = min(max(at, 0), w)
+                    scrub = points.indices.min { abs(xy(points[$0]).x - x) < abs(xy(points[$1]).x - x) }
+                }
             }
             HStack {
                 Text(startLabel); Spacer(); Text("Today").padding(.trailing, 34)

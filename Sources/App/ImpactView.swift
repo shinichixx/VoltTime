@@ -32,7 +32,7 @@ struct ImpactView: View {
     @State private var showOffsetInfo = false
     @State private var showCarInfo = false
     @AppStorage("impact.touPeak") private var touPeak = true
-    @State private var forward = false
+    @State private var heights: [String: CGFloat] = [:]
 
     private var period: ImpactPeriod { ImpactPeriod(stored: periodRaw) ?? .month }
 
@@ -43,8 +43,7 @@ struct ImpactView: View {
         let _ = tariffRev   // redraw when a rate changes
         let r = PeriodRange.make(period, offset: offset, firstDay: model.firstDay, stored: periodRaw)
         let n = model.impactNumbers(period, r)   // worked out once, kept until the data or rates change
-        let t = n.total, cover = n.coverage
-        let empty = cover.have == 0 && !model.loading
+        let cover = n.coverage
         ScrollView {
             VStack(spacing: 10) {
                 if model.curves.isEmpty && model.loading {
@@ -54,30 +53,25 @@ struct ImpactView: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 200)
                 } else {
-                    // Swipe the cards for the previous / next period; they slide in from that side.
+                    // Swipe the cards for the previous / next period (iOS paging).
                     if let note = cover.note(day: period == .day, loading: model.loading) {
                         Text(note).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
                     }
-                    ZStack {
-                        LazyVStack(spacing: 10) {
-                            selfPoweredCard(t)
-                            if !empty { touCard(n.tou).onAppear { rateDay = min(r.end.addingTimeInterval(-1), Date()) }.onChange(of: r.end) { _, end in rateDay = min(end.addingTimeInterval(-1), Date()) } }
-                            if !empty { valueCard(r, n.bars) }
-                            if !empty {   // nothing recorded: no zeros that look like readings
-                                offsetCard(t)
-                                carCard(t)
-                                carbonCard(t)
-                            }
-                            SolarForecastCard(model: model, period: period, range: r)
-                        }
-                        .id("\(periodRaw)|\(offset)")
-                        .transition(.asymmetric(insertion: .move(edge: forward ? .trailing : .leading),
-                                                removal: .move(edge: forward ? .leading : .trailing)))
+                    PeriodPager(period: period, stored: periodRaw, firstDay: model.firstDay, offset: $offset) { o, pr in
+                        cards(pr)
+                            .padding(.horizontal, 16)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .background(GeometryReader { g in
+                                Color.clear
+                                    .onAppear { heights["\(periodRaw)|\(o)"] = g.size.height }
+                                    .onChange(of: g.size.height) { _, h in heights["\(periodRaw)|\(o)"] = h }
+                            })
                     }
-                    .clipped()
-                    .contentShape(Rectangle())
-                    .sidewaysSwipe { step($0, r) }
+                    .frame(height: heights["\(periodRaw)|\(offset)"] ?? 1400, alignment: .top)
+                    .padding(.horizontal, -16)
+                    .onAppear { rateDay = min(r.end.addingTimeInterval(-1), Date()) }
+                    .onChange(of: r.end) { _, end in rateDay = min(end.addingTimeInterval(-1), Date()) }
                 }
                 if let msg = model.message {
                     Text(msg).font(.app(size: 11)).foregroundStyle(TeslaDark.importing)
@@ -104,13 +98,21 @@ struct ImpactView: View {
         .task { await model.refresh() }
     }
 
-    /// One swipe, one period; can't go past today or before the first recorded day.
-    private func step(_ by: Int, _ r: PeriodRange) {
-        guard period.steps else { return }
-        if by < 0 { guard model.firstDay.map({ r.start > $0 }) ?? false else { return } }
-        else { guard offset < 0 else { return } }
-        forward = by > 0
-        DispatchQueue.main.async { withAnimation(.easeInOut(duration: 0.28)) { offset += by } }
+    /// One period's cards (a page of the pager).
+    private func cards(_ r: PeriodRange) -> some View {
+        let n = model.impactNumbers(period, r)
+        let t = n.total, empty = n.coverage.have == 0 && !model.loading
+        return VStack(spacing: 10) {
+            selfPoweredCard(t)
+            if !empty {
+                touCard(n.tou)
+                valueCard(r, n.bars)
+                offsetCard(t)   // nothing recorded: no zeros that look like readings
+                carCard(t)
+                carbonCard(t)
+            }
+            SolarForecastCard(model: model, period: period, range: r)
+        }
     }
 
     // MARK: Cards (Tesla app style: bold white title, big figure, thin dividers)

@@ -408,48 +408,41 @@ struct TBatteryBar: View {
     }
 }
 
-/// Swipe a row left to show a red Delete button (works inside a ScrollView).
+/// Swipe a row left to show a red Delete button: an iOS sideways scroll that snaps open or shut and bounces.
 struct SwipeToDelete: ViewModifier {
     let enabled: Bool
     let onDelete: () -> Void
-    @State private var x: CGFloat = 0
-    @State private var open = false
-    private let width: CGFloat = 86
 
     func body(content: Content) -> some View {
-        ZStack(alignment: .trailing) {
-            if x < 0 {
-                Button {
-                    withAnimation(.easeOut(duration: 0.2)) { x = 0; open = false }
-                    onDelete()
-                } label: {
-                    Text("Delete").font(.app(size: 15, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: max(width, -x))
-                        .frame(maxHeight: .infinity)
-                        .background(Theme.rouge)
-                }
-                .buttonStyle(.plain)
-            }
-            content
-                .background(TSurface.page)
-                .offset(x: x)
-        }
-        .clipped()
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 18)
-                .onChanged { g in
-                    guard enabled, abs(g.translation.width) > abs(g.translation.height) * 1.5 else { return }
-                    x = min(0, max(-width * 1.4, g.translation.width + (open ? -width : 0)))
-                }
-                .onEnded { g in
-                    guard enabled else { return }
-                    let target = g.translation.width + (open ? -width : 0)
-                    withAnimation(.spring(duration: 0.25)) {
-                        open = target < -width / 2
-                        x = open ? -width : 0
+        if enabled {
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    content.containerRelativeFrame(.horizontal)
+                    Button(action: onDelete) {
+                        Text("Delete").font(.app(size: 15, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: SwipeSnap.width)
+                            .frame(maxHeight: .infinity)
+                            .background(Theme.rouge)
                     }
+                    .buttonStyle(.plain)
                 }
-        )
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(SwipeSnap())
+            .scrollBounceBehavior(.always, axes: .horizontal)
+        } else {
+            content
+        }
+    }
+}
+
+private struct SwipeSnap: ScrollTargetBehavior {
+    static let width: CGFloat = 86
+
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        let x = target.rect.origin.x
+        if x > 0 && x < Self.width { target.rect.origin.x = x > Self.width / 2 ? Self.width : 0 }
     }
 }
 

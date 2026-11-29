@@ -105,8 +105,6 @@ struct EnergyView: View {
     @State private var compRaw: String
     /// 0 = the current day / week / month / year, -1 = the one before, …
     @State private var offset = 0
-    /// Which way the last swipe went (the graph slides in from that side).
-    @State private var forward = false
     /// Tap and hold on the graph: the time (or bar) being read.
     @State private var selection: Date?
     /// Table-row filter and the eye (reset each time Energy opens).
@@ -137,19 +135,6 @@ struct EnergyView: View {
     private var cover: Coverage { store.coverage(range) }
     /// Nothing recorded at all: show "–", not 0 (which would look like a real reading).
     private var noData: Bool { cover.have == 0 && !store.loading }
-    private var canBack: Bool { period.steps && (store.firstDay.map { range.start > $0 } ?? false) }
-    private var canForward: Bool { period.steps && offset < 0 }
-
-    /// One swipe, one period: the old graph slides out and the next one slides in.
-    private func step(_ by: Int) {
-        guard by < 0 ? canBack : canForward else { return }
-        forward = by > 0
-        selection = nil
-        DispatchQueue.main.async {   // the leaving graph picks up the new direction first
-            withAnimation(.easeInOut(duration: 0.28)) { offset += by }
-        }
-    }
-
     private var total: EnergyFlow {
         let r = range
         if period == .day { return store.flow(r.start) ?? EnergyFlow() }
@@ -164,14 +149,15 @@ struct EnergyView: View {
                 titleRow.padding(.horizontal, 20)
                 header(t)
                     .padding(.horizontal, 20)
-                    ZStack {
-                        EnergyChartView(store: store, vehicle: vehicle, period: period, comp: comp, range: range, swipe: step,
-                                        selection: $selection, look: look, canHold: true, showUsed: showUsed)
-                            .id("\(periodRaw)|\(offset)")
-                            .transition(.asymmetric(insertion: .move(edge: forward ? .trailing : .leading),
-                                                    removal: .move(edge: forward ? .leading : .trailing)))
+                    PeriodPager(period: period, stored: periodRaw, firstDay: store.firstDay, offset: $offset,
+                                held: selection != nil) { o, r in
+                        EnergyChartView(store: store, vehicle: vehicle, period: period, comp: comp, range: r,
+                                        selection: o == offset ? $selection : .constant(nil), look: look,
+                                        canHold: true, showUsed: showUsed)
+                            .frame(height: 248)
                     }
                     .frame(height: 248)   // 22 pt shorter for the lower title: the line below stays put
+                    .scrollClipDisabled()
                     .clipShape(OpenTopClip())   // the slide stays inside the graph; the reading box may rise above it
                     .padding(.top, 18)
                 if let note = cover.note(day: period == .day, loading: store.loading), cover.have > 0 {
@@ -185,7 +171,7 @@ struct EnergyView: View {
                         if comp == .vehicle {
                             // Battery % in front of the charge limit, edge to edge (Tesla app).
                             ChargeLevelGraph(vehicle: vehicle, period: period, range: range,
-                                             slideID: "\(periodRaw)|\(offset)", forward: forward, swipe: step,
+                                             offset: $offset, stored: periodRaw, firstDay: store.firstDay,
                                              onHold: { chargeHold = $0 }, selection: $selection)
                             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.top, 16)
                                 .opacity(selection == nil ? 1 : 0.25)
@@ -262,7 +248,7 @@ struct EnergyView: View {
         .teslaPage(comp.pageTitle, tesla: true)
         .onChange(of: compRaw) { _, _ in look.focus = []; showUsed = false; showBreakdown = false }   // back to charging only from another view
         .onChange(of: periodRaw) { _, _ in look.focus = [] }
-        .onChange(of: offset) { _, _ in look.focus = [] }
+        .onChange(of: offset) { _, _ in look.focus = []; selection = nil }
         .task(id: "\(periodRaw)|\(offset)") {
             // Saved days show at once; this only tops up today / missing days (at most once a minute).
             await store.refresh()
@@ -534,15 +520,13 @@ struct EnergyView: View {
 
 // MARK: - The graph (one period at a time)
 
-/// Draws only the period on screen. A sideways swipe asks the page for the next / previous period (it slides in);
-/// tap and hold, then move, to read the values at a point.
+/// Draws one period (a page of the pager); tap and hold, then move, to read the values at a point.
 private struct EnergyChartView: View {
     @ObservedObject var store: EnergyStore
     @ObservedObject var vehicle: VehicleHistory
     let period: ImpactPeriod
     let comp: EnergyComponent
     let range: PeriodRange
-    let swipe: (Int) -> Void
     @Binding var selection: Date?
     var look = EnergyLook()
     /// Day view: holding only works with the page at the top (the box would hide under the pinned row).
@@ -827,7 +811,7 @@ private struct EnergyChartView: View {
                     Canvas { ctx, size in drawScale(proxy, g, scale, &ctx, size, lines: false) }
                         .allowsHitTesting(false)
                     Rectangle().fill(Color.clear).contentShape(Rectangle())
-                        .simultaneousGesture(gestures(proxy, g))
+                        .holdToRead { read($0, proxy, g) }
                 }
             }
         }
@@ -938,30 +922,13 @@ private struct EnergyChartView: View {
         return out
     }
 
-    /// Tap and hold (then move) reads values; otherwise a sideways swipe turns the page.
-    private func gestures(_ proxy: ChartProxy, _ g: GeometryProxy) -> some Gesture {
-        let hold = LongPressGesture(minimumDuration: 0.25, maximumDistance: 12)
-            .sequenced(before: DragGesture(minimumDistance: 0))
-        let flick = DragGesture(minimumDistance: 18)
-        return hold.exclusively(before: flick)
-            .onChanged { v in
-                if canHold, case .first(let s) = v, case .second(true, let d?) = s {
-                    let x = d.location.x - (proxy.plotFrame.map { g[$0].minX } ?? 0)
-                    if let raw = proxy.value(atX: x, as: Date.self), let hit = hitPoint(raw, points) {
-                        if selection != hit.date { selection = hit.date }
-                    }
-                }
-            }
-            .onEnded { v in
-                switch v {
-                case .first:
-                    selection = nil
-                case .second(let d):
-                    let w = d.translation.width, h = d.translation.height
-                    guard abs(w) > 50, abs(w) > abs(h) * 1.4 else { return }
-                    swipe(w < 0 ? 1 : -1)   // finger to the left: the next (later) period
-                }
-            }
+    /// Tap and hold (then move) reads values; a swipe is left to the pager.
+    private func read(_ x: CGFloat?, _ proxy: ChartProxy, _ g: GeometryProxy) {
+        guard let x else { selection = nil; return }
+        let px = x - (proxy.plotFrame.map { g[$0].minX } ?? 0)
+        if canHold, let raw = proxy.value(atX: px, as: Date.self), let hit = hitPoint(raw, points) {
+            if selection != hit.date { selection = hit.date }
+        }
     }
 
     @AxisContentBuilder private func xAxis(_ pts: [FlowPoint]) -> some AxisContent {
