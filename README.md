@@ -24,7 +24,7 @@ Dark, Tesla-app style. Three pages, swiped left and right (no tab bar):
     Energy page; each refresh only fetches today, yesterday and anything missing.
   - Energy and Impact always open on **Day / Today** from My Home. Tapping the house photo opens Energy too:
     car → Vehicle (only when the photo shows the car), solar roofs → Solar, windows → Home, grid wire → Grid.
-  - **Settings** – *Utility Rate Plan* (Tesla-style Summary: schedules, buy / sell prices; Rate Components with this month's AFA, AFA History)
+  - **Settings** – *Utility Rate Plan* (Tesla-style Summary: schedules, buy / sell prices; Pricing › Edit opens Monthly AFA with Previous months; Rate Components is read-only)
     and *Vehicle Charging*: *Charging mode* (Off / Routine / Excess Solar / Fast, sets `input_select.tesla_charging_mode`;
     the HA "Tesla Charging – Controller" automation still does the work), *Charging start time* (Routine only:
     location tomorrow GPS 73% / TSET 63% / Others, ready time, start time) → *Charge details* (duration, energy,

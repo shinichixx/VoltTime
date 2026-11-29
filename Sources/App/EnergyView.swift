@@ -171,7 +171,7 @@ struct EnergyView: View {
                             .transition(.asymmetric(insertion: .move(edge: forward ? .trailing : .leading),
                                                     removal: .move(edge: forward ? .leading : .trailing)))
                     }
-                    .frame(height: 270)
+                    .frame(height: 248)   // 22 pt shorter for the lower title: the line below stays put
                     .clipShape(OpenTopClip())   // the slide stays inside the graph; the reading box may rise above it
                     .padding(.top, 18)
                 if let note = cover.note(day: period == .day, loading: store.loading), cover.have > 0 {
@@ -259,7 +259,7 @@ struct EnergyView: View {
             EnergyTabBar(selected: Binding(get: { comp }, set: { compRaw = $0.rawValue; selection = nil }))
                 .padding(.bottom, 6)
         }
-        .teslaPage(comp.pageTitle)
+        .teslaPage(comp.pageTitle, tesla: true)
         .onChange(of: compRaw) { _, _ in look.focus = []; showUsed = false; showBreakdown = false }   // back to charging only from another view
         .onChange(of: periodRaw) { _, _ in look.focus = [] }
         .onChange(of: offset) { _, _ in look.focus = [] }
