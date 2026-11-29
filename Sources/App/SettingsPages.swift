@@ -266,7 +266,6 @@ struct PylonGlyph: View {
     }
 }
 
-/// Settings → Utility Rate Plan: this month's rates and each month's AFA.
 /// A month's AFA rate and threshold, with the unit inside each field.
 private struct AFAEditor: View {
     let title: String
@@ -355,124 +354,224 @@ private struct AFAEditor: View {
     }
 }
 
+/// Settings → Utility Rate Plan, laid out like the Tesla app's rate plan "Summary".
 struct UtilityRatePlanPage: View {
     let firstDay: Date?
     @AppStorage(Tariff.revKey) private var tariffRev = 0
-    @State private var editing: Date?
-    @State private var text = ""
-    @State private var limit = ""
 
-    /// This month back to the first month with energy data (or the earliest AFA seed).
-    private var months: [Date] {
-        let cal = Calendar.current
-        let now = cal.dateInterval(of: .month, for: Date())?.start ?? Date()
-        let first = firstDay.flatMap { cal.dateInterval(of: .month, for: $0)?.start } ?? now
-        var out: [Date] = [], m = now
-        while m >= first, out.count < 240 {
-            out.append(m)
-            guard let p = cal.date(byAdding: .month, value: -1, to: m) else { break }
-            m = p
-        }
-        return out.isEmpty ? [now] : out
-    }
-
-    private func name(_ d: Date) -> String { d.formatted(.dateTime.month(.wide).year().locale(Num.en)) }
-    private func two(_ v: Double) -> String { String(format: "%.2f", v) }
+    private let green = Color(red: 52 / 255, green: 199 / 255, blue: 89 / 255)
+    private let red = Color(red: 1, green: 59 / 255, blue: 59 / 255)
 
     var body: some View {
         let _ = tariffRev   // redraw when a rate changes
         let r = Tariff.rates()
+        let month = Date().formatted(.dateTime.month(.wide).year().locale(Num.en))
         ScrollView {
             VStack(spacing: 0) {
-                TCaption(text: "TNB Domestic ToU · NEM 3.0", trailing: name(Date()))
-                HStack {
-                    Text("RM/kWh").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Import").frame(width: 72, alignment: .trailing)
-                    Text("Export").frame(width: 72, alignment: .trailing)
-                }
-                .font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
-                .padding(.horizontal, 20).padding(.vertical, 8)
-                rateRow("Peak", "Mon–Fri 2pm–10pm", r.importPeak, r.exportPeak)
-                rateRow("Off-peak", "Other hours, weekends and public holidays", r.importOff, r.exportOff)
+                RateHeader(title: "Weekday Schedule") { EmptyView() }.padding(.top, 25)
+                bar(peak: true).padding(.top, 19)
+                legend(red, "Peak", "14:00 - 22:00").padding(.top, 8)
+                legend(green, "Off-Peak", "22:00 - 14:00").padding(.top, 1)
 
-                TCaption(text: "Monthly AFA and threshold")
-                ForEach(months, id: \.self) { m in
-                    let saved = Tariff.recordedAFA(m)
-                    Button {
-                        text = saved.map(two) ?? ""
-                        limit = String(Int(Tariff.threshold(m)))
-                        editing = m
-                    } label: {
-                        TRow(name(m), subtitle: "Threshold \(Int(Tariff.threshold(m))) kWh"
-                             + (saved == nil ? " · AFA using \(two(Tariff.afa(m)))" : "")) {
-                            HStack(spacing: 8) {
-                                if let saved {
-                                    Text("\(two(saved)) sen").font(.app(size: 15)).foregroundStyle(.white)
-                                } else {
-                                    Text("Record").font(.app(size: 14)).foregroundStyle(Color(red: 0.24, green: 0.55, blue: 1))
-                                }
-                                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(TeslaDark.dim)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
+                RateHeader(title: "Weekend & Holiday Schedule") {
+                    NavigationLink { PublicHolidaysPage() } label: { RateEditLabel() }
                 }
+                .padding(.top, 27)
+                bar(peak: false).padding(.top, 18)
+                legend(green, "Off-Peak", "0:00 - 0:00").padding(.top, 9)
 
-                TCaption(text: "Calendar")
-                NavigationLink { PublicHolidaysPage() } label: {
-                    TRow("Public holidays", last: true) {
-                        HStack(spacing: 8) {
-                            let y = Calendar(identifier: .gregorian).component(.year, from: Date())
-                            Text("\(Holiday.allCases.filter { Tariff.holidayDate($0, y) != nil }.count) of \(Holiday.allCases.count)")
-                                .font(.app(size: 15)).foregroundStyle(.white)
-                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(TeslaDark.dim)
-                        }
-                    }
+                RateHeader(title: "Pricing · \(month)") {
+                    NavigationLink { RateComponentsPage(firstDay: firstDay) } label: { RateEditLabel() }
                 }
-                .buttonStyle(.plain)
-
-                TCaption(text: "Rates")
-                NavigationLink { RateComponentsPage() } label: {
-                    TRow("Rate components", last: true) {
-                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(TeslaDark.dim)
-                    }
-                }
-                .buttonStyle(.plain)
-                TFootnote(text: "Solar used is valued at the import rate. Export offsets the month's off-peak import at the off-peak export rate, then the rest at the peak export rate. Impact leaves out the energy efficiency incentive; Utility Bill (Energy page) includes it.",
-                          color: TeslaDark.dim)
-                Spacer(minLength: 40)
+                .padding(.top, 27)
+                price(green, "Off-Peak", r.importOff, r.exportOff).padding(.top, 21)
+                price(red, "Peak", r.importPeak, r.exportPeak).padding(.top, 15)
             }
+            .padding(.horizontal, 30.3)
+            .padding(.bottom, 24)
         }
-        .teslaPage("Utility Rate Plan", black: true)
-        .overlay {
-            if let m = editing {
-                AFAEditor(title: name(m), text: $text, limit: $limit, cancel: { editing = nil }) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            NavigationLink { RateComponentsPage(firstDay: firstDay) } label: {
+                Text("Rate Components").font(.app(size: 12.5, weight: .semibold)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).frame(height: 44)
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color(red: 44 / 255, green: 44 / 255, blue: 47 / 255), lineWidth: 1.7))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 30.3)
+            .padding(.top, 8).padding(.bottom, 22)
+            .background(TSurface.page)
+        }
+        .teslaPage("Summary", black: true, tesla: true)
+    }
+
+    /// 24-hour bar; the weekday peak is 14:00–22:00.
+    private func bar(peak: Bool) -> some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(green).frame(height: 8)
+                if peak {
+                    Rectangle().fill(red).frame(width: g.size.width * 8 / 24, height: 16)
+                        .offset(x: g.size.width * 14 / 24)
+                }
+            }
+            .frame(width: g.size.width, height: g.size.height, alignment: .leading)
+        }
+        .frame(height: 16)
+        .accessibilityHidden(true)
+    }
+
+    private func dot(_ c: Color) -> some View { Circle().fill(c).frame(width: 8, height: 8) }
+
+    private func legend(_ c: Color, _ name: String, _ hours: String) -> some View {
+        HStack(spacing: 8) {
+            dot(c)
+            Text(name)
+            Spacer()
+            Text(hours)
+        }
+        .font(.app(size: 12.7, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
+        .frame(height: 24)
+    }
+
+    private func price(_ c: Color, _ name: String, _ buy: Double, _ sell: Double) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) { dot(c); Text(name).font(.app(size: 12.7, weight: .medium)) }
+            HStack {
+                priceColumn("Buy Price", buy, .leading)
+                Spacer()
+                priceColumn("Sell Price", sell, .trailing)
+            }
+            .padding(.leading, 16)
+        }
+        .foregroundStyle(TeslaDark.rowLabel)
+    }
+
+    private func priceColumn(_ title: String, _ value: Double, _ side: HorizontalAlignment) -> some View {
+        VStack(alignment: side, spacing: 0) {
+            Text(title).font(.app(size: 10.3, weight: .medium))
+            Text("RM \(String(format: "%.4f", value)) / kWh").font(.app(size: 12.7, weight: .medium))
+        }
+    }
+}
+
+private struct RateHeader<Trailing: View>: View {
+    let title: String
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View {
+        HStack {
+            Text(title).font(.app(size: 12.7, weight: .semibold)).foregroundStyle(.white)
+            Spacer()
+            trailing
+        }
+        .frame(height: 20)
+    }
+}
+
+private struct RateEditLabel: View {
+    var body: some View {
+        Text("Edit").font(.app(size: 12.7, weight: .semibold))
+            .foregroundStyle(Color(red: 54 / 255, green: 104 / 255, blue: 1))
+            .padding(.trailing, 11)
+            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+            .contentShape(Rectangle())
+            .padding(.vertical, -12)
+    }
+}
+
+/// One month's AFA rate and threshold; tapping opens the editor.
+private struct AFAMonthRow: View {
+    let month: Date
+    let tap: () -> Void
+
+    var body: some View {
+        let saved = Tariff.recordedAFA(month)
+        Button(action: tap) {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(AFAMonthRow.name(month)).font(.app(size: 12.7, weight: .medium)).foregroundStyle(.white)
+                    Text("Threshold \(Int(Tariff.threshold(month))) kWh"
+                         + (saved == nil ? " · AFA using \(String(format: "%.2f", Tariff.afa(month)))" : ""))
+                        .font(.app(size: 10.3, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
+                }
+                Spacer()
+                if let saved {
+                    Text("\(String(format: "%.2f", saved)) sen").font(.app(size: 12.7, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
+                } else {
+                    Text("Record").font(.app(size: 12.7, weight: .medium)).foregroundStyle(Color(red: 54 / 255, green: 104 / 255, blue: 1))
+                }
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(TeslaDark.rowLabel)
+            }
+            .frame(height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    static func name(_ d: Date) -> String { d.formatted(.dateTime.month(.wide).year().locale(Num.en)) }
+}
+
+/// The AFA pop-up over a page, for the month being edited.
+private struct AFAEditing: ViewModifier {
+    @Binding var month: Date?
+    @State private var text = ""
+    @State private var limit = ""
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if let m = month {
+                AFAEditor(title: AFAMonthRow.name(m), text: $text, limit: $limit, cancel: { month = nil }) {
                     if let v = Double(text.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "−", with: "-")
                         .trimmingCharacters(in: .whitespaces)) {
                         Tariff.setAFA(v, m)
                     }
                     let kWh = Double(limit.trimmingCharacters(in: .whitespaces))
                     Tariff.setThreshold(kWh == Tariff.standardThreshold ? nil : kWh, m)
-                    editing = nil
+                    month = nil
+                }
+                .onAppear {
+                    text = Tariff.recordedAFA(m).map { String(format: "%.2f", $0) } ?? ""
+                    limit = String(Int(Tariff.threshold(m)))
                 }
             }
         }
     }
+}
 
-    private func rateRow(_ title: String, _ hours: String, _ imp: Double, _ exp: Double) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.app(size: 15)).foregroundStyle(.white)
-                Text(hours).font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            ForEach([imp, exp].indices, id: \.self) { i in
-                Text(String(format: "%.4f", i == 0 ? imp : exp)).font(.app(size: 14, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 72, alignment: .trailing)
-            }
+/// Rate Components → AFA History: every month before this one.
+struct AFAHistoryPage: View {
+    let firstDay: Date?
+    @AppStorage(Tariff.revKey) private var tariffRev = 0
+    @State private var editing: Date?
+
+    /// Last month back to the first month with energy data (at least back to August 2026, the first seeded AFA).
+    private var months: [Date] {
+        let cal = Calendar.current
+        let now = cal.dateInterval(of: .month, for: Date())?.start ?? Date()
+        let seeded = cal.date(from: DateComponents(year: 2026, month: 8, day: 1)) ?? now
+        let data = firstDay.flatMap { cal.dateInterval(of: .month, for: $0)?.start } ?? seeded
+        let first = min(data, seeded)
+        var out: [Date] = [], m = now
+        while out.count < 240, let p = cal.date(byAdding: .month, value: -1, to: m), p >= first {
+            out.append(p)
+            m = p
         }
-        .padding(.horizontal, 20).padding(.vertical, 10)
-        .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5).padding(.horizontal, 20) }
+        return out
+    }
+
+    var body: some View {
+        let _ = tariffRev
+        ScrollView {
+            VStack(spacing: 1) {
+                ForEach(months, id: \.self) { m in AFAMonthRow(month: m) { editing = m } }
+            }
+            .padding(.horizontal, 30.3)
+            .padding(.top, 25)
+            .padding(.bottom, 40)
+        }
+        .teslaPage("AFA History", black: true, tesla: true)
+        .modifier(AFAEditing(month: $editing))
     }
 }
 
@@ -556,42 +655,89 @@ struct PublicHolidaysPage: View {
 
 /// Utility Rate Plan → Rate components.
 struct RateComponentsPage: View {
+    let firstDay: Date?
     @FocusState private var focus: String?
     @AppStorage(Tariff.revKey) private var tariffRev = 0
+    @State private var editing: Date?
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                TCaption(text: "Energy (RM/kWh)")
-                row("Peak", .energyPeak, "RM")
-                row("Off-peak", .energyOff, "RM", last: true)
-                TCaption(text: "Other charges (RM/kWh)")
-                row("Capacity", .capacity, "RM")
-                row("Network", .network, "RM", last: true)
-                TCaption(text: "Taxes on import")
-                row("Service tax", .st, "%")
-                row("KWTBB", .kwtbb, "%", last: true)
-                Button("Reset to defaults") { focus = nil; Tariff.resetParts() }
-                    .font(.app(size: 14)).foregroundStyle(Theme.rouge)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 20)
-                Spacer(minLength: 40)
+        let _ = tariffRev
+        let now = Calendar.current.dateInterval(of: .month, for: Date())?.start ?? Date()
+        GeometryReader { g in
+            ScrollView {
+                VStack(spacing: 0) {
+                    RateHeader(title: "Monthly AFA") { EmptyView() }.padding(.top, 20)
+                    AFAMonthRow(month: now) { editing = now }.padding(.top, 8)
+                    NavigationLink { AFAHistoryPage(firstDay: firstDay) } label: {
+                        HStack {
+                            Text("AFA History").font(.app(size: 12.7, weight: .medium)).foregroundStyle(.white)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(TeslaDark.rowLabel)
+                        }
+                        .frame(height: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    section("Energy")
+                    row("Peak", .energyPeak, "RM")
+                    row("Off-Peak", .energyOff, "RM")
+                    section("Other Charges")
+                    row("Capacity", .capacity, "RM")
+                    row("Network", .network, "RM")
+                    section("Taxes on Import")
+                    row("Service Tax", .st, "%")
+                    row("KWTBB", .kwtbb, "%")
+
+                    Spacer(minLength: 28)
+                    Button("Reset to Defaults") { focus = nil; Tariff.resetParts() }
+                        .font(.app(size: 12.5, weight: .semibold))
+                        .foregroundStyle(Color(red: 54 / 255, green: 104 / 255, blue: 1))
+                    Text("Solar used is valued at the import rate. Export offsets the month's off-peak import at the off-peak export rate, then the rest at the peak export rate. Impact leaves out the energy efficiency incentive; Utility Bill (Energy page) includes it.")
+                        .font(.app(size: 9.5)).foregroundStyle(TeslaDark.dim)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 14)
+                }
+                .padding(.horizontal, 30.3)
+                .padding(.bottom, 16)
+                .frame(minHeight: g.size.height, alignment: .top)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .teslaPage("Rate components", black: true)
+        .teslaPage("Rate Components", black: true, tesla: true)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("Done") { focus = nil }
             }
         }
+        .modifier(AFAEditing(month: $editing))
     }
 
-    private func row(_ title: String, _ part: Tariff.Part, _ unit: String, last: Bool = false) -> some View {
+    private func section(_ title: String) -> some View {
+        RateHeader(title: title) { EmptyView() }.padding(.top, 22).padding(.bottom, 8)
+    }
+
+    private func row(_ title: String, _ part: Tariff.Part, _ unit: String) -> some View {
         let value = Binding<Double>(get: { _ = tariffRev; return Tariff.part(part) },
                                     set: { if $0 != Tariff.part(part) { Tariff.setPart(part, $0) } })
-        return TRow(title, last: last) { TValueField(value: value, unit: unit, focus: $focus, key: part.rawValue) }
+        return HStack(spacing: 3) {
+            Text(title)
+            Spacer()
+            if unit == "RM" { Text(unit) }
+            TextField("0", value: value, format: .number.grouping(.never).precision(.fractionLength(0...4)))
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.trailing)
+                .fixedSize()
+                .focused($focus, equals: part.rawValue)
+                .accessibilityLabel(title)
+            if unit == "%" { Text(unit) }
+        }
+        .font(.app(size: 12.7, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
+        .frame(height: 25)
+        .contentShape(Rectangle())
+        .onTapGesture { focus = part.rawValue }
     }
 }
 
