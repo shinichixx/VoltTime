@@ -311,7 +311,7 @@ struct ClimateControlsPage: View {
             let k = min(g.size.width / 393, g.size.height / 852)
             let u = k / 3                                // one pixel of the drawing
             let left = (g.size.width - 393 * k) / 2
-            let low = 1746 * u, high = 600 * u
+            let low = 1746 * u, high = 913 * u
             let top = min(max((up ? high : low) + drag, high), low)
             ZStack(alignment: .topLeading) {
                 Color.clear
@@ -333,6 +333,13 @@ struct ClimateControlsPage: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
                 .position(x: left + 114 * u, y: 291 * u)
+
+                // The panel's black shadow on the car; it moves with the panel.
+                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.22), location: 0.5),
+                                       .init(color: .black.opacity(0.75), location: 1)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 170 * u)
+                    .offset(y: top - 170 * u)
+                    .allowsHitTesting(false)
 
                 panel(u)
                     .frame(width: 1179 * u, height: g.size.height, alignment: .top)
@@ -371,6 +378,8 @@ struct ClimateControlsPage: View {
         let s: CGFloat = 1.123
         return ZStack(alignment: .topLeading) {
             Color.clear
+            // Drawn as an overlay so its larger size never moves the page: its top left stays at the page's.
+            Color.clear.overlay(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
                 if let img = UIImage(named: "controls_car.jpg") { Image(uiImage: img).resizable() }
                 if c.cableConnected, let img = UIImage(named: "controls_plug.jpg") {
@@ -381,11 +390,12 @@ struct ClimateControlsPage: View {
             }
             .frame(width: 1179 * s * u, height: 1850 * s * u)
             .offset(x: (589 - 589 * s) * u, y: (340 - 683 * s) * u)
+            }
             if c.climateOn {
                 AirFlow(unit: u, point: Self.onCar)
             }
         }
-        .frame(width: 1179 * u, height: 2556 * u)
+        .frame(width: 1179 * u, height: 2556 * u, alignment: .topLeading)
         .allowsHitTesting(false)
     }
 
@@ -438,7 +448,7 @@ struct ClimateControlsPage: View {
         let on = c.climateOn
         return ZStack(alignment: .topLeading) {
             Color.clear
-            Capsule().fill(Color(red: 48 / 255, green: 49 / 255, blue: 51 / 255))
+            Capsule().fill(Color(red: 72 / 255, green: 73 / 255, blue: 76 / 255))
                 .frame(width: 300 * u, height: 12 * u)
                 .frame(width: 400 * u, height: 90 * u)
                 .contentShape(Rectangle())
