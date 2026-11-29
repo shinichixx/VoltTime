@@ -902,9 +902,9 @@ struct CarDetailPage: View {
         .padding(.top, 8).padding(.bottom, 8)
         .background(TSurface.page.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) {
-            LinearGradient(colors: [.black.opacity(0), .black.opacity(0.22), .black.opacity(0.66)],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: 30).offset(y: -30).allowsHitTesting(false)
+            // Same fade as above the Climate sheet.
+            LinearGradient(colors: [.clear, .black.opacity(0.28)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 100.0 / 3).offset(y: -100.0 / 3).allowsHitTesting(false)
         }
     }
 
