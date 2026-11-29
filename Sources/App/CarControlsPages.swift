@@ -14,10 +14,10 @@ struct ControlsPage: View {
     @State private var askUnlock = false
     private var c: CarSnapshot { model.car }
 
-    /// The cable on controls_plugged.png, from the screen edge to the handle (fractions of the picture).
+    /// The cable on controls_plug.jpg, from the screen edge to the handle (fractions of the picture).
     private static let cable: [CGPoint] = {
         func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
-        return [P(0.0000, 0.7826), P(0.0051, 0.7874), P(0.0102, 0.7922), P(0.0153, 0.7970), P(0.0204, 0.8018), P(0.0254, 0.8066), P(0.0305, 0.8115), P(0.0356, 0.8163), P(0.0407, 0.8211), P(0.0458, 0.8259), P(0.0509, 0.8308), P(0.0560, 0.8357), P(0.0611, 0.8405), P(0.0662, 0.8451), P(0.0712, 0.8497), P(0.0763, 0.8540), P(0.0814, 0.8582), P(0.0865, 0.8622), P(0.0916, 0.8659), P(0.0967, 0.8693), P(0.1018, 0.8725), P(0.1069, 0.8754), P(0.1120, 0.8781), P(0.1170, 0.8804), P(0.1221, 0.8825), P(0.1272, 0.8844), P(0.1323, 0.8860), P(0.1374, 0.8874), P(0.1425, 0.8885), P(0.1476, 0.8895), P(0.1527, 0.8903), P(0.1578, 0.8910), P(0.1628, 0.8916), P(0.1679, 0.8921), P(0.1730, 0.8926), P(0.1781, 0.8932), P(0.1832, 0.8939), P(0.1874, 0.8945)]
+        return [P(-0.0002, 0.9966), P(0.0103, 0.9954), P(0.0202, 0.9941), P(0.0303, 0.9927), P(0.0407, 0.9912), P(0.0509, 0.9894), P(0.0606, 0.9873), P(0.0695, 0.9848), P(0.0779, 0.9820), P(0.0859, 0.9788), P(0.0934, 0.9755), P(0.1001, 0.9719), P(0.1061, 0.9681), P(0.1114, 0.9640), P(0.1161, 0.9597), P(0.1204, 0.9554), P(0.1242, 0.9510), P(0.1276, 0.9464), P(0.1305, 0.9417), P(0.1329, 0.9369), P(0.1351, 0.9323), P(0.1368, 0.9278), P(0.1377, 0.9233), P(0.1384, 0.9188), P(0.1393, 0.9146), P(0.1408, 0.9108), P(0.1427, 0.9073), P(0.1448, 0.9040), P(0.1475, 0.9011), P(0.1512, 0.8986), P(0.1563, 0.8967), P(0.1641, 0.8955), P(0.1733, 0.8949), P(0.1822, 0.8945), P(0.1890, 0.8942), P(0.1906, 0.8941)]
     }()
 
     private var watts: Double { (model.isHome ? myHome.liveCarW : nil) ?? (c.chargerPowerKW ?? 7) * 1000 }
@@ -30,9 +30,15 @@ struct ControlsPage: View {
             ZStack(alignment: .topLeading) {
                 Color.clear
                 // Picture: the full width, from 110 pt down.
-                ZStack {
-                    if let img = UIImage(named: c.cableConnected ? "controls_plugged.jpg" : "controls_car.jpg") {
+                ZStack(alignment: .topLeading) {
+                    if let img = UIImage(named: "controls_car.jpg") {
                         Image(uiImage: img).resizable()
+                    }
+                    // Plugged in: only the corner that differs (cable, handle and open port), laid over the same car.
+                    if c.cableConnected, let img = UIImage(named: "controls_plug.jpg") {
+                        Image(uiImage: img).resizable()
+                            .frame(width: 120 * k, height: 380.0 / 3 * k)
+                            .offset(y: 490 * k)
                     }
                     if c.charging && c.cableConnected {
                         ChargeFlow(watts: watts, solid: c.fastCharger == true, route: Self.cable, scale: k)
@@ -65,7 +71,7 @@ struct ControlsPage: View {
                             .frame(width: 21.4 * k, height: 39 * k)
                             .position(x: left + 57.4 * k, y: 622.2 * k)
                         textButton("Unlock") { askUnlock = true }
-                            .position(x: left + 68.3 * k, y: 676.7 * k)
+                            .position(x: left + 81.3 * k, y: 682.7 * k)
                     } else {
                         textButton("Open") {
                             Task { await model.send("open_charge_port", done: "Charge port open") { $0.portOpen = true } }
