@@ -231,75 +231,11 @@ struct MenuGlyph: View {
     }
 }
 
-// MARK: - Top-down car with tyres (real Model 3 proportions: 4720 × 1848 mm, wheelbase 2875, track 1584)
-
-struct TyreDiagram: View {
-    let colors: [Color]    // FL FR RL RR
-    var lengthPt: CGFloat = 108
-
-    static let L: CGFloat = 4720, Wb: CGFloat = 1848, Wm: CGFloat = 2089
-    static let WB: CGFloat = 2875, OF: CGFloat = 868, TRACK: CGFloat = 1584, TW: CGFloat = 235, TD: CGFloat = 669
-
-    var body: some View {
-        let L = Self.L, Wb = Self.Wb, Wm = Self.Wm, WB = Self.WB, OF = Self.OF, TRACK = Self.TRACK, TW = Self.TW, TD = Self.TD
-        let k = lengthPt / L
-        Canvas { ctx, sz in
-            let mx = sz.width / 2
-            let hw = Wb / 2 * k, hm = Wm / 2 * k, Lp = L * k
-            let fa = OF * k, ra = (OF + WB) * k, tx = TRACK / 2 * k
-            func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: mx + x, y: y) }
-            var body = Path()
-            body.move(to: P(-hw * 0.80, Lp * 0.035))
-            body.addCurve(to: P(hw * 0.80, Lp * 0.035), control1: P(-hw * 0.55, 0), control2: P(hw * 0.55, 0))
-            body.addCurve(to: P(hw, Lp * 0.22), control1: P(hw * 0.97, Lp * 0.07), control2: P(hw, Lp * 0.14))
-            body.addLine(to: P(hw, Lp * 0.86))
-            body.addCurve(to: P(0, Lp), control1: P(hw, Lp * 0.95), control2: P(hw * 0.85, Lp))
-            body.addCurve(to: P(-hw, Lp * 0.86), control1: P(-hw * 0.85, Lp), control2: P(-hw, Lp * 0.95))
-            body.addLine(to: P(-hw, Lp * 0.22))
-            body.addCurve(to: P(-hw * 0.80, Lp * 0.035), control1: P(-hw, Lp * 0.14), control2: P(-hw * 0.97, Lp * 0.07))
-            ctx.fill(body, with: .color(Color(white: 0.085)))
-            ctx.stroke(body, with: .color(Color(white: 0.29)), lineWidth: 1.3)
-            let tyres: [(CGFloat, CGFloat)] = [(-1, fa), (1, fa), (-1, ra), (1, ra)]
-            for (i, t) in tyres.enumerated() {
-                let r = CGRect(x: mx + t.0 * tx - TW * k / 2, y: t.1 - TD * k / 2, width: TW * k, height: TD * k)
-                ctx.fill(Path(roundedRect: r, cornerRadius: 1.6), with: .color(colors[i]))
-            }
-            let glass = Color(red: 0.17, green: 0.20, blue: 0.25)
-            func quad(_ y0: CGFloat, _ c0: CGFloat, _ y1: CGFloat, _ c1: CGFloat, _ w0: CGFloat, _ w1: CGFloat, _ col: Color) {
-                var p = Path()
-                p.move(to: P(-hw * w0, Lp * y0)); p.addQuadCurve(to: P(hw * w0, Lp * y0), control: P(0, Lp * c0))
-                p.addLine(to: P(hw * w1, Lp * y1)); p.addQuadCurve(to: P(-hw * w1, Lp * y1), control: P(0, Lp * c1))
-                p.closeSubpath(); ctx.fill(p, with: .color(col))
-            }
-            quad(0.30, 0.25, 0.42, 0.40, 0.82, 0.76, glass)
-            quad(0.43, 0.41, 0.64, 0.655, 0.76, 0.76, Color(red: 0.12, green: 0.14, blue: 0.17))
-            quad(0.65, 0.665, 0.78, 0.81, 0.76, 0.80, glass)
-            let my = Lp * 0.31
-            for s in [-1.0, 1.0] as [CGFloat] {
-                var m = Path()
-                m.move(to: P(s * hw, my)); m.addLine(to: P(s * hm, my + 1)); m.addLine(to: P(s * hm, my + 3.5)); m.addLine(to: P(s * hw, my + 3.5)); m.closeSubpath()
-                ctx.fill(m, with: .color(Color(white: 0.29)))
-                var h = Path(); h.move(to: P(s * hw * 0.78, Lp * 0.05)); h.addQuadCurve(to: P(s * hw * 0.2, Lp * 0.03), control: P(s * hw * 0.45, Lp * 0.025))
-                ctx.stroke(h, with: .color(.white), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                var tl = Path(); tl.move(to: P(s * hw * 0.85, Lp * 0.955)); tl.addQuadCurve(to: P(s * hw * 0.15, Lp * 0.985), control: P(s * hw * 0.4, Lp * 0.985))
-                ctx.stroke(tl, with: .color(CarColors.red), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-            }
-        }
-        .frame(width: Wm * k + 4, height: L * k)
-    }
-
-    /// Where the axles are, for lining up the pressure numbers.
-    var frontAxle: CGFloat { Self.OF * lengthPt / Self.L }
-    var rearAxle: CGFloat { (Self.OF + Self.WB) * lengthPt / Self.L }
-}
-
-
 // MARK: - Quick controls
 
 struct ControlStrip: View {
     @ObservedObject var model: CarModel
-    var count = 6
-    var plain = false   // View 2: grey icons, no outline
+    var count = 5
 
     var body: some View {
         HStack(spacing: 0) {
@@ -321,11 +257,11 @@ struct ControlStrip: View {
                                         .shadow(color: TSurface.green.opacity(0.7), radius: 6)
                                 } else {
                                     ControlIcon(control: c, car: model.car, size: 21,
-                                                color: plain ? TeslaApp.icon : c.tint(model.car),
-                                                weight: plain ? .medium : .light)
+                                                color: TeslaApp.icon,
+                                                weight: .medium)
                                 }
                             }
-                                .shadow(color: plain ? .black.opacity(0.55) : .clear, radius: 4)   // readable on the car photo
+                                .shadow(color: .black.opacity(0.55), radius: 4)   // readable on the car photo
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 46)
@@ -334,10 +270,6 @@ struct ControlStrip: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(c.title)
             }
-        }
-        .padding(.horizontal, plain ? 0 : 6)
-        .background {
-            if !plain { Capsule().strokeBorder(CarColors.line, lineWidth: 1) }
         }
     }
 }

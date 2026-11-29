@@ -5,7 +5,6 @@ struct VoltTimeApp: App {
     init() {
         BackupReminder.registerDefaults()
         BatteryAlerts.registerDefaults()
-        ScenarioPhotos.moveOldFolder()
     }
 
     var body: some Scene {

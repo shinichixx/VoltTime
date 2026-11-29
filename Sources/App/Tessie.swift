@@ -30,21 +30,6 @@ struct TessieClient {
         return data
     }
 
-    private func post(_ path: String, body: [String: Any]) async throws -> Data {
-        guard let url = URL(string: Self.base + path) else { throw APIError(message: "Bad Tessie address") }
-        var req = URLRequest(url: url, timeoutInterval: 60)
-        req.httpMethod = "POST"
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            let msg = String(data: data, encoding: .utf8)?.prefix(140) ?? ""
-            throw APIError(message: "Tessie error \(msg)")
-        }
-        return data
-    }
-
     private func json(_ d: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:] }
 
     // MARK: Reading

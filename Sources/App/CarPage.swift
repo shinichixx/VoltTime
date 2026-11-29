@@ -217,7 +217,7 @@ struct CarView2: View {
                         .frame(height: 0)
                         .id("top")
                         Color.clear.frame(height: buttonsTop)
-                        ControlStrip(model: model, count: 5, plain: true)
+                        ControlStrip(model: model)
                             .padding(.horizontal, 20)
                         if c.onAC {   // only while plugged into an AC charger (hidden unplugged and on DC fast chargers)
                             chargingPanel

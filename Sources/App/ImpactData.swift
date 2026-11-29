@@ -116,8 +116,6 @@ final class EnergyStore: ObservableObject {
     nonisolated static var fileURL: URL { AppData.energy }
 
     init() {
-        // Build 10 kept Impact's daily totals in their own file; everything now lives in energy.plist.
-        try? FileManager.default.removeItem(at: Self.supportDir.appendingPathComponent("impact_days.json"))
         if let d = try? Data(contentsOf: Self.fileURL), let f = try? PropertyListDecoder().decode(StoreFile.self, from: d) {
             var c: [String: DayCurve] = [:]
             for (k, v) in f.days { if let curve = DayCurve(packed: v) { c[k] = curve } }
@@ -194,6 +192,7 @@ final class EnergyStore: ObservableObject {
             }
             curves[k] = c
             flowCache[k] = nil
+            ValueBook.forget(k)
         }
         if let earliest = incoming.keys.min().flatMap({ Self.keyFormatter.date(from: $0) }),
            firstDay == nil || earliest < firstDay! {
@@ -262,6 +261,7 @@ final class EnergyStore: ObservableObject {
                 if let old = updated[k], old.minutes < c.minutes { continue }
                 updated[k] = c
                 flowCache[k] = nil
+                ValueBook.forget(k)
             }
             curves = updated
             lastRefresh = Date()

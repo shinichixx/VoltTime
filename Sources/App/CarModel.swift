@@ -133,21 +133,6 @@ enum CarControl: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Colour when the feature is on (or the car state is good).
-    func tint(_ s: CarSnapshot) -> Color {
-        switch self {
-        case .lock: return s.locked == true ? TSurface.green : CarColors.amber
-        case .climate: return s.climateOn ? CarColors.blue : .white
-        case .charge: return s.charging ? TSurface.green : CarColors.red
-        case .precondition: return s.preconditioning ? CarColors.red : .white
-        case .sentry: return s.sentry ? CarColors.red : .white
-        case .valet: return s.valet ? CarColors.amber : .white
-        case .lowPower: return s.lowPower == true ? TSurface.green : .white
-        case .accessoryPower: return s.accessoryPower == true ? TSurface.green : .white
-        default: return .white
-        }
-    }
-
     /// Asks before doing it (on by default for these; can be changed per button in Settings).
     var riskyByDefault: Bool {
         switch self {
@@ -205,9 +190,7 @@ enum CarColors {
     static let orange = Color(red: 1, green: 159 / 255, blue: 10 / 255)      // #FF9F0A
     static let blue = Color(red: 127 / 255, green: 184 / 255, blue: 1)       // #7FB8FF
     static let line = Color(red: 42 / 255, green: 42 / 255, blue: 46 / 255)  // #2A2A2E
-    static let ink = Color(red: 0.95, green: 0.95, blue: 0.96)
     static let muted = Color(red: 142 / 255, green: 142 / 255, blue: 147 / 255)
-    static let faint = Color(red: 99 / 255, green: 99 / 255, blue: 102 / 255)
 }
 
 @MainActor

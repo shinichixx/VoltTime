@@ -86,13 +86,6 @@ enum Tariff {
         reload()
     }
 
-    static func setPart(_ p: Part, _ v: Double) {
-        var all = book.parts
-        all[p.rawValue] = v
-        UserDefaults.standard.set(all, forKey: partsKey)
-        reload()
-    }
-
     static func threshold(_ day: Date) -> Double { book.thresholds[month(day)] ?? standardThreshold }
 
     static func setThreshold(_ kWh: Double?, _ day: Date) {
@@ -124,11 +117,6 @@ enum Tariff {
     static var billRates: BillRates {
         BillRates(energyPeak: part(.energyPeak), energyOff: part(.energyOff), capacity: part(.capacity),
                   network: part(.network), servicePct: part(.st), kwtbbPct: part(.kwtbb))
-    }
-
-    static func resetParts() {
-        UserDefaults.standard.removeObject(forKey: partsKey)
-        reload()
     }
 
     /// Import: (energy + AFA + capacity + network) + ST, plus KWTBB on everything but AFA. Export: no AFA, no taxes.
@@ -198,6 +186,22 @@ struct DayValue {
 enum ValueBook {
     static var days: [String: DayValue] = [:]
     static var months: [String: Double] = [:]   // RM per exported kWh
+    private static var stamp = ""
+
+    /// Everything saved under older rates is dropped.
+    static func use(_ rates: String) {
+        guard rates != stamp else { return }
+        stamp = rates
+        days = [:]
+        months = [:]
+    }
+
+    /// A re-downloaded or restored day is worked out again, and so is its month.
+    static func forget(_ day: String) {
+        let month = day.prefix(8) + "01|"
+        days = days.filter { !$0.key.hasPrefix(day + "|") }
+        months = months.filter { !$0.key.hasPrefix(month) }
+    }
 }
 
 extension EnergyStore {
@@ -205,6 +209,7 @@ extension EnergyStore {
         guard let c = curve(day) else { return nil }
         let cal = Calendar.current
         let today = cal.isDateInToday(day)
+        ValueBook.use(Tariff.stamp)
         let ck = "\(Self.keyFormatter.string(from: day))|\(c.minutes)|\(Tariff.stamp)"
         if let v = today ? liveDays[ck] : ValueBook.days[ck] { return v }
         var v = DayValue()
@@ -229,6 +234,7 @@ extension EnergyStore {
         let cal = Calendar.current
         guard let iv = cal.dateInterval(of: .month, for: day) else { return Tariff.rates(day).exportOff }
         let current = iv.contains(Date())
+        ValueBook.use(Tariff.stamp)
         let ck = "\(Self.keyFormatter.string(from: iv.start))|\(Tariff.stamp)"
         if let r = current ? liveMonths[ck] : ValueBook.months[ck] { return r }
         var exp = 0.0, offImp = 0.0

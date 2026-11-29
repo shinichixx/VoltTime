@@ -45,14 +45,6 @@ struct ChargingMode: Identifiable {
 enum ScenarioPhotos {
     static let numbers = Array(1...9)
 
-    /// Older builds kept downloaded scenario photos on the phone; clear them.
-    static func moveOldFolder() {
-        let fm = FileManager.default
-        for base in [AppData.support, fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]] {
-            try? fm.removeItem(at: base.appendingPathComponent("ScenarioPhotos", isDirectory: true))
-        }
-    }
-
     /// Decodes at screen size.
     static func decode(_ data: Data, maxPixels: Int = 1800) -> UIImage? {
         guard let src = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }

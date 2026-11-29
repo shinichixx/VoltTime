@@ -305,16 +305,6 @@ struct ChargeZap: View {
     }
 }
 
-/// Small grey pill button used at the end of a row.
-func pillButton(_ t: String, _ a: @escaping () -> Void) -> some View {
-    Button(action: a) {
-        Text(t).font(.app(size: 12, weight: .medium)).foregroundStyle(.white)
-            .padding(.horizontal, 14).padding(.vertical, 6)
-            .background(Capsule().fill(TSurface.selected))
-    }
-    .buttonStyle(.plain)
-}
-
 // MARK: - Controls › Climate
 
 /// The Tesla app's Climate page: the car pulled up close, seat cooling on the front seats, the cold air while

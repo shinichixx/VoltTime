@@ -5,7 +5,6 @@ enum Theme {
     static let rouge = Color(red: 0.93, green: 0.27, blue: 0.27)
     static let blue = Color(red: 0.243, green: 0.416, blue: 0.882)
     static let orange = Color(red: 1.0, green: 0.62, blue: 0.04)
-    static let purple = Color(red: 0.243, green: 0.416, blue: 0.882)
     static let green = Color(red: 0.247, green: 0.725, blue: 0.314)
     static let background = Color(red: 22 / 255, green: 23 / 255, blue: 24 / 255)
     static let field = Color(white: 0.20)

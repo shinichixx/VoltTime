@@ -549,22 +549,6 @@ struct EnergyView: View {
     /// Year and Lifetime show whole kWh.
     private var whole: Bool { period == .year || period == .lifetime }
 
-    private func tile(_ icon: String, _ color: Color, _ title: String, _ value: String, _ caption: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(color)
-                    .frame(width: 22, height: 14)
-                Text(title).font(.app(size: 12, weight: .medium)).foregroundStyle(TeslaDark.labelGrey)
-            }
-            Text(value).font(.app(size: 19, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
-            Text(caption).font(.app(size: 10.5)).foregroundStyle(TeslaDark.dim)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(TeslaDark.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-    }
 }
 
 // MARK: - The graph (one period at a time)
