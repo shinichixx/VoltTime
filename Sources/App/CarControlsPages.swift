@@ -761,6 +761,7 @@ struct TyresPage: View {
     }
 
     /// The car from above (the Controls photo, unplugged) with each pressure beside its wheel.
+    /// Each block is centred on its wheel, midway between the body (mirrors aside) and the screen edge.
     /// Points on a 393 pt wide screen, measured from the bottom of the header.
     private func car(_ k: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
@@ -771,7 +772,7 @@ struct TyresPage: View {
                     .offset(y: -12 * k)
             }
             ForEach(0..<4, id: \.self) { i in
-                block(i, k).position(x: (i % 2 == 0 ? 37.3 : 355.7) * k, y: (i < 2 ? 120.3 : 447) * k)
+                block(i, k).position(x: (i % 2 == 0 ? 41.5 : 351.5) * k, y: (i < 2 ? 116 : 463) * k)
             }
         }
         .frame(width: 393 * k, height: 605 * k)
