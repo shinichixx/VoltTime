@@ -685,6 +685,10 @@ struct AirFlow: View {
     private static let phases: [Double] = [0.09, 0.24, 0.80, 0.58, 0.09, 0.43, 0.26, 0.02, 0.73, 0.88]
     private static let glass: [(CGFloat, CGFloat)] = [(285, 900), (380, 840), (557, 815), (735, 840), (830, 900), (808, 1150), (800, 1480), (315, 1480), (308, 1150)]
 
+    /// The glass either side of the roof pillar, on the 1179 px screen: the air shows only here, so it passes under the pillar.
+    private static let windscreen: [(CGFloat, CGFloat)] = [(316, 240), (862, 240), (855, 400), (838, 460), (795, 461), (740, 447), (690, 438), (560, 440), (480, 450), (390, 450), (340, 440), (320, 405)]
+    private static let roofGlass: [(CGFloat, CGFloat)] = [(362, 860), (360, 715), (345, 630), (343, 590), (355, 570), (375, 552), (400, 540), (450, 531), (500, 528), (740, 528), (790, 540), (815, 553), (830, 590), (833, 640), (832, 715), (825, 860)]
+
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: phase != .active)) { tl in
             Canvas { ctx, _ in
@@ -710,6 +714,14 @@ struct AirFlow: View {
                 }
             }
             .blur(radius: 8 * unit)
+            .mask(Canvas { ctx, _ in
+                for outline in [Self.windscreen, Self.roofGlass] {
+                    var p = Path()
+                    p.addLines(outline.map { CGPoint(x: $0.0 * unit, y: $0.1 * unit) })
+                    p.closeSubpath()
+                    ctx.fill(p, with: .color(.white))
+                }
+            }.blur(radius: 3 * unit))
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
