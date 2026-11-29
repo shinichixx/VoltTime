@@ -160,7 +160,7 @@ private func rm(_ v: Double) -> String {
 private func share(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
 private let hairline = Color(white: 0.18)
 
-private struct MonthSwitcher: View {
+private struct ChargeMonthSwitcher: View {
     @Binding var offset: Int
     var body: some View {
         HStack(spacing: 0) {
@@ -184,7 +184,7 @@ private struct MonthSwitcher: View {
     }
 }
 
-private struct MenuRow: View {
+private struct ChargeMenuRow: View {
     let title: String
     let subtitle: String
     let action: () -> Void
@@ -206,7 +206,7 @@ private struct MenuRow: View {
     }
 }
 
-private struct CardRow: View {
+private struct ChargeCardRow: View {
     let title: String
     let subtitle: String
     let value: String
@@ -224,7 +224,7 @@ private struct CardRow: View {
     }
 }
 
-private struct Card<C: View>: View {
+private struct ChargeCard<C: View>: View {
     @ViewBuilder let content: C
     var body: some View {
         VStack(spacing: 0) { content }
@@ -233,7 +233,7 @@ private struct Card<C: View>: View {
     }
 }
 
-private var divider: some View { Rectangle().fill(hairline).frame(height: 1) }
+private var rule: some View { Rectangle().fill(hairline).frame(height: 1) }
 
 // MARK: - Charging
 
@@ -252,9 +252,9 @@ struct ChargingMenuPage: View {
         let month = r.start.formatted(.dateTime.month(.wide))
         ScrollView {
             VStack(spacing: 0) {
-                MenuRow(title: "Vehicle Charging", subtitle: "Charging mode" + (myHome.mode.map { " · \($0)" } ?? "")) { path.append(.vehicleCharging) }
-                MenuRow(title: "Charge History", subtitle: "Sessions from Tessie") { path.append(.chargeHistory) }
-                MenuRow(title: "Charge Cost", subtitle: c.hasHome || c.publicKnown ? "\(month) · \(rm(c.total))" : month) {
+                ChargeMenuRow(title: "Vehicle Charging", subtitle: "Charging mode" + (myHome.mode.map { " · \($0)" } ?? "")) { path.append(.vehicleCharging) }
+                ChargeMenuRow(title: "Charge History", subtitle: "Sessions from Tessie") { path.append(.chargeHistory) }
+                ChargeMenuRow(title: "Charge Cost", subtitle: c.hasHome || c.publicKnown ? "\(month) · \(rm(c.total))" : month) {
                     log.costOffset = 0
                     path.append(.chargeCost)
                 }
@@ -302,7 +302,7 @@ struct ChargeHistoryPage: View {
         let r = ChargeLog.month(offset)
         let list = log.sessions(r)
         VStack(spacing: 0) {
-            MonthSwitcher(offset: $offset)
+            ChargeMonthSwitcher(offset: $offset)
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(list ?? []) { s in row(s) }
@@ -344,7 +344,7 @@ struct ChargeHistoryPage: View {
                 Text(Num.one(s.kWh) + " kWh").font(.app(size: 14, weight: .semibold))
             }
             .frame(height: 50)
-            divider
+            rule
         }
         .padding(.horizontal, 30)
     }
@@ -404,7 +404,7 @@ struct ChargeCostPage: View {
         let _ = (tariffRev, amount, last)
         let c = ChargeCost.make(r, energy: energy, log: log)
         VStack(spacing: 0) {
-            MonthSwitcher(offset: $log.costOffset)
+            ChargeMonthSwitcher(offset: $log.costOffset)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     switch kind {
@@ -429,9 +429,9 @@ struct ChargeCostPage: View {
 
     private func menu(_ c: ChargeCost) -> some View {
         VStack(spacing: 0) {
-            MenuRow(title: CostKind.home.title, subtitle: c.hasHome ? rm(c.home) : "–") { path.append(.costDetail(.home)) }
-            MenuRow(title: CostKind.publicCharging.title, subtitle: c.publicKnown ? rm(c.publicRM) : "–") { path.append(.costDetail(.publicCharging)) }
-            MenuRow(title: CostKind.total.title, subtitle: c.hasHome || c.publicKnown ? rm(c.total) : "–") { path.append(.costDetail(.total)) }
+            ChargeMenuRow(title: CostKind.home.title, subtitle: c.hasHome ? rm(c.home) : "–") { path.append(.costDetail(.home)) }
+            ChargeMenuRow(title: CostKind.publicCharging.title, subtitle: c.publicKnown ? rm(c.publicRM) : "–") { path.append(.costDetail(.publicCharging)) }
+            ChargeMenuRow(title: CostKind.total.title, subtitle: c.hasHome || c.publicKnown ? rm(c.total) : "–") { path.append(.costDetail(.total)) }
         }
     }
 
@@ -462,16 +462,16 @@ struct ChargeCostPage: View {
         hero(c.hasHome ? c.home : nil, c.homeKWh)
         if c.hasHome {
             section("Breakdown")
-            Card {
-                CardRow(title: "Grid bill share", subtitle: "\(share(c.gridShare)) of grid import", value: rm(c.gridBill))
-                divider
-                CardRow(title: "Direct solar", subtitle: "\(plain(c.instalment)) × \(share(c.directShare))", value: rm(c.directRM))
-                divider
-                CardRow(title: "Export share", subtitle: "\(plain(c.instalment)) × \(share(c.gridShare)) × \(share(c.exportShare))", value: rm(c.exportRM))
+            ChargeCard {
+                ChargeCardRow(title: "Grid bill share", subtitle: "\(share(c.gridShare)) of grid import", value: rm(c.gridBill))
+                rule
+                ChargeCardRow(title: "Direct solar", subtitle: "\(plain(c.instalment)) × \(share(c.directShare))", value: rm(c.directRM))
+                rule
+                ChargeCardRow(title: "Export share", subtitle: "\(plain(c.instalment)) × \(share(c.gridShare)) × \(share(c.exportShare))", value: rm(c.exportRM))
             }
         }
         section("Solar Instalment")
-        Card { CardRow(title: "Monthly", subtitle: "Counted until \(SolarInstalment.label(last))", value: rm(amount)) }
+        ChargeCard { ChargeCardRow(title: "Monthly", subtitle: "Counted until \(SolarInstalment.label(last))", value: rm(amount)) }
         HStack {
             Spacer()
             Button("Edit") { editing = true }.font(.app(size: 13, weight: .semibold)).foregroundStyle(TeslaDark.rowLabel)
@@ -487,10 +487,10 @@ struct ChargeCostPage: View {
         if c.publicSessions.isEmpty {
             footnote(c.publicKnown ? "No public charging this month." : "Reading from Tessie…")
         } else {
-            Card {
+            ChargeCard {
                 ForEach(Array(c.publicSessions.enumerated()), id: \.element.id) { i, s in
-                    if i > 0 { divider }
-                    CardRow(title: HomePlace.name(s),
+                    if i > 0 { rule }
+                    ChargeCardRow(title: HomePlace.name(s),
                             subtitle: "\(s.date.formatted(.dateTime.day().month(.abbreviated))) · \(Num.one(s.kWh)) kWh",
                             value: (s.cost ?? 0) > 0 ? rm(s.cost ?? 0) : "No cost")
                 }
@@ -502,11 +502,11 @@ struct ChargeCostPage: View {
     @ViewBuilder private func total(_ c: ChargeCost) -> some View {
         hero(c.hasHome || c.publicKnown ? c.total : nil, c.totalKWh)
         section("Split")
-        Card {
-            CardRow(title: "Home", subtitle: c.hasHome ? "\(share(c.total > 0 ? c.home / c.total : 0)) · \(Num.kwh(c.homeKWh)) kWh" : "No data",
+        ChargeCard {
+            ChargeCardRow(title: "Home", subtitle: c.hasHome ? "\(share(c.total > 0 ? c.home / c.total : 0)) · \(Num.kwh(c.homeKWh)) kWh" : "No data",
                     value: c.hasHome ? rm(c.home) : "–")
-            divider
-            CardRow(title: "Public", subtitle: c.publicKnown ? "\(share(c.total > 0 ? c.publicRM / c.total : 0)) · \(Num.kwh(c.publicKWh)) kWh" : "No data",
+            rule
+            ChargeCardRow(title: "Public", subtitle: c.publicKnown ? "\(share(c.total > 0 ? c.publicRM / c.total : 0)) · \(Num.kwh(c.publicKWh)) kWh" : "No data",
                     value: c.publicKnown ? rm(c.publicRM) : "–")
         }
     }
