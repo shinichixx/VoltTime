@@ -744,7 +744,7 @@ private struct CarDetailBar: ViewModifier {
                 .toolbar(.hidden, for: .navigationBar)
         } else {
             content.teslaPage(title, black: true, trailing: detail == .controls ? AnyView(ControlsTopButtons(model: model)) : nil, tesla: true,
-                              car: detail == .controls || detail == .tyres)
+                              car: detail == .controls || detail == .tyres || detail == .security)
         }
     }
 }
@@ -865,16 +865,16 @@ struct CarDetailPage: View {
         .padding(.bottom, 24)
     }
 
-    /// Icon, name, value on the right: placed as the rows of the Settings page.
+    /// Icon, name, value on the right: spaced as the rows of the Tesla app (50 pt, icon at 39, text from 69).
     private func liveRow(_ icon: String, _ k: String, _ v: String?) -> some View {
         HStack(spacing: 0) {
             Image(systemName: icon).font(.system(size: 18)).foregroundStyle(TeslaApp.grey).frame(width: 26)
-            Text(k).font(.app(size: 15, weight: .semibold)).foregroundStyle(TeslaApp.title).padding(.leading, 16)
+            Text(k).font(.app(size: 15, weight: .semibold)).foregroundStyle(TeslaApp.title).padding(.leading, 17)
             Spacer(minLength: 8)
             Text(v ?? "–").font(.app(size: 15, weight: .medium)).foregroundStyle(TeslaApp.grey)
         }
-        .frame(height: 54)
-        .padding(.leading, 21).padding(.trailing, 24)
+        .frame(height: 50)
+        .padding(.leading, 26).padding(.trailing, 24)
         .accessibilityElement(children: .combine)
     }
 

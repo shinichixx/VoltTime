@@ -49,6 +49,9 @@ Dark, Tesla-app style. Three pages, swiped left and right (no tab bar):
 - **Simulation** – *Home charging* (when to start for any % by any time) and *Public charging* (Supercharger / DC
   time and cost). Nothing is sent to the car or Home Assistant.
 
+**My Car › Security** shows the car from above with each door, trunk and the lock on it, Sentry / Valet / Guest /
+Keyless below the fold, and Flash / Honk / Boombox pinned at the bottom.
+
 `homeassistant/volttime.yaml` is the Home Assistant package: at 7pm it quietly plans the night; it asks "Where are you
 going tomorrow?" (Time Sensitive, GPS / TSET work from the lock screen) at the reminder times set in VoltTime
 (Charge details → Reminders) only while the car is plugged in at home and unanswered, and when you plug in after 7pm;
