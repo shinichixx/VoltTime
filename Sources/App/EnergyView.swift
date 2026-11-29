@@ -983,8 +983,8 @@ struct EnergyChartView: View {
         if isDay {
             // 12 AM at both edges: half a line from each of two neighbouring days.
             AxisMarks(values: [range.start, range.end]) { _ in
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 2, dash: [2, 4]))
-                    .foregroundStyle(Color.white.opacity(0.22))
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                    .foregroundStyle(Color.white.opacity(0.1))
             }
             AxisMarks(values: [6, 12, 18].map { range.start.addingTimeInterval(Double($0) * 3600) }) { v in
                 let d = v.as(Date.self) ?? Date()
