@@ -1,138 +1,218 @@
 import SwiftUI
 
-// Controls (car seen from above + quick tiles), Controls › Climate, Controls › Security & modes, and Tyres.
+// Controls (car seen from above), Climate, and Tyres.
 // Every control shows what the car is doing now and sends the change through Tessie.
 
 // MARK: - Controls
 
+/// The Tesla app's Controls page: the car from above, filling the screen, with what you can open around it.
+/// Everything is placed in points on a 393 × 852 screen and scaled to the phone.
 struct ControlsPage: View {
     @ObservedObject var model: CarModel
+    @ObservedObject var myHome: MyHomeModel
+    @Environment(\.scenePhase) private var phase
+    @State private var askUnlock = false
     private var c: CarSnapshot { model.car }
 
+    /// The cable on controls_plugged.png, from the screen edge to the handle (fractions of the picture).
+    private static let cable: [CGPoint] = {
+        func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+        return [P(0.0000, 0.7826), P(0.0051, 0.7874), P(0.0102, 0.7922), P(0.0153, 0.7970), P(0.0204, 0.8018), P(0.0254, 0.8066), P(0.0305, 0.8115), P(0.0356, 0.8163), P(0.0407, 0.8211), P(0.0458, 0.8259), P(0.0509, 0.8308), P(0.0560, 0.8357), P(0.0611, 0.8405), P(0.0662, 0.8451), P(0.0712, 0.8497), P(0.0763, 0.8540), P(0.0814, 0.8582), P(0.0865, 0.8622), P(0.0916, 0.8659), P(0.0967, 0.8693), P(0.1018, 0.8725), P(0.1069, 0.8754), P(0.1120, 0.8781), P(0.1170, 0.8804), P(0.1221, 0.8825), P(0.1272, 0.8844), P(0.1323, 0.8860), P(0.1374, 0.8874), P(0.1425, 0.8885), P(0.1476, 0.8895), P(0.1527, 0.8903), P(0.1578, 0.8910), P(0.1628, 0.8916), P(0.1679, 0.8921), P(0.1730, 0.8926), P(0.1781, 0.8932), P(0.1832, 0.8939), P(0.1874, 0.8945)]
+    }()
+
+    private var watts: Double { (model.isHome ? myHome.liveCarW : nil) ?? (c.chargerPowerKW ?? 7) * 1000 }
+    private var meterLive: Bool { phase == .active && c.charging && model.isHome }
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                carView.padding(.top, 10)
-                TCaption(text: "Quick")
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                    tile("fanblades", "Climate", (c.climateOn ? "On" : "Off") + (c.insideC.map { String(format: " · %.1f°C", $0) } ?? ""),
-                         c.climateOn ? CarColors.blue : nil) { model.tap(.climate) }
-                    tile("window.vertical.open", "Windows", c.anyWindowOpen ? "Close" : "Vent", nil) { model.tap(.windows) }
-                    tile("door.garage.open", "Autogate", "Send signal", nil) { model.tap(.gate) }
-                    tile("lightbulb", "Flash", "Lights", nil) { model.tap(.flash) }
-                    tile("speaker.wave.2", "Honk", "Horn", nil) { model.tap(.honk) }
-                    tile("key", "Keyless", "Drive 2 min", CarColors.amber) { model.tap(.keyless) }
-                }
-                .padding(.horizontal, 20)
-                TCaption(text: "More")
-                NavigationLink(value: Route.carDetail(.climate)) {
-                    TRow("Climate", icon: "fanblades", subtitle: climateLine) { chevron }
-                }
-                .buttonStyle(.plain)
-                NavigationLink(value: Route.carDetail(.modes)) {
-                    TRow("Security & modes", icon: "lock.shield", subtitle: modesLine) { chevron }
-                }
-                .buttonStyle(.plain)
-                TRow("Wake vehicle", icon: "sun.max", subtitle: "Asleep vehicles take about 30 s to answer", last: true) {
-                    pillButton(model.busy == .wake ? "…" : "Wake") { model.tap(.wake) }
-                }
-                Spacer(minLength: 40)
-            }
-            .frame(maxWidth: .infinity)
-        }
-    }
-
-    private var climateLine: String {
-        let set = c.setTempC.map { String(format: "set to %.0f°C", $0) } ?? "set temperature"
-        let seats = (c.seatCool ?? [0, 0]).contains { $0 > 0 } ? "seats cooling" : "seats off"
-        return [(c.climateOn ? "On" : "Off"), set, seats].joined(separator: " · ")
-    }
-
-    private var modesLine: String {
-        ["Sentry \(c.sentry ? "on" : "off")", "Valet \(c.valet ? "on" : "off")", "Guest \(c.guest == true ? "on" : "off")"].joined(separator: " · ")
-    }
-
-    // Car from above, with the things you can open around it.
-    private var carView: some View {
-        let d = TyreDiagram(colors: Array(repeating: Color.white, count: 4), lengthPt: 200)
-        return VStack(spacing: 10) {
-            pill("Front trunk", c.frunkOpen ? "Open" : "Closed · tap to open") { model.tap(.frunk) }
-            HStack(alignment: .center, spacing: 14) {
-                // Windows by the doors; charge port by the left tail light, where the Model 3's port is.
-                ZStack(alignment: .topTrailing) {
-                    sideLabel("Windows", c.anyWindowOpen ? "Open" : "All closed", .trailing, c.anyWindowOpen ? CarColors.amber : nil) { model.tap(.windows) }
-                        .offset(y: d.lengthPt * 0.32 - 20)
-                    sideLabel("Charge port", (c.cableConnected ? "Cable in · " : "") + (c.portOpen ? "open" : "closed"), .trailing, nil) { model.tap(.chargePort) }
-                        .offset(y: d.lengthPt * 0.91 - 20)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        GeometryReader { g in
+            let k = min(g.size.width / 393, g.size.height / 852)
+            let left = (g.size.width - 393 * k) / 2
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                // Picture: the full width, from 110 pt down.
                 ZStack {
-                    d
-                    Button { model.tap(.lock) } label: {
-                        let locked = c.locked != false
-                        Image(systemName: locked ? "lock.fill" : "lock.open.fill")
-                            .font(.system(size: 18, weight: .medium))
-                            .foregroundStyle(locked ? TSurface.green : CarColors.amber)
-                            .frame(width: 46, height: 46)
-                            .background(Circle().fill((locked ? TSurface.green : CarColors.amber).opacity(0.18)))
-                            .overlay(Circle().strokeBorder(locked ? TSurface.green : CarColors.amber, lineWidth: 1.5))
+                    if let img = UIImage(named: c.cableConnected ? "controls_plugged.png" : "controls_car.png") {
+                        Image(uiImage: img).resizable()
                     }
-                    .buttonStyle(.plain)
+                    if c.charging && c.cableConnected {
+                        ChargeFlow(watts: watts, solid: c.fastCharger == true, route: Self.cable, scale: k)
+                    }
                 }
-                sideLabel(c.locked != false ? "Locked" : "Unlocked", c.locked != false ? "tap to unlock" : "tap to lock", .leading,
-                          c.locked != false ? TSurface.green : CarColors.amber, titleColored: true) { model.tap(.lock) }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            pill("Rear trunk", c.trunkOpen ? "Open" : "Closed · tap to open") { model.tap(.trunk) }
-        }
-        .padding(.horizontal, 12)
-    }
+                .frame(width: 393 * k, height: 1850.0 / 3 * k)
+                .offset(x: left, y: 110 * k)
+                .allowsHitTesting(false)
 
-    private func pill(_ t: String, _ sub: String, _ a: @escaping () -> Void) -> some View {
-        Button(action: a) {
-            VStack(spacing: 1) {
-                Text(t).font(.app(size: 12, weight: .medium)).foregroundStyle(.white)
-                Text(sub).font(.app(size: 10)).foregroundStyle(TeslaDark.rowLabel)
-            }
-            .padding(.horizontal, 16).padding(.vertical, 7)
-            .background(Capsule().fill(TSurface.field))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func sideLabel(_ t: String, _ sub: String, _ align: HorizontalAlignment, _ color: Color?, titleColored: Bool = false,
-                           _ a: @escaping () -> Void) -> some View {
-        Button(action: a) {
-            VStack(alignment: align, spacing: 1) {
-                Text(t).font(.app(size: 13, weight: .medium)).foregroundStyle(titleColored ? (color ?? .white) : .white)
-                Text(sub).font(.app(size: 10)).foregroundStyle(titleColored ? TeslaDark.rowLabel : (color ?? TeslaDark.rowLabel))
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func tile(_ icon: String, _ t: String, _ sub: String, _ subColor: Color?, _ a: @escaping () -> Void) -> some View {
-        Button(action: a) {
-            VStack(alignment: .leading, spacing: 0) {
                 Group {
-                    if model.busy.map({ $0.title.hasPrefix(t) || $0.short == t }) == true { ProgressView().tint(.white).scaleEffect(0.8) }
-                    else { Image(systemName: icon).font(.system(size: 18, weight: .light)).foregroundStyle(TSurface.icon) }
+                    openLabel(glow: c.frunkOpen) {
+                        if c.frunkOpen {
+                            model.show(Banner(title: "Front trunk is open", detail: "You need to close it manually.",
+                                              icon: "exclamationmark", tint: CarColors.orange))
+                        } else { model.tap(.frunk) }
+                    }
+                    .accessibilityLabel("Front trunk")
+                    .position(x: left + 196.5 * k, y: 195.3 * k)
+
+                    lockButton.position(x: left + 196.5 * k, y: 393 * k)
+
+                    openLabel(glow: c.trunkOpen) {
+                        if c.trunkOpen { Task { await model.run(.trunk) } } else { model.tap(.trunk) }
+                    }
+                    .accessibilityLabel("Rear trunk")
+                    .position(x: left + 196.5 * k, y: 592.7 * k)
+
+                    if c.cableConnected {
+                        ChargeZap(charging: c.charging, fast: c.fastCharger == true, watts: watts)
+                            .frame(width: 21.4 * k, height: 39 * k)
+                            .position(x: left + 57.4 * k, y: 622.2 * k)
+                        textButton("Unlock") { askUnlock = true }
+                            .position(x: left + 68.3 * k, y: 676.7 * k)
+                    } else {
+                        textButton("Open") {
+                            Task { await model.send("open_charge_port", done: "Charge port open") { $0.portOpen = true } }
+                        }
+                        .accessibilityLabel("Open charge port")
+                        .position(x: left + 76.7 * k, y: 661.7 * k)
+                    }
                 }
-                .frame(height: 22)
-                Text(t).font(.app(size: 13, weight: .medium)).foregroundStyle(.white).padding(.top, 8)
-                Text(sub).font(.app(size: 10)).foregroundStyle(subColor ?? TeslaDark.rowLabel).lineLimit(1).padding(.top, 2)
+
+                bottom("Flash", "headlight.low.beam.fill", .flash, 49, k, left)
+                bottom("Honk", "horn.fill", .honk, 147.3, k, left)
+                bottom("Start", "av.remote.fill", .keyless, 245.7, k, left)
+                bottom("Vent", "window.vertical.open", .windows, 344, k, left, glow: c.anyWindowOpen)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 13).fill(TSurface.field))
-            .contentShape(Rectangle())
+        }
+        .ignoresSafeArea(.container)
+        .alert("Unlock the charge cable?", isPresented: $askUnlock) {
+            // Tessie open_charge_port unlocks the cable when the port door is already open.
+            Button("Unlock") { Task { await model.send("open_charge_port", done: "Charge port unlocked") { $0.portOpen = true } } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The cable is released so you can unplug it.")
+        }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            while !Task.isCancelled {
+                await model.refresh()
+                try? await Task.sleep(for: .seconds(model.pollInterval))
+            }
+        }
+        .task(id: meterLive) {
+            guard meterLive else { myHome.liveCarW = nil; return }
+            while !Task.isCancelled {
+                await myHome.refresh()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    private func openLabel(glow: Bool, _ a: @escaping () -> Void) -> some View {
+        textButton("Open", glow: glow, a)
+    }
+
+    private func textButton(_ t: String, glow: Bool = false, _ a: @escaping () -> Void) -> some View {
+        Button(action: a) {
+            Text(t).font(.app(size: 14, weight: .semibold))
+                .foregroundStyle(glow ? CarColors.orange : Color(white: 0.92))
+                .modifier(OrangeGlow(on: glow))
+                .frame(minWidth: 44, minHeight: 36)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
-    private var chevron: some View {
-        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(TeslaDark.dim)
+    private var lockButton: some View {
+        let open = c.locked == false
+        return Button { model.tap(.lock) } label: {
+            Group {
+                if model.busy == .lock { ProgressView().tint(.white) }
+                else {
+                    Image(systemName: open ? "lock.open.fill" : "lock.fill").font(.system(size: 25))
+                        .foregroundStyle(open ? CarColors.orange : Color(white: 0.8))
+                        .modifier(OrangeGlow(on: open))
+                }
+            }
+            .frame(width: 56, height: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(open ? "Unlocked" : "Locked")
+    }
+
+    private func bottom(_ t: String, _ icon: String, _ control: CarControl, _ x: CGFloat, _ k: CGFloat, _ left: CGFloat,
+                        glow: Bool = false) -> some View {
+        let col = glow ? CarColors.orange : Color(white: 0.59)
+        return Button { model.tap(control) } label: {
+            VStack(spacing: 12) {
+                Group {
+                    if model.busy == control { ProgressView().tint(.white) }
+                    else { Image(systemName: icon).font(.system(size: 23)).foregroundStyle(col).modifier(OrangeGlow(on: glow)) }
+                }
+                .frame(height: 28)
+                Text(t).font(.app(size: 11, weight: .medium)).foregroundStyle(col)
+            }
+            .frame(width: 80, height: 64)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .position(x: left + x * k, y: 780 * k)
+    }
+}
+
+/// The soft orange light around something that is open or unlocked.
+struct OrangeGlow: ViewModifier {
+    var on: Bool
+    func body(content: Content) -> some View {
+        content
+            .shadow(color: on ? CarColors.orange.opacity(0.9) : .clear, radius: 5)
+            .shadow(color: on ? CarColors.orange.opacity(0.6) : .clear, radius: 10)
+    }
+}
+
+struct ZapShape: Shape {
+    func path(in r: CGRect) -> Path {
+        // 64 × 117 drawing
+        let pts: [(CGFloat, CGFloat)] = [(38, 0), (0, 63), (28, 63), (16, 117), (64, 43), (34, 43), (44, 0)]
+        var p = Path()
+        p.addLines(pts.map { CGPoint(x: r.minX + $0.0 / 64 * r.width, y: r.minY + $0.1 / 117 * r.height) })
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// The bolt above the charging handle: grey when plugged in and idle; fades in and out while charging on AC,
+/// one fade every 2 s at 1 kW up to every 0.5 s at 8 kW; solid green on a DC fast charger.
+struct ChargeZap: View {
+    var charging: Bool
+    var fast: Bool
+    var watts: Double
+    @Environment(\.scenePhase) private var phase
+    @State private var clock = FlowClock()
+
+    var body: some View {
+        if !charging {
+            ZapShape().fill(Color(white: 0.8).opacity(0.75))
+        } else if fast {
+            lit(1)
+        } else {
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: phase != .active)) { tl in
+                let kW = min(max(watts / 1000, 1), 8)
+                let perSecond = 0.5 + (kW - 1) / 7 * 1.5
+                // The phase carries on when the power changes, so the fade never jumps.
+                let turn = clock.advance("zap", to: tl.date.timeIntervalSinceReferenceDate) { x, dt in
+                    (x + perSecond * dt).truncatingRemainder(dividingBy: 1)
+                }
+                lit(0.5 + 0.5 * cos(2 * .pi * turn))
+            }
+        }
+    }
+
+    private func lit(_ f: Double) -> some View {
+        ZStack {
+            ZapShape().fill(Color(red: 30 / 255, green: 90 / 255, blue: 52 / 255))
+            ZapShape().fill(TSurface.green)
+                .shadow(color: TSurface.green.opacity(0.8), radius: 6)
+                .opacity(f)
+        }
     }
 }
 
@@ -254,68 +334,6 @@ struct ClimateControlsPage: View {
     }
 
     private func deg(_ v: Double?) -> String { v.map { String(format: "%.1f°C", $0) } ?? "–" }
-}
-
-// MARK: - Controls › Security & modes
-
-struct SecurityModesPage: View {
-    @ObservedObject var model: CarModel
-    private var c: CarSnapshot { model.car }
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                TCaption(text: "Security")
-                TRow("Sentry mode", icon: "record.circle", subtitle: "Cameras record if someone comes close") {
-                    toggle(c.sentry) { on in Task { await model.send(on ? "enable_sentry" : "disable_sentry", done: on ? "Sentry on" : "Sentry off") { $0.sentry = on } } }
-                }
-                TRow("Valet mode", icon: "person.badge.key", subtitle: "Limits speed and locks the glovebox", badge: AnyView(askTag)) {
-                    toggle(c.valet) { _ in model.tap(.valet) }
-                }
-                TRow("Guest mode", icon: "person.2", subtitle: "Hides your data for someone else driving") {
-                    toggle(c.guest == true) { on in Task { await model.send(on ? "enable_guest" : "disable_guest", done: on ? "Guest mode on" : "Guest mode off") { $0.guest = on } } }
-                }
-                TRow("Keyless driving", icon: "key", subtitle: "Drive without the phone key for 2 min", badge: AnyView(askTag), last: true) {
-                    pillButton(model.busy == .keyless ? "…" : "Start") { model.tap(.keyless) }
-                }
-
-                TCaption(text: "Power")
-                TRow("Low power mode", icon: "leaf",
-                     subtitle: model.lowPowerKnown.map { ($0 ? "On" : "Off") + " · set " + (model.lowPowerNote?.at.formatted(date: .omitted, time: .shortened) ?? "") } ?? "Unknown · Tesla doesn't share it") {
-                    pillButton(model.busy == .lowPower ? "…" : "Set") { model.choosingLowPower = true }
-                }
-                TRow("Keep accessory power", icon: "powerplug", subtitle: "USB and 12 V stay on after you leave", last: true) {
-                    toggle(c.accessoryPower == true) { _ in Task { await model.run(.accessoryPower) } }
-                }
-
-                TCaption(text: "Find the vehicle")
-                HStack(spacing: 8) {
-                    big("Flash") { model.tap(.flash) }
-                    big("Honk") { model.tap(.honk) }
-                    big("Boombox") { model.tap(.boombox) }
-                }
-                .padding(.horizontal, 20)
-                TFootnote(text: "Which buttons ask first is set in Menu › Quick Controls.")
-                Spacer(minLength: 40)
-            }
-            .frame(maxWidth: .infinity)
-        }
-    }
-
-    private var askTag: some View { Text("asks first").font(.app(size: 10, weight: .medium)).foregroundStyle(CarColors.amber) }
-
-    private func toggle(_ on: Bool, _ set: @escaping (Bool) -> Void) -> some View {
-        Toggle("", isOn: Binding(get: { on }, set: set)).labelsHidden().tint(TSurface.green)
-    }
-
-    private func big(_ t: String, _ a: @escaping () -> Void) -> some View {
-        Button(action: a) {
-            Text(t).font(.app(size: 14, weight: .medium)).foregroundStyle(.white)
-                .frame(maxWidth: .infinity).frame(height: 52)
-                .background(RoundedRectangle(cornerRadius: 13).fill(TSurface.field))
-        }
-        .buttonStyle(.plain)
-    }
 }
 
 // MARK: - Tyres

@@ -160,7 +160,7 @@ struct ContentView: View {
                     }
                     DispatchQueue.main.async { path.removeAll() }
                 }
-                case .carDetail(let d): CarDetailPage(model: car, detail: d)
+                case .carDetail(let d): CarDetailPage(model: car, detail: d, myHome: myHome)
                 }
             }
         }

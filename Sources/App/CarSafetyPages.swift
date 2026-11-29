@@ -21,6 +21,16 @@ struct CarSecurityPage: View {
                 carCard
                 caption("Modes")
                 modesCard
+                caption("Power")
+                powerCard
+                caption("Find the vehicle")
+                HStack(spacing: 8) {
+                    big("Flash") { model.tap(.flash) }
+                    big("Honk") { model.tap(.honk) }
+                    big("Boombox") { model.tap(.boombox) }
+                }
+                Text("Which buttons ask first is set in Menu › Quick Controls.")
+                    .font(.app(size: 11)).foregroundStyle(K.grey).padding(.top, 10).padding(.leading, 4)
                 Spacer(minLength: 40)
             }
             .padding(.horizontal, 20)
@@ -122,8 +132,55 @@ struct CarSecurityPage: View {
             Rectangle().fill(K.track).frame(height: 1).padding(.leading, 52)
             modeRow(icon: AnyView(Image(systemName: "person.badge.key").font(.system(size: 19)).foregroundStyle(K.grey)),
                     title: "Valet", sub: "Limits speed, locks the glovebox", on: c.valet, control: .valet)
+            divider
+            modeRow(icon: glyph("person.2"), title: "Guest", sub: "Hides your data for another driver", on: c.guest == true, control: .guest)
+            divider
+            buttonRow("key", "Keyless driving", "Drive without the phone key for 2 min", model.busy == .keyless ? "…" : "Start") {
+                model.tap(.keyless)
+            }
         }
         .background(RoundedRectangle(cornerRadius: 12).fill(K.panel))
+    }
+
+    private var powerCard: some View {
+        VStack(spacing: 0) {
+            buttonRow("leaf", "Low power mode",
+                      model.lowPowerKnown.map { ($0 ? "On" : "Off") + " · set " + (model.lowPowerNote?.at.formatted(date: .omitted, time: .shortened) ?? "") } ?? "Unknown · Tesla doesn't share it",
+                      model.busy == .lowPower ? "…" : "Set") { model.choosingLowPower = true }
+            divider
+            modeRow(icon: glyph("powerplug"), title: "Keep accessory power", sub: "USB and 12 V stay on after you leave",
+                    on: c.accessoryPower == true, control: .accessoryPower)
+        }
+        .background(RoundedRectangle(cornerRadius: 12).fill(K.panel))
+    }
+
+    private var divider: some View { Rectangle().fill(K.track).frame(height: 1).padding(.leading, 52) }
+
+    private func glyph(_ name: String) -> AnyView {
+        AnyView(Image(systemName: name).font(.system(size: 18)).foregroundStyle(K.grey))
+    }
+
+    private func buttonRow(_ icon: String, _ title: String, _ sub: String, _ button: String, _ a: @escaping () -> Void) -> some View {
+        HStack(spacing: 14) {
+            glyph(icon).frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.app(size: 16, weight: .medium)).foregroundStyle(K.title)
+                Text(sub).font(.app(size: 12)).foregroundStyle(K.grey)
+            }
+            Spacer()
+            pillButton(button, a)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+    }
+
+    private func big(_ t: String, _ a: @escaping () -> Void) -> some View {
+        Button(action: a) {
+            Text(t).font(.app(size: 14, weight: .medium)).foregroundStyle(K.title)
+                .frame(maxWidth: .infinity).frame(height: 52)
+                .background(RoundedRectangle(cornerRadius: 12).fill(K.panel))
+        }
+        .buttonStyle(.plain)
     }
 
     private func modeRow(icon: AnyView, title: String, sub: String, on: Bool, control: CarControl) -> some View {

@@ -705,11 +705,40 @@ struct CarView2: View {
 
 // MARK: - Detail pages (opened from View 2's rows)
 
-enum CarDetail: String, Hashable { case controls, climate, modes, tyres, battery, security, location, odometer }
+/// Controls, top right: Wake and Autogate.
+struct ControlsTopButtons: View {
+    @ObservedObject var model: CarModel
+    var body: some View {
+        HStack(spacing: 14) {
+            button(.wake, "Wake vehicle") {
+                Image(systemName: "sun.max").font(.system(size: 20)).foregroundStyle(Color(white: 0.59))
+            }
+            button(.gate, "Autogate") {
+                Image(systemName: "door.garage.open").font(.system(size: 20))
+                    .foregroundStyle(model.gateSent ? TSurface.green : Color(white: 0.59))
+            }
+        }
+    }
+
+    private func button<V: View>(_ c: CarControl, _ label: String, @ViewBuilder _ icon: () -> V) -> some View {
+        Button { model.tap(c) } label: {
+            ZStack {
+                if model.busy == c { ProgressView().tint(.white) } else { icon() }
+            }
+            .frame(width: 30, height: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+enum CarDetail: String, Hashable { case controls, climate, tyres, battery, security, location, odometer }
 
 struct CarDetailPage: View {
     @ObservedObject var model: CarModel
     let detail: CarDetail
+    let myHome: MyHomeModel
     @ObservedObject private var history = BatteryHistory.shared
     @State private var healthRange = 2
     @State private var cellRange = 3
@@ -718,9 +747,8 @@ struct CarDetailPage: View {
     var body: some View {
         Group {
             switch detail {
-            case .controls: ControlsPage(model: model)
+            case .controls: ControlsPage(model: model, myHome: myHome)
             case .climate: ClimateControlsPage(model: model)
-            case .modes: SecurityModesPage(model: model)
             case .tyres: TyresPage(model: model)
             case .security: CarSecurityPage(model: model)
             case .location: CarLocationPage(model: model)
@@ -737,7 +765,7 @@ struct CarDetailPage: View {
                 }
             }
         }
-        .teslaPage(title, black: true, tesla: true)
+        .teslaPage(title, black: true, trailing: detail == .controls ? AnyView(ControlsTopButtons(model: model)) : nil, tesla: true)
         .modifier(CarConfirm(model: model))
     }
 
@@ -745,7 +773,6 @@ struct CarDetailPage: View {
         switch detail {
         case .controls: return "Controls"
         case .climate: return "Climate"
-        case .modes: return "Security & modes"
         case .tyres: return "Tyres"
         case .battery: return "Battery"
         case .security: return "Security"

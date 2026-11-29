@@ -68,17 +68,24 @@ struct CarScene: View {
 struct ChargeFlow: View {
     var watts: Double
     var solid = false
+    /// Another picture's cable (fractions of its size); nil is the My Car photo.
+    var route: [CGPoint]? = nil
+    /// Line weight and speed scale when `route` is given: screen width ÷ 393.
+    var scale: CGFloat = 1
     @Environment(\.scenePhase) private var phase
     @State private var clock = FlowClock()
 
     var body: some View {
         GeometryReader { geo in
-            let poly = CableShape.polyline(in: CGRect(origin: .zero, size: geo.size))
+            let poly = route.map { r in r.map { CGPoint(x: $0.x * geo.size.width, y: $0.y * geo.size.height) } }
+                ?? CableShape.polyline(in: CGRect(origin: .zero, size: geo.size))
+            // The My Car photo is 1.095 × the screen wide; the same weight and speed on any other picture.
+            let width = route == nil ? geo.size.width : scale * 393 * 1.095
             if solid {
-                Canvas { ctx, _ in drawSolid(poly, geo.size.width, &ctx) }
+                Canvas { ctx, _ in drawSolid(poly, width, &ctx) }
             } else {
                 TimelineView(.animation(minimumInterval: nil, paused: phase != .active)) { tl in
-                    Canvas { ctx, _ in draw(poly, geo.size.width, tl.date.timeIntervalSinceReferenceDate, &ctx) }
+                    Canvas { ctx, _ in draw(poly, width, tl.date.timeIntervalSinceReferenceDate, &ctx) }
                 }
             }
         }
