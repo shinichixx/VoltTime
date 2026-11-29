@@ -444,7 +444,7 @@ struct MonthlyAFAPage: View {
                 label("AFA Rate").padding(.top, 15)
                 field($text, unit: "sen/kWh", id: 0, keyboard: .numbersAndPunctuation, name: "AFA Rate")
                 note("Positive is a surcharge, negative (−) is a rebate.")
-                label("AFA Threshold").padding(.top, 25)
+                label("AFA Threshold").padding(.top, 14)
                 field($limit, unit: "kWh", id: 1, keyboard: .numberPad, name: "AFA Threshold")
                 note("Import of \(kWh) kWh or less in the month: no AFA, retail charge or service tax.")
                 if showPrevious {
@@ -508,7 +508,7 @@ struct MonthlyAFAPage: View {
 
     private func note(_ s: String) -> some View {
         Text(s).font(.app(size: 10.5, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
-            .fixedSize(horizontal: false, vertical: true).padding(.top, 7)
+            .fixedSize(horizontal: false, vertical: true).padding(.top, 8.5)
     }
 
     private func field(_ value: Binding<String>, unit: String, id: Int, keyboard: UIKeyboardType, name: String) -> some View {
@@ -586,7 +586,9 @@ struct PublicHolidaysPage: View {
         let fixed = h.fixed != nil
         return Button {
             guard !fixed else { return }
-            picked = d ?? (cal.component(.year, from: Date()) == year ? Date() : bounds(year).lowerBound)
+            var today = cal.dateComponents([.month, .day], from: Date())
+            today.year = year
+            picked = d ?? cal.date(from: today) ?? bounds(year).lowerBound
             editing = h
         } label: {
             HStack(spacing: 0) {
@@ -642,10 +644,20 @@ struct PublicHolidaysPage: View {
         }
         .teslaPage("Public Holidays", tesla: true)
         .sheet(item: $editing) { h in
-            VStack(spacing: 14) {
-                Text("\(h.name) \(String(year))").font(.app(size: 17, weight: .semibold))
-                DatePicker("Date", selection: $picked, in: bounds(year), displayedComponents: .date)
-                    .datePickerStyle(.graphical)
+            VStack(spacing: 8) {
+                Text(h.name).font(.app(size: 17, weight: .semibold))
+                HStack(spacing: 0) {
+                    Picker("Day", selection: dayPart(.day)) {
+                        ForEach(1...daysInPickedMonth, id: \.self) { Text(String($0)).tag($0) }
+                    }
+                    .frame(width: 90)
+                    Picker("Month", selection: dayPart(.month)) {
+                        ForEach(1...12, id: \.self) { Text(monthNames[$0 - 1]).tag($0) }
+                    }
+                    .frame(width: 180)
+                }
+                .pickerStyle(.wheel)
+                .frame(height: 180)
                 HStack(spacing: 12) {
                     if Tariff.holidayDate(h, year) != nil {
                         Button("Remove") { Tariff.setHoliday(h, year, nil); editing = nil }.foregroundStyle(Theme.rouge)
@@ -659,9 +671,27 @@ struct PublicHolidaysPage: View {
                 .padding(.horizontal, 8)
             }
             .padding(20)
-            .presentationDetents([.height(520)])
+            .presentationDetents([.height(320)])
             .preferredColorScheme(.dark)
         }
+    }
+
+    private var monthNames: [String] {
+        let f = DateFormatter()
+        f.locale = Num.en
+        return f.monthSymbols
+    }
+    private var daysInPickedMonth: Int { cal.range(of: .day, in: .month, for: picked)?.count ?? 31 }
+
+    /// One wheel of the picked date (day or month); the year stays the page's year, and the day is kept within the month.
+    private func dayPart(_ part: Calendar.Component) -> Binding<Int> {
+        Binding(get: { cal.component(part, from: picked) }, set: { v in
+            let month = part == .month ? v : cal.component(.month, from: picked)
+            let first = cal.date(from: DateComponents(year: year, month: month, day: 1)) ?? picked
+            let last = cal.range(of: .day, in: .month, for: first)?.count ?? 28
+            let day = min(part == .day ? v : cal.component(.day, from: picked), last)
+            picked = cal.date(from: DateComponents(year: year, month: month, day: day)) ?? picked
+        })
     }
 }
 
