@@ -362,58 +362,81 @@ final class S3XYLink: ObservableObject {
 
 // MARK: - Graph with touch-and-hold
 
-/// A line over time. Touch and hold, then slide, to see the value and date at that point; "start" and "Today" at the ends.
+/// A line over time, drawn like the Energy graphs: edge to edge, fading fill, faint gridlines, scale inside on the right.
+/// Touch and hold, then slide, to see the value and date at that point.
 struct HistoryGraph: View {
     struct Point: Identifiable { let id = UUID(); let date: Date; let value: Double }
     let points: [Point]
     let lo: Double
     let hi: Double
-    let guides: [Double]
+    let step: Double
     let color: Color
     let startLabel: String
+    let endLabel: String
     let format: (Double) -> String
-    var guideLabel: (Double) -> String = { String(format: "%g", $0) }
+    let scaleLabel: (Double, Bool) -> String
+    /// Dotted limit lines.
+    var marks: [(Double, Color)] = []
 
     @State private var scrub: Int?
 
     private static let dateFmt: DateFormatter = { let f = DateFormatter(); f.dateFormat = "d MMM yyyy"; return f }()
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 6) {
             GeometryReader { g in
-                let w = g.size.width - 34, h = g.size.height
+                let w = g.size.width, h = g.size.height
                 let t0 = points.first?.date.timeIntervalSince1970 ?? 0
                 let span = max((points.last?.date.timeIntervalSince1970 ?? 1) - t0, 1)
+                let yOf: (Double) -> CGFloat = { v in h - h * CGFloat((v - lo) / max(hi - lo, 0.0001)) }
                 let xy: (Point) -> CGPoint = { p in
-                    CGPoint(x: points.count == 1 ? w : w * (p.date.timeIntervalSince1970 - t0) / span,
-                            y: h - h * (p.value - lo) / max(hi - lo, 0.0001))
+                    CGPoint(x: points.count == 1 ? w : w * (p.date.timeIntervalSince1970 - t0) / span, y: yOf(p.value))
                 }
+                let line = Path { p in
+                    for (i, pt) in points.enumerated() { if i == 0 { p.move(to: xy(pt)) } else { p.addLine(to: xy(pt)) } }
+                }
+                let peak = (points.map { yOf($0.value) }.min() ?? 0) / max(h, 1)
+                let steps = Int(((hi - lo) / step).rounded())
                 ZStack(alignment: .topLeading) {
-                    ForEach(guides, id: \.self) { v in
-                        let y = h - h * (v - lo) / max(hi - lo, 0.0001)
-                        Path { p in p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y)) }
-                            .stroke(Color(white: 0.3), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                        Text(guideLabel(v)).font(.app(size: 9)).foregroundStyle(TeslaDark.rowLabel)
-                            .position(x: w + 18, y: y)
-                    }
                     Path { p in
-                        for (i, pt) in points.enumerated() { if i == 0 { p.move(to: xy(pt)) } else { p.addLine(to: xy(pt)) } }
+                        p.addPath(line)
+                        p.addLine(to: CGPoint(x: w, y: h)); p.addLine(to: CGPoint(x: 0, y: h)); p.closeSubpath()
                     }
-                    .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                    if let last = points.last {
-                        Circle().fill(color).frame(width: 6, height: 6).position(xy(last))
+                    .fill(LinearGradient(colors: [color.opacity(0.62), color.opacity(0)],
+                                         startPoint: UnitPoint(x: 0.5, y: peak), endPoint: .bottom))
+                    .frame(width: w, height: h)
+                    ForEach(0...max(steps, 1), id: \.self) { n in
+                        let v = lo + Double(n) * step
+                        Path { p in p.move(to: CGPoint(x: 0, y: yOf(v))); p.addLine(to: CGPoint(x: w, y: yOf(v))) }
+                            .stroke(Color.white.opacity(0.09), lineWidth: 0.7)
+                    }
+                    ForEach(marks.indices, id: \.self) { n in
+                        let y = yOf(marks[n].0)
+                        Path { p in p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y)) }
+                            .stroke(marks[n].1, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    }
+                    line.stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                    // The bottom line carries no figure.
+                    ForEach(1...max(steps, 1), id: \.self) { n in
+                        let v = lo + Double(n) * step
+                        Text(scaleLabel(v, n == steps)).font(.app(size: 10.5)).foregroundStyle(TeslaDark.rowLabel)
+                            .modifier(DarkGlow(on: true))
+                            .frame(width: w - 4, alignment: .trailing)
+                            .offset(y: yOf(v) + 2)
                     }
                     if let i = scrub, points.indices.contains(i) {
                         let p = xy(points[i])
                         Path { q in q.move(to: CGPoint(x: p.x, y: 0)); q.addLine(to: CGPoint(x: p.x, y: h)) }
-                            .stroke(Color(white: 0.45), lineWidth: 1)
-                        Circle().fill(.white).frame(width: 8, height: 8).position(p)
+                            .stroke(Color.white.opacity(0.85), lineWidth: 1)
+                        Circle().fill(color).frame(width: 9, height: 9)
+                            .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+                            .position(p)
                         let label = format(points[i].value) + " · " + Self.dateFmt.string(from: points[i].date)
                         Text(label).font(.app(size: 11, weight: .semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .background(Capsule().fill(Color(white: 0.28)))
                             .fixedSize()
-                            .position(x: min(max(p.x, 70), w - 40), y: max(p.y - 22, 10))
+                            .position(x: min(max(p.x, 70), w - 70), y: max(p.y - 22, 10))
                     }
                 }
                 .contentShape(Rectangle())
@@ -424,14 +447,15 @@ struct HistoryGraph: View {
                 }
             }
             HStack {
-                Text(startLabel); Spacer(); Text("Today").padding(.trailing, 34)
+                Text(startLabel); Spacer(); Text(endLabel)
             }
-            .font(.app(size: 9.5, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
+            .font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
+            .padding(.horizontal, 10)
         }
     }
 }
 
-/// 6 W / 6 M / 1 Y / All
+/// 6M / 1Y / All
 struct RangePicker: View {
     let options: [(String, Int?)]        // label, days back (nil = all)
     @Binding var selected: Int
@@ -441,16 +465,15 @@ struct RangePicker: View {
             ForEach(options.indices, id: \.self) { i in
                 Button { selected = i } label: {
                     Text(options[i].0)
-                        .font(.app(size: 12, weight: i == selected ? .semibold : .medium))
+                        .font(.app(size: 12.5, weight: .semibold))
                         .foregroundStyle(i == selected ? .white : TeslaDark.rowLabel)
-                        .frame(maxWidth: .infinity).frame(height: 22)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(i == selected ? Color(white: 0.31) : .clear))
+                        .frame(maxWidth: .infinity).frame(height: 30)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(i == selected ? TSurface.field : .clear))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.19)))
     }
 
     static func cutoff(_ days: Int?) -> Date? {

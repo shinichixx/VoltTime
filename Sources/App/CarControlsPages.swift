@@ -784,13 +784,13 @@ struct TyresPage: View {
             if let img = UIImage(named: "controls_car.jpg") {
                 Image(uiImage: img).resizable()
                     .frame(width: 393 * k, height: 1850.0 / 3 * k)
-                    .offset(y: -12 * k)
+                    .offset(y: 6 * k)
             }
             ForEach(0..<4, id: \.self) { i in
-                block(i, k).position(x: (i % 2 == 0 ? 41.5 : 351.5) * k, y: (i < 2 ? 116 : 463) * k)
+                block(i, k).position(x: (i % 2 == 0 ? 41.5 : 351.5) * k, y: (i < 2 ? 134 : 481) * k)
             }
         }
-        .frame(width: 393 * k, height: 605 * k)
+        .frame(width: 393 * k, height: 623 * k)
     }
 
     private func block(_ i: Int, _ k: CGFloat) -> some View {

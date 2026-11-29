@@ -757,7 +757,7 @@ struct CarDetailPage: View {
     let myHome: MyHomeModel
     @ObservedObject private var history = BatteryHistory.shared
     @State private var healthRange = 2
-    @State private var cellRange = 3
+    @State private var cellRange = 2
     private var c: CarSnapshot { model.car }
 
     var body: some View {
@@ -780,6 +780,8 @@ struct CarDetailPage: View {
                     .frame(maxWidth: .infinity)
                 }
                 .fadeUnderBar()
+                // Battery: its three switches stay put at the bottom (as on Controls).
+                .safeAreaInset(edge: .bottom, spacing: 0) { if detail == .battery { batteryButtons } }
             }
         }
         .modifier(CarDetailBar(title: title, detail: detail, model: model))
@@ -803,170 +805,122 @@ struct CarDetailPage: View {
         let K = TeslaApp.self
         let soc = c.soc ?? 0
         let limit = c.limit ?? 80
-        let power: Double? = { guard let v = c.packVoltage, let a = c.packCurrent else { return nil }; return abs(v * a) / 1000 }()
         return VStack(alignment: .leading, spacing: 0) {
-            // Charge now, range and limit, with a bar marked at the limit
-            HStack(alignment: .lastTextBaseline) {
-                HStack(alignment: .lastTextBaseline, spacing: 4) {
-                    Text("\(Int(soc))").font(.app(size: 46, weight: .light)).foregroundStyle(K.title)
-                    Text("%").font(.app(size: 17, weight: .medium)).foregroundStyle(K.grey)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text(c.rangeKm.map { "\(Int($0.rounded())) km" } ?? "–").font(.app(size: 17)).foregroundStyle(K.title)
-                    Text("Limit \(Int(limit))%").font(.app(size: 12, weight: .medium)).foregroundStyle(K.grey)
-                }
-                .padding(.bottom, 6)
-            }
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(K.track)
-                    Capsule().fill(K.sliderGreen).frame(width: g.size.width * soc / 100)
-                    Rectangle().fill(K.title).frame(width: 2, height: 16).offset(x: g.size.width * limit / 100 - 1)
-                }
-            }
-            .frame(height: 10)
-            Text(batteryStatus).font(.app(size: 12, weight: .medium)).foregroundStyle(K.grey).padding(.top, 10)
-
-            // Precondition: A/C on at 19°C, asks first. Red while it's on.
-            Button { model.confirming = .precondition } label: {
-                HStack(spacing: 10) {
-                    if model.busy == .precondition {
-                        ProgressView().tint(.white).scaleEffect(0.8)
-                    } else {
-                        PreconditionGlyph(on: c.preconditioning, size: 22, color: K.grey)
-                    }
-                    Text(c.preconditioning ? "Stop preconditioning" : "Precondition battery")
-                        .font(.app(size: 14, weight: .medium))
-                        .foregroundStyle(c.preconditioning ? CarColors.red : K.title)
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 42)
-                .background(RoundedRectangle(cornerRadius: 10).fill(K.panel))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(model.busy == .precondition)
-            .padding(.top, 12)
-
-            // Low Power Mode and Accessory Power, side by side. Green outline while on.
-            HStack(spacing: 10) {
-                lowPowerTile
-                modeButton(.accessoryPower, "Accessory Power", on: c.accessoryPower == true)
-            }
-            .padding(.top, 8)
-
-            caption("Live")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                tile("Voltage", c.packVoltage.map { "\(Int($0.rounded()))" }, "V")
-                tile("Current", c.packCurrent.map { "\(Int(abs($0).rounded()))" }, "A")
-                tile("Power", power.map { String(format: "%.1f", $0) }, "kW")
-                tile("Energy left", c.energyLeftKWh.map { String(format: "%.1f", $0) }, "kWh")
-                tile("Pack temp", c.packTempC.map { "\(Int($0.rounded()))" }, "°C")
-                tile("Added", c.energyAddedKWh.map { String(format: "+%.0f", $0) }, "kWh")
-            }
-
-            caption("Health")
+            // Charge now and the limit, with a bar marked at the limit
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline) {
-                    HStack(alignment: .lastTextBaseline, spacing: 4) {
-                        Text(h.healthPercent.map { String(format: "%.1f", $0) } ?? "–").font(.app(size: 28, weight: .light)).foregroundStyle(K.title)
-                        Text("%").font(.app(size: 12, weight: .medium)).foregroundStyle(K.grey)
-                    }
+                HStack(alignment: .lastTextBaseline) {
+                    Text("\(Int(soc))%").font(.app(size: 56, weight: .light)).foregroundStyle(K.title)
                     Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        if let now = h.capacityKWh, let new = h.originalCapacityKWh {
-                            Text(String(format: "%.1f of %.1f kWh", now, new)).font(.app(size: 12, weight: .medium)).foregroundStyle(K.title)
-                            Text(String(format: "%.1f%% lost", max(0, (1 - now / new) * 100))).font(.app(size: 12, weight: .medium)).foregroundStyle(K.grey)
-                        }
-                    }
+                    Text("Limit \(Int(limit))%").font(.app(size: 12, weight: .medium)).foregroundStyle(K.grey)
                 }
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
                         Capsule().fill(K.track)
-                        Capsule().fill(K.sliderGreen).frame(width: g.size.width * min(1, (h.healthPercent ?? 0) / 100))
+                        Capsule().fill(K.sliderGreen).frame(width: g.size.width * soc / 100)
+                        Rectangle().fill(K.title).frame(width: 2, height: 18).offset(x: g.size.width * limit / 100 - 1)
                     }
                 }
-                .frame(height: 6)
-                .padding(.top, 10)
-                .padding(.bottom, 6)
-                healthRow("Max range at 100%", h.maxRangeKm.map { "\(Int($0.rounded()))" } ?? "–", "km")
-                healthRow("Cycles", h.cycles(lifetimeKWh: c.lifetimeKWh).map { "\(Int($0.rounded()))" } ?? "–", "")
-                Rectangle().fill(TeslaApp.track).frame(height: 1)
-                healthGraph
+                .frame(height: 10)
+                .padding(.top, 8)
+                Text(batteryStatus).font(.app(size: 12, weight: .medium)).foregroundStyle(K.grey).padding(.top, 12)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
+            .padding(.horizontal, 21)
+            .padding(.top, 18)
+
+            caption("Live")
+            liveRow("road.lanes", "Range Left", c.rangeKm.map { "\(Int($0.rounded())) km" })
+            liveRow("minus.plus.batteryblock", "Energy Left", c.energyLeftKWh.map { String(format: "%.1f kWh", $0) })
+            liveRow("bolt", "Voltage", c.packVoltage.map { "\(Int($0.rounded())) V" })
+            liveRow("thermometer.medium", "Pack Temperature", c.packTempC.map { "\(Int($0.rounded())) °C" })
+
+            caption("Battery health")
+            HStack(alignment: .lastTextBaseline) {
+                Text(h.healthPercent.map { String(format: "%.1f%%", $0) } ?? "–").font(.app(size: 44, weight: .light)).foregroundStyle(K.title)
+                Spacer()
+                VStack(alignment: .trailing, spacing: 4) {
+                    if let now = h.capacityKWh, let new = h.originalCapacityKWh {
+                        Text(String(format: "%.1f of %.1f kWh", now, new)).font(.app(size: 15, weight: .semibold)).foregroundStyle(K.title)
+                        Text(String(format: "%.1f%% lost", max(0, (1 - now / new) * 100))).font(.app(size: 12, weight: .medium)).foregroundStyle(K.grey)
+                    }
+                }
+            }
+            .padding(.horizontal, 21)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(K.track)
+                    Capsule().fill(K.sliderGreen).frame(width: g.size.width * min(1, (h.healthPercent ?? 0) / 100))
+                }
+            }
+            .frame(height: 8)
+            .padding(.horizontal, 21)
+            .padding(.top, 10)
             .padding(.bottom, 12)
-            .background(RoundedRectangle(cornerRadius: 12).fill(K.panel))
+            liveRow("road.lanes", "Max Range at 100%", h.maxRangeKm.map { "\(Int($0.rounded())) km" })
+            liveRow("arrow.clockwise", "Cycles", h.cycles(lifetimeKWh: c.lifetimeKWh).map { "\(Int($0.rounded()))" })
+            healthGraph
 
             cellBalance
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 4)
         .padding(.bottom, 24)
     }
 
-    /// Half-width toggle box: icon, name, and On / Off under it. Goes through the same send path as the quick controls.
-    /// Tesla doesn't share Low Power Mode, so: "Unknown", or what Teslar last set ("Off · set 09:30") for 3 hours.
-    private var lowPowerTile: some View {
-        let K = TeslaApp.self
-        let green = TSurface.green
-        let known = model.lowPowerKnown
-        let on = known == true
-        let sub = known.map { ($0 ? "On" : "Off") + " · set " + (model.lowPowerNote?.at.formatted(date: .omitted, time: .shortened) ?? "") } ?? "Unknown"
-        return Button { model.choosingLowPower = true } label: {
-            HStack(spacing: 10) {
-                if model.busy == .lowPower {
-                    ProgressView().tint(.white).scaleEffect(0.75).frame(width: 22)
-                } else {
-                    Image(systemName: on ? "leaf.fill" : "leaf").font(.system(size: 17)).foregroundStyle(on ? green : K.grey).frame(width: 22)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Low Power Mode").font(.app(size: 13, weight: .medium)).foregroundStyle(K.title)
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                    Text(sub).font(.app(size: 12, weight: .medium)).foregroundStyle(on ? green : K.grey).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity)
-            .frame(height: 52)
-            .background(
-                RoundedRectangle(cornerRadius: 10).fill(K.panel)
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? green.opacity(0.8) : .clear, lineWidth: 1.2))
-            )
-            .contentShape(Rectangle())
+    /// Icon, name, value on the right: placed as the rows of the Settings page.
+    private func liveRow(_ icon: String, _ k: String, _ v: String?) -> some View {
+        HStack(spacing: 0) {
+            Image(systemName: icon).font(.system(size: 18)).foregroundStyle(TeslaApp.grey).frame(width: 26)
+            Text(k).font(.app(size: 15, weight: .semibold)).foregroundStyle(TeslaApp.title).padding(.leading, 16)
+            Spacer(minLength: 8)
+            Text(v ?? "–").font(.app(size: 15, weight: .medium)).foregroundStyle(TeslaApp.grey)
         }
-        .buttonStyle(.plain)
-        .disabled(model.busy != nil)
+        .frame(height: 54)
+        .padding(.leading, 21).padding(.trailing, 24)
+        .accessibilityElement(children: .combine)
     }
 
-    private func modeButton(_ ctl: CarControl, _ title: String, on: Bool) -> some View {
-        let K = TeslaApp.self
-        let green = TSurface.green
-        return Button { Task { await model.run(ctl) } } label: {
-            HStack(spacing: 10) {
-                if model.busy == ctl {
-                    ProgressView().tint(.white).scaleEffect(0.75).frame(width: 22)
-                } else {
-                    ControlIcon(control: ctl, car: c, size: 17, color: on ? green : K.grey, weight: .regular)
-                        .frame(width: 22)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.app(size: 13, weight: .medium)).foregroundStyle(K.title)
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                    Text(on ? "On" : "Off").font(.app(size: 12, weight: .medium)).foregroundStyle(on ? green : K.grey)
-                }
-                Spacer(minLength: 0)
+    /// Precondition, Low Power and Accessory: grey, glowing orange while on.
+    /// Tesla doesn't share Low Power Mode, so: "Unknown", or what Teslar last set ("Off · set 09:30") for 3 hours.
+    private var batteryButtons: some View {
+        let known = model.lowPowerKnown
+        let sub = known.map { ($0 ? "On" : "Off") + " · set " + (model.lowPowerNote?.at.formatted(date: .omitted, time: .shortened) ?? "") } ?? "Unknown"
+        let low = known == true
+        let acc = c.accessoryPower == true
+        return HStack(alignment: .top, spacing: 0) {
+            batteryButton("Precondition", glow: c.preconditioning, busy: model.busy == .precondition,
+                          action: { model.confirming = .precondition }) { col in
+                PreconditionGlyph(on: false, size: 26, color: col)
             }
-            .padding(.horizontal, 12)
+            batteryButton("Low Power", sub: sub, glow: low, busy: model.busy == .lowPower,
+                          action: { model.choosingLowPower = true }) { _ in
+                Image(systemName: low ? "leaf.fill" : "leaf").font(.system(size: 23))
+            }
+            batteryButton("Accessory", glow: acc, busy: model.busy == .accessoryPower,
+                          action: { Task { await model.run(.accessoryPower) } }) { col in
+                ControlIcon(control: .accessoryPower, car: c, size: 23, color: col, weight: .regular)
+            }
+        }
+        .padding(.top, 8).padding(.bottom, 8)
+        .background(TSurface.page.ignoresSafeArea(edges: .bottom))
+    }
+
+    private func batteryButton<Icon: View>(_ title: String, sub: String? = nil, glow: Bool, busy: Bool,
+                                           action: @escaping () -> Void, @ViewBuilder icon: (Color) -> Icon) -> some View {
+        let col = glow ? CarColors.orange : Color(white: 0.55)
+        return Button(action: action) {
+            VStack(spacing: 8) {
+                Group {
+                    if busy { ProgressView().tint(.white) }
+                    else { icon(col).foregroundStyle(col).modifier(OrangeGlow(on: glow)) }
+                }
+                .frame(height: 32)
+                VStack(spacing: 2) {
+                    Text(title).font(.app(size: 10.7, weight: .semibold))
+                    if let sub { Text(sub).font(.app(size: 10, weight: .medium)) }
+                }
+                .foregroundStyle(col)
+                .lineLimit(1)
+            }
             .frame(maxWidth: .infinity)
-            .frame(height: 52)
-            .background(
-                RoundedRectangle(cornerRadius: 10).fill(K.panel)
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? green.opacity(0.8) : .clear, lineWidth: 1.2))
-            )
+            .frame(height: 72, alignment: .top)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -984,117 +938,112 @@ struct CarDetailPage: View {
     }
 
     private func caption(_ t: String) -> some View {
-        Text(t.uppercased()).font(.app(size: 11, weight: .semibold)).kerning(0.8).foregroundStyle(Color(white: 0.4))
-            .padding(.top, 20).padding(.bottom, 8).padding(.leading, 4)
-    }
-
-    private func tile(_ k: String, _ v: String?, _ u: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(k).font(.app(size: 11, weight: .medium)).foregroundStyle(TeslaApp.grey).lineLimit(1)
-            HStack(alignment: .lastTextBaseline, spacing: 3) {
-                Text(v ?? "–").font(.app(size: 21, weight: .light)).foregroundStyle(TeslaApp.title)
-                Text(u).font(.app(size: 11, weight: .medium)).foregroundStyle(TeslaApp.grey)
-            }
-            .lineLimit(1).minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 58)
-        .padding(.horizontal, 11)
-        .background(RoundedRectangle(cornerRadius: 12).fill(TeslaApp.panel))
+        Text(t.uppercased()).font(.app(size: 12.5, weight: .semibold)).foregroundStyle(TeslaApp.grey)
+            .padding(.top, 34).padding(.bottom, 14).padding(.leading, 21)
     }
 
     // MARK: Battery history (build 47)
 
+    private static let blue = Color(red: 90 / 255, green: 200 / 255, blue: 250 / 255)
+
     private var healthGraph: some View {
-        let opts: [(String, Int?)] = [("6 M", 183), ("1 Y", 365), ("All", nil)]
+        let opts: [(String, Int?)] = [("6M", 183), ("1Y", 365), ("All", nil)]
         let cut = RangePicker.cutoff(opts[healthRange].1)
         let pts = history.health.filter { cut == nil || $0.date >= cut! }.map { HistoryGraph.Point(date: $0.date, value: $0.percent) }
         let vals = pts.map(\.value)
-        let lo = min(vals.min() ?? 99, 99) - 0.2, hi = max(vals.max() ?? 100, 100) + 0.2
-        let guides = Array(Set([floor(lo + 0.2), ceil(hi - 0.2)])).sorted()
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("Health over time").font(.app(size: 12, weight: .medium)).foregroundStyle(TeslaApp.grey).padding(.top, 12)
-            RangePicker(options: opts, selected: $healthRange)
+        let low = min(vals.min() ?? 99, 99.2) - 0.2, high = max(vals.max() ?? 100, 100)
+        let step = [0.25, 0.5, 1, 2, 5, 10, 20].first { (high - low) / $0 <= 4.5 } ?? 25
+        let lo = (low / step).rounded(.down) * step, hi = (high / step - 0.001).rounded(.up) * step
+        return VStack(alignment: .leading, spacing: 16) {
+            RangePicker(options: opts, selected: $healthRange).padding(.horizontal, 24)
             if pts.count >= 2 {
-                HistoryGraph(points: pts, lo: lo, hi: hi, guides: guides, color: Color(red: 90 / 255, green: 200 / 255, blue: 250 / 255),
-                             startLabel: pts.first.map { Self.day.string(from: $0.date) } ?? "",
-                             format: { String(format: "%.1f%%", $0) }, guideLabel: { String(format: "%g%%", $0) })
-                    .frame(height: 96)
+                HistoryGraph(points: pts, lo: lo, hi: hi, step: step, color: Self.blue,
+                             startLabel: pts.first.map { Self.day.string(from: $0.date) } ?? "", endLabel: "Today",
+                             format: { String(format: "%.1f%%", $0) },
+                             scaleLabel: { v, top in String(format: "%g", v) + (top ? "%" : "") })
+                    .frame(height: 204)
             } else {
                 Text("Fills in day by day: one reading a day from Tessie.")
-                    .font(.app(size: 12)).foregroundStyle(TeslaApp.grey).frame(height: 40)
+                    .font(.app(size: 12)).foregroundStyle(TeslaApp.grey).frame(height: 40).padding(.horizontal, 21)
             }
         }
+        .padding(.top, 14)
     }
 
     private static let day: DateFormatter = { let f = DateFormatter(); f.dateFormat = "d MMM yyyy"; return f }()
+    private static let shortDay: DateFormatter = { let f = DateFormatter(); f.dateFormat = "d MMM"; return f }()
     private static let stamp: DateFormatter = { let f = DateFormatter(); f.dateFormat = "d MMM, HH:mm"; return f }()
 
     private var cellBalance: some View {
         let K = TeslaApp.self
-        let opts: [(String, Int?)] = [("6 W", 42), ("6 M", 183), ("1 Y", 365), ("All", nil)]
+        let opts: [(String, Int?)] = [("6M", 183), ("1Y", 365), ("All", nil)]
         let cut = RangePicker.cutoff(opts[cellRange].1)
         let hist = history.parked.filter { cut == nil || $0.date >= cut! }
         let pts = hist.map { HistoryGraph.Point(date: $0.date, value: $0.mv) }
         let last = history.latestParked
         let live = S3XYLink.shared
+        let top = max(20, pts.map(\.value).max() ?? 0)
+        let step: Double = [5.0, 10, 20, 25, 50, 100].first { top / $0 <= 4 } ?? 200
+        let hi = (top / step).rounded(.up) * step
         return VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            HStack(alignment: .lastTextBaseline) {
                 caption("Cell balance")
                 Spacer()
-                Text("via S3XY Commander").font(.app(size: 11, weight: .medium)).foregroundStyle(K.grey).padding(.top, 12)
+                Text("via S3XY Commander").font(.app(size: 11, weight: .medium)).foregroundStyle(K.grey).padding(.trailing, 24)
+                    .padding(.bottom, 14)
             }
             VStack(alignment: .leading, spacing: 0) {
                 if let r = last {
                     let st = CellStatus(r)
-                    HStack {
+                    HStack(alignment: .center) {
+                        HStack(alignment: .lastTextBaseline, spacing: 8) {
+                            Text("\(Int(r.mv.rounded()))").font(.app(size: 48, weight: .light)).foregroundStyle(K.title)
+                            Text("mV apart").font(.app(size: 13, weight: .medium)).foregroundStyle(K.grey)
+                        }
+                        Spacer()
                         Circle().fill(st.color).frame(width: 7, height: 7)
                         Text(st == .notJudged ? "Below 20% · not judged" : st.word)
-                            .font(.app(size: 14, weight: .medium)).foregroundStyle(st == .notJudged ? K.grey : K.title)
-                        Spacer()
-                        Text("Parked · " + (r.soc.map { "\(Int($0.rounded()))% · " } ?? "") + Self.stamp.string(from: r.date))
-                            .font(.app(size: 11, weight: .medium)).foregroundStyle(Color(white: 0.78))
-                            .padding(.horizontal, 10).padding(.vertical, 4)
-                            .background(Capsule().fill(Color(white: 0.19)))
+                            .font(.app(size: st == .notJudged ? 12 : 15, weight: .semibold))
+                            .foregroundStyle(st == .notJudged ? K.grey : K.title)
                     }
-                    HStack(alignment: .lastTextBaseline, spacing: 8) {
-                        Text("\(Int(r.mv.rounded()))").font(.app(size: 40, weight: .light)).foregroundStyle(K.title)
-                        Text("mV apart").font(.app(size: 13, weight: .medium)).foregroundStyle(K.grey)
+                    Group {
+                        Text("Parked · " + Self.stamp.string(from: r.date))
+                        Text((r.soc.map { "\(Int($0.rounded()))% · " } ?? "")
+                             + String(format: "Highest %.3f V · Lowest %.3f V", r.maxV, r.minV))
                     }
-                    .padding(.top, 6)
+                    .font(.app(size: 12.5, weight: .medium)).foregroundStyle(K.grey)
+                    .lineLimit(1).minimumScaleFactor(0.8).padding(.bottom, 3)
                     cellBar(r.mv, dim: st == .notJudged)
-                    healthRow("Highest cell", String(format: "%.3f V", r.maxV), "")
-                    healthRow("Lowest cell", String(format: "%.3f V", r.minV), "")
                 } else {
                     Text(live.state == .receiving ? "Reading the cells…" : "No reading yet")
-                        .font(.app(size: 15, weight: .medium)).foregroundStyle(K.title)
+                        .font(.app(size: 15, weight: .semibold)).foregroundStyle(K.title)
                     Text("In the vehicle, join the S3XY_OBD Wi-Fi and open Teslar. Menu › Connection › S3XY Commander shows how.")
                         .font(.app(size: 12)).foregroundStyle(K.grey).padding(.top, 4).padding(.bottom, 6)
                 }
                 if let road = history.road {
-                    Rectangle().fill(TeslaApp.track).frame(height: 1)
-                    Text("On the road: up to \(Int(road.mv.rounded())) mV · " + Self.stamp.string(from: road.date))
-                        .font(.app(size: 13)).foregroundStyle(K.grey).frame(height: 36)
-                }
-                if !history.parked.isEmpty {
-                    Rectangle().fill(TeslaApp.track).frame(height: 1)
-                    let avg = history.parked.map(\.mv).reduce(0, +) / Double(history.parked.count)
-                    Text("Parked readings · average \(Int(avg.rounded())) mV")
-                        .font(.app(size: 12, weight: .medium)).foregroundStyle(K.grey).padding(.top, 12).padding(.bottom, 10)
-                    RangePicker(options: opts, selected: $cellRange)
-                    if pts.count >= 2 {
-                        HistoryGraph(points: pts, lo: 0, hi: max(25, (pts.map(\.value).max() ?? 0) + 5), guides: [10, 20],
-                                     color: TSurface.green, startLabel: cut == nil ? "First reading" : "",
-                                     format: { "\(Int($0.rounded())) mV" })
-                            .frame(height: 90).padding(.top, 10)
-                    } else {
-                        Text("The trend shows from the second day.").font(.app(size: 12)).foregroundStyle(K.grey).frame(height: 36)
-                    }
+                    Text("\(Int(road.mv.rounded())) mV max").font(.app(size: 15, weight: .semibold)).foregroundStyle(K.title)
+                        .padding(.top, 18)
+                    Text("Driving · " + Self.stamp.string(from: road.date))
+                        .font(.app(size: 12.5, weight: .medium)).foregroundStyle(K.grey).padding(.top, 3)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(RoundedRectangle(cornerRadius: 12).fill(K.panel))
+            .padding(.leading, 21).padding(.trailing, 24)
+            if !history.parked.isEmpty {
+                RangePicker(options: opts, selected: $cellRange).padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 16)
+                if pts.count >= 2 {
+                    HistoryGraph(points: pts, lo: 0, hi: hi, step: step, color: TSurface.green,
+                                 startLabel: cut == nil ? "First reading" : pts.first.map { Self.shortDay.string(from: $0.date) } ?? "",
+                                 endLabel: pts.last.map { Self.shortDay.string(from: $0.date) } ?? "",
+                                 format: { "\(Int($0.rounded())) mV" },
+                                 scaleLabel: { v, top in String(format: "%g", v) + (top ? " mV" : "") },
+                                 marks: [(10, Color(red: 30 / 255, green: 120 / 255, blue: 60 / 255)),
+                                         (20, Color(red: 240 / 255, green: 200 / 255, blue: 40 / 255))])
+                        .frame(height: 204)
+                } else {
+                    Text("The trend shows from the second day.").font(.app(size: 12)).foregroundStyle(K.grey).frame(height: 36)
+                        .padding(.horizontal, 21)
+                }
+            }
         }
     }
 
@@ -1130,19 +1079,6 @@ struct CarDetailPage: View {
             .frame(height: 12)
         }
         .padding(.top, 12).padding(.bottom, 10)
-    }
-
-    private func healthRow(_ k: String, _ v: String, _ u: String) -> some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(TeslaApp.track).frame(height: 1)
-            HStack(alignment: .lastTextBaseline) {
-                Text(k).font(.app(size: 14)).foregroundStyle(TeslaApp.title)
-                Spacer()
-                Text(v).font(.app(size: 14)).foregroundStyle(TeslaApp.title)
-                if !u.isEmpty { Text(u).font(.app(size: 11)).foregroundStyle(TeslaApp.grey) }
-            }
-            .frame(height: 37)
-        }
     }
 
     private var odometer: some View {
