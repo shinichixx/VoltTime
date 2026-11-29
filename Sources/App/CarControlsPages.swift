@@ -149,7 +149,7 @@ struct ControlsPage: View {
     /// Remote start: the icon glows orange over the time left, from the moment the vehicle confirms.
     private var startButton: some View {
         Button { model.tap(.keyless) } label: {
-            TimelineView(.periodic(from: model.startedUntil ?? .now, by: 1)) { _ in
+            TimelineView(.periodic(from: (model.startedUntil ?? .now).addingTimeInterval(-120), by: 1)) { _ in
                 let left = Int((model.startedUntil?.timeIntervalSinceNow ?? 0).rounded(.up))
                 ControlColumn(title: left > 0 ? String(format: "%d:%02d", left / 60, left % 60) : "Start",
                               icon: "ctl_start", glow: left > 0, busy: model.busy == .keyless)
