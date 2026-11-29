@@ -711,10 +711,10 @@ struct ControlsTopButtons: View {
     var body: some View {
         HStack(spacing: 14) {
             button(.wake, "Wake vehicle") {
-                Image(systemName: "power").font(.system(size: 20, weight: .medium)).foregroundStyle(Color(white: 0.59))
+                Image(systemName: "power").font(.system(size: 23, weight: .medium)).foregroundStyle(Color(white: 0.59))
             }
             button(.gate, "Autogate") {
-                GateGlyph(size: 23, color: model.gateSent ? TSurface.green : Color(white: 0.59))
+                GateGlyph(size: 26, color: model.gateSent ? TSurface.green : Color(white: 0.59))
             }
         }
     }
@@ -764,7 +764,8 @@ struct CarDetailPage: View {
                 }
             }
         }
-        .teslaPage(title, black: true, trailing: detail == .controls ? AnyView(ControlsTopButtons(model: model)) : nil, tesla: true)
+        .teslaPage(title, black: true, trailing: detail == .controls ? AnyView(ControlsTopButtons(model: model)) : nil, tesla: true,
+                   car: detail == .controls || detail == .tyres)
         .modifier(CarConfirm(model: model))
     }
 

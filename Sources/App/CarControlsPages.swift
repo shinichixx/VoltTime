@@ -50,7 +50,7 @@ struct ControlsPage: View {
                         } else { model.tap(.frunk) }
                     }
                     .accessibilityLabel("Front trunk")
-                    .position(x: left + 196.5 * k, y: 195.3 * k)
+                    .position(x: left + 196.5 * k, y: 196.3 * k)
 
                     lockButton.position(x: left + 196.5 * k, y: 393 * k)
 
@@ -58,7 +58,7 @@ struct ControlsPage: View {
                         if c.trunkOpen { Task { await model.run(.trunk) } } else { model.tap(.trunk) }
                     }
                     .accessibilityLabel("Rear trunk")
-                    .position(x: left + 196.5 * k, y: 592.7 * k)
+                    .position(x: left + 196.5 * k, y: 593.3 * k)
 
                     if c.cableConnected {
                         ChargeZap(charging: c.charging, fast: c.fastCharger == true, watts: watts)
@@ -77,15 +77,15 @@ struct ControlsPage: View {
 
                 Group {
                     PressControl(title: "Flash", icon: "ctl_flash") { model.tap(.flash) }
-                        .position(x: left + 49 * k, y: 780 * k)
+                        .position(x: left + 49 * k, y: 778.5 * k)
                     PressControl(title: "Honk", icon: "ctl_honk") { model.tap(.honk) }
-                        .position(x: left + 147.3 * k, y: 780 * k)
-                    startButton.position(x: left + 245.7 * k, y: 780 * k)
+                        .position(x: left + 147.3 * k, y: 778.5 * k)
+                    startButton.position(x: left + 245.7 * k, y: 778.5 * k)
                     Button { model.tap(.windows) } label: {
                         ControlColumn(title: "Vent", icon: "ctl_vent", glow: c.anyWindowOpen, busy: model.busy == .windows)
                     }
                     .buttonStyle(.plain)
-                    .position(x: left + 344 * k, y: 780 * k)
+                    .position(x: left + 344 * k, y: 778.5 * k)
                 }
             }
         }
@@ -114,12 +114,12 @@ struct ControlsPage: View {
     }
 
     private func openLabel(glow: Bool, _ a: @escaping () -> Void) -> some View {
-        textButton("Open", glow: glow, a)
+        textButton("Open", size: 15.4, glow: glow, a)
     }
 
-    private func textButton(_ t: String, glow: Bool = false, _ a: @escaping () -> Void) -> some View {
+    private func textButton(_ t: String, size: CGFloat = 14, glow: Bool = false, _ a: @escaping () -> Void) -> some View {
         Button(action: a) {
-            Text(t).font(.app(size: 14, weight: .semibold))
+            Text(t).font(.app(size: size, weight: .semibold))
                 .foregroundStyle(glow ? CarColors.orange : Color(white: 0.92))
                 .modifier(OrangeGlow(on: glow))
                 .frame(minWidth: 44, minHeight: 36)
@@ -134,7 +134,7 @@ struct ControlsPage: View {
             Group {
                 if model.busy == .lock { ProgressView().tint(.white) }
                 else {
-                    Image(systemName: open ? "lock.open.fill" : "lock.fill").font(.system(size: 25))
+                    Image(systemName: open ? "lock.open.fill" : "lock.fill").font(.system(size: 29))
                         .foregroundStyle(open ? CarColors.orange : Color(white: 0.8))
                         .modifier(OrangeGlow(on: open))
                 }
@@ -168,7 +168,7 @@ struct ControlColumn: View {
     var busy = false
     var body: some View {
         let col = glow ? CarColors.orange : Color(white: 0.55)
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             Group {
                 if busy { ProgressView().tint(.white) }
                 else if let img = UIImage(named: icon + ".png") {
@@ -176,7 +176,7 @@ struct ControlColumn: View {
                 }
             }
             .frame(height: 32)
-            Text(title).font(.app(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(col)
+            Text(title).font(.app(size: 10.7, weight: .semibold)).monospacedDigit().foregroundStyle(col)
         }
         .frame(width: 80, height: 64)
         .contentShape(Rectangle())
@@ -396,107 +396,78 @@ struct TyresPage: View {
     @ObservedObject var model: CarModel
     @AppStorage(CarModel.unitKey) private var unit = "bar"
     private var c: CarSnapshot { model.car }
-    private let names = ["FRONT LEFT", "FRONT RIGHT", "REAR LEFT", "REAR RIGHT"]
-    private let shortNames = ["Front left", "Front right", "Rear left", "Rear right"]
 
     var body: some View {
-        let cols = (0..<4).map { CarModel.tyreColor(c.tyres[$0], normal: .white) }
-        let d = TyreDiagram(colors: cols, lengthPt: 236)
-        return ScrollView {
-            VStack(spacing: 0) {
-                HStack {
-                    Circle().fill(lowOnes.isEmpty ? TSurface.green : worstColor).frame(width: 7, height: 7)
-                    Text(statusText).font(.app(size: 14, weight: .medium)).foregroundStyle(lowOnes.isEmpty ? Color.white : worstColor)
-                    Spacer()
-                    Text(readText).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
-                }
-                .padding(.horizontal, 20).padding(.top, 14)
-
-                HStack(alignment: .top, spacing: 14) {
-                    VStack(alignment: .trailing, spacing: 0) {
-                        block(0, .trailing).padding(.top, max(0, d.frontAxle - 34))
-                        Spacer(minLength: 0)
-                        block(2, .trailing).padding(.bottom, max(0, d.lengthPt - d.rearAxle - 34))
+        GeometryReader { g in
+            let k = g.size.width / 393
+            ScrollView {
+                VStack(spacing: 0) {
+                    car(k)
+                    summary.padding(.horizontal, 20).padding(.top, 21)
+                    TCaption(text: "Settings")
+                    TRow("Colours", icon: "paintpalette", trailing: { EmptyView() }, below: {
+                        VStack(spacing: 7) {
+                            legend(Color(white: 0.55), "Normal", range(2.9, 3.3))
+                            legend(CarColors.orange, "Low or high", range(2.0, 2.8) + "  ·  " + fmt(3.4) + " and above")
+                            legend(CarColors.red, "Very low", fmt(1.9) + " and below")
+                        }
+                    })
+                    TRow("Unit", icon: "ruler", last: true) {
+                        TSegment(items: ["bar", "psi"], selected: unit == "psi" ? 1 : 0) { unit = $0 == 1 ? "psi" : "bar" }
+                            .frame(width: 104)
                     }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    d
-                    VStack(alignment: .leading, spacing: 0) {
-                        block(1, .leading).padding(.top, max(0, d.frontAxle - 34))
-                        Spacer(minLength: 0)
-                        block(3, .leading).padding(.bottom, max(0, d.lengthPt - d.rearAxle - 34))
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    TFootnote(text: "Readings come from the vehicle through Tessie. Tyres read about 0.2–0.3 bar higher when warm, so compare them in the morning.")
+                    Spacer(minLength: 40)
                 }
-                .frame(height: d.lengthPt)
-                .padding(.horizontal, 12)
-                .padding(.top, 22)
-
-                summary.padding(.horizontal, 20).padding(.top, 18)
-
-                TCaption(text: "Settings")
-                TRow("Recommended (cold)", icon: "gauge.with.dots.needle.50percent", subtitle: "Model 3 · on the door pillar") {
-                    TValue(value: fmt(CarModel.recommendedBar), unit: unit)
-                }
-                TRow("Colours", icon: "paintpalette", trailing: { EmptyView() }, below: {
-                    VStack(spacing: 7) {
-                        legend(Color(white: 0.55), "Normal", range(2.9, 3.3))
-                        legend(CarColors.orange, "Low or high", range(2.0, 2.8) + "  ·  " + fmt(3.4) + " and above")
-                        legend(CarColors.red, "Very low", fmt(1.9) + " and below")
-                    }
-                })
-                TRow("Unit", icon: "ruler", last: true) {
-                    TSegment(items: ["bar", "psi"], selected: unit == "psi" ? 1 : 0) { unit = $0 == 1 ? "psi" : "bar" }
-                        .frame(width: 104)
-                }
-                TFootnote(text: "Readings come from the vehicle through Tessie. Tyres read about 0.2–0.3 bar higher when warm, so compare them in the morning.")
-                Spacer(minLength: 40)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
         }
     }
 
-    /// Tyres outside 2.9–3.3 bar (low, very low or high).
-    private var lowOnes: [Int] { (0..<4).filter { low($0) } }
-    private func low(_ i: Int) -> Bool { CarModel.tyreLevel(c.tyres[i]) != .ok }
-    private var worstColor: Color {
-        lowOnes.contains { CarModel.tyreLevel(c.tyres[$0]) == .flat } ? CarColors.red : CarColors.orange
-    }
-    private func word(_ i: Int) -> String {
-        switch CarModel.tyreLevel(c.tyres[i]) {
-        case .low: return "low"
-        case .flat: return "very low"
-        case .high: return "high"
-        case .ok: return "OK"
+    /// The car from above (the Controls photo, unplugged) with each pressure beside its wheel.
+    /// Points on a 393 pt wide screen, measured from the bottom of the header.
+    private func car(_ k: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            if let img = UIImage(named: "controls_car.jpg") {
+                Image(uiImage: img).resizable()
+                    .frame(width: 393 * k, height: 1850.0 / 3 * k)
+                    .offset(y: 2 * k)
+            }
+            Text("Recommended Cold Pressure: \(fmt(CarModel.recommendedBar)) \(unit)")
+                .font(.app(size: 10.4, weight: .semibold)).foregroundStyle(TeslaDark.rowLabel)
+                .position(x: 196.5 * k, y: 6 * k)
+            ForEach(0..<4, id: \.self) { i in
+                block(i, k).position(x: (i % 2 == 0 ? 37.3 : 355.7) * k, y: (i < 2 ? 134.3 : 461) * k)
+            }
         }
+        .frame(width: 393 * k, height: 619 * k)
     }
 
-    private var statusText: String {
-        if c.tyres.allSatisfy({ $0 == nil }) { return "No reading yet" }
-        if lowOnes.isEmpty { return "All 4 tyres OK" }
-        if lowOnes.count == 1, let v = c.tyres[lowOnes[0]] { return "\(shortNames[lowOnes[0]]) \(word(lowOnes[0])) · \(fmt(v)) \(unit)" }
-        return "\(lowOnes.count) tyres need checking"
-    }
-
-    private var readText: String {
-        guard let d = c.tyresRead ?? c.updated else { return "" }
-        return "Read " + d.formatted(date: .omitted, time: .shortened)
-    }
-
-    private func block(_ i: Int, _ align: HorizontalAlignment) -> some View {
+    private func block(_ i: Int, _ k: CGFloat) -> some View {
         let v = c.tyres[i]
-        let diff = v.map { $0 - CarModel.recommendedBar }
-        return VStack(alignment: align, spacing: 2) {
-            Text(names[i]).font(.app(size: 10, weight: .medium)).kerning(0.5).foregroundStyle(TeslaDark.rowLabel)
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(v.map { fmt($0) } ?? "–").font(.app(size: 32, weight: .light)).foregroundStyle(CarModel.tyreColor(v, normal: .white))
-                Text(unit).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
-            }
-            if let diff {
-                Text((diff >= 0 ? "+" : "−") + fmt(abs(diff)) + " vs " + fmt(CarModel.recommendedBar))
-                    .font(.app(size: 11, weight: .medium)).foregroundStyle(CarModel.tyreColor(v, normal: TSurface.green))
-            }
+        return VStack(spacing: 3 * k) {
+            Text(v.map { "\(fmt($0)) \(unit)" } ?? "–")
+                .font(.app(size: 16 * k, weight: .semibold))
+                .foregroundStyle(CarModel.tyreColor(v, normal: .white))
+            Text(age).font(.app(size: 10 * k, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
         }
-        .frame(height: 68, alignment: .top)
+        .lineLimit(1).minimumScaleFactor(0.8)
+        .frame(width: 70 * k)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(["Front left", "Front right", "Rear left", "Rear right"][i])
+        .accessibilityValue(v.map { "\(fmt($0)) \(unit), \(age)" } ?? "No reading")
+    }
+
+    /// How long ago the pressures were read.
+    private var age: String {
+        guard let d = c.tyresRead ?? c.updated else { return "" }
+        let m = Int(max(0, -d.timeIntervalSinceNow) / 60)
+        if m < 1 { return "Just now" }
+        if m < 60 { return "\(m) min ago" }
+        let h = m / 60
+        if h < 24 { return h == 1 ? "1 hour ago" : "\(h) hours ago" }
+        return h < 48 ? "1 day ago" : "\(h / 24) days ago"
     }
 
     private var summary: some View {

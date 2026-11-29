@@ -13,14 +13,14 @@ enum Route: Hashable {
 extension View {
     /// Dark page with our own slim top bar (Tesla app): thin grey back arrow, small centred title, optional
     /// item on the right. Replaces the system bar, which is much taller on iOS 26.
-    func teslaPage(_ title: String, subtitle: String? = nil, black: Bool = false, lowered: Bool = false, product: Bool = false, trailing: AnyView? = nil, drop: CGFloat? = nil, tesla: Bool = false) -> some View {
+    func teslaPage(_ title: String, subtitle: String? = nil, black: Bool = false, lowered: Bool = false, product: Bool = false, trailing: AnyView? = nil, drop: CGFloat? = nil, tesla: Bool = false, car: Bool = false) -> some View {
         let bg = black ? TSurface.page : TeslaDark.bg
         return self
             .background(bg.ignoresSafeArea())
             .navigationTitle(title)
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) {
-                TeslaTopBar(title: title, subtitle: subtitle, trailing: trailing, background: bg, lowered: lowered, product: product, drop: drop, tesla: tesla)
+                TeslaTopBar(title: title, subtitle: subtitle, trailing: trailing, background: bg, lowered: lowered, product: product, drop: drop, tesla: tesla, car: car)
             }
     }
 
@@ -36,6 +36,7 @@ struct TeslaTopBar: View {
     var product = false   // a product's page: the Tesla app's smaller header
     var drop: CGFloat? = nil   // Connection: title and arrow placed as on the Tesla app's User Access page
     var tesla = false   // Settings: lower, larger title and a white back arrow (Tesla app)
+    var car = false     // Controls and Tyres: title, arrow and icons where the Tesla app has them
 
     var body: some View {
         ZStack {
@@ -49,12 +50,13 @@ struct TeslaTopBar: View {
             .padding(.horizontal, 64)
             HStack(spacing: 0) {
                 PlainBackButton(small: product, tesla: tesla).padding(.leading, tesla ? 30 : product ? 26 : lowered || drop != nil ? 25 : 14)
+                    .offset(x: car ? 3.7 : 0, y: car ? -5 : 0)
                 Spacer()
-                if let trailing { trailing.padding(.trailing, product ? 9 : 18) }
+                if let trailing { trailing.padding(.trailing, car ? 29.7 : product ? 9 : 18).offset(y: car ? 2.3 : 0) }
             }
         }
         .frame(height: 32)
-        .padding(.top, drop ?? (lowered || tesla ? 22 : 0))
+        .padding(.top, drop ?? (car ? 17 : lowered || tesla ? 22 : 0))
         .frame(maxWidth: .infinity)
         .background(background.ignoresSafeArea(edges: .top))
     }
