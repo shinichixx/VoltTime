@@ -827,13 +827,14 @@ struct CarDetailPage: View {
             .padding(.horizontal, 21)
             .padding(.top, 18)
 
-            caption("Live")
+            caption("Status")
             liveRow("road.lanes", "Range Left", c.rangeKm.map { "\(Int($0.rounded())) km" })
             liveRow("minus.plus.batteryblock", "Energy Left", c.energyLeftKWh.map { String(format: "%.1f kWh", $0) })
             liveRow("bolt", "Voltage", c.packVoltage.map { "\(Int($0.rounded())) V" })
             liveRow("thermometer.medium", "Pack Temperature", c.packTempC.map { "\(Int($0.rounded())) °C" })
 
-            caption("Battery health")
+            rule
+            caption("Health", top: 19)
             HStack(alignment: .lastTextBaseline) {
                 Text(h.healthPercent.map { String(format: "%.1f%%", $0) } ?? "–").font(.app(size: 44, weight: .light)).foregroundStyle(K.title)
                 Spacer()
@@ -900,6 +901,11 @@ struct CarDetailPage: View {
         }
         .padding(.top, 8).padding(.bottom, 8)
         .background(TSurface.page.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) {
+            LinearGradient(colors: [.black.opacity(0), .black.opacity(0.22), .black.opacity(0.66)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 30).offset(y: -30).allowsHitTesting(false)
+        }
     }
 
     private func batteryButton<Icon: View>(_ title: String, sub: String? = nil, glow: Bool, busy: Bool,
@@ -937,9 +943,14 @@ struct CarDetailPage: View {
         return c.cableConnected ? "Plugged in · not charging" : "Not plugged in"
     }
 
-    private func caption(_ t: String) -> some View {
+    /// Edge-to-edge line between sections.
+    private var rule: some View {
+        Rectangle().fill(Color(red: 52 / 255, green: 53 / 255, blue: 56 / 255)).frame(height: 1).padding(.top, 14)
+    }
+
+    private func caption(_ t: String, top: CGFloat = 34) -> some View {
         Text(t.uppercased()).font(.app(size: 12.5, weight: .semibold)).foregroundStyle(TeslaApp.grey)
-            .padding(.top, 34).padding(.bottom, 14).padding(.leading, 21)
+            .padding(.top, top).padding(.bottom, 14).padding(.leading, 21)
     }
 
     // MARK: Battery history (build 47)
@@ -954,20 +965,21 @@ struct CarDetailPage: View {
         let low = min(vals.min() ?? 99, 99.2) - 0.2, high = max(vals.max() ?? 100, 100)
         let step = [0.25, 0.5, 1, 2, 5, 10, 20].first { (high - low) / $0 <= 4.5 } ?? 25
         let lo = (low / step).rounded(.down) * step, hi = (high / step - 0.001).rounded(.up) * step
-        return VStack(alignment: .leading, spacing: 16) {
-            RangePicker(options: opts, selected: $healthRange).padding(.horizontal, 24)
+        return VStack(alignment: .leading, spacing: 0) {
             if pts.count >= 2 {
                 HistoryGraph(points: pts, lo: lo, hi: hi, step: step, color: Self.blue,
                              startLabel: pts.first.map { Self.day.string(from: $0.date) } ?? "", endLabel: "Today",
                              format: { String(format: "%.1f%%", $0) },
                              scaleLabel: { v, top in String(format: "%g", v) + (top ? "%" : "") })
-                    .frame(height: 204)
+                    .frame(height: 140)
+                    .overlay(alignment: .topLeading) { RangePicker(options: opts, selected: $healthRange) }
             } else {
+                RangePicker(options: opts, selected: $healthRange)
                 Text("Fills in day by day: one reading a day from Tessie.")
                     .font(.app(size: 12)).foregroundStyle(TeslaApp.grey).frame(height: 40).padding(.horizontal, 21)
             }
         }
-        .padding(.top, 14)
+        .padding(.top, 16)
     }
 
     private static let day: DateFormatter = { let f = DateFormatter(); f.dateFormat = "d MMM yyyy"; return f }()
@@ -986,8 +998,9 @@ struct CarDetailPage: View {
         let step: Double = [5.0, 10, 20, 25, 50, 100].first { top / $0 <= 4 } ?? 200
         let hi = (top / step).rounded(.up) * step
         return VStack(alignment: .leading, spacing: 0) {
+            rule
             HStack(alignment: .lastTextBaseline) {
-                caption("Cell balance")
+                caption("Cell balance", top: 19)
                 Spacer()
                 Text("via S3XY Commander").font(.app(size: 11, weight: .medium)).foregroundStyle(K.grey).padding(.trailing, 24)
                     .padding(.bottom, 14)
@@ -1029,7 +1042,6 @@ struct CarDetailPage: View {
             }
             .padding(.leading, 21).padding(.trailing, 24)
             if !history.parked.isEmpty {
-                RangePicker(options: opts, selected: $cellRange).padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 16)
                 if pts.count >= 2 {
                     HistoryGraph(points: pts, lo: 0, hi: hi, step: step, color: TSurface.green,
                                  startLabel: cut == nil ? "First reading" : pts.first.map { Self.shortDay.string(from: $0.date) } ?? "",
@@ -1038,8 +1050,11 @@ struct CarDetailPage: View {
                                  scaleLabel: { v, top in String(format: "%g", v) + (top ? " mV" : "") },
                                  marks: [(10, Color(red: 30 / 255, green: 120 / 255, blue: 60 / 255)),
                                          (20, Color(red: 240 / 255, green: 200 / 255, blue: 40 / 255))])
-                        .frame(height: 204)
+                        .frame(height: 140)
+                        .overlay(alignment: .topLeading) { RangePicker(options: opts, selected: $cellRange) }
+                        .padding(.top, 24)
                 } else {
+                    RangePicker(options: opts, selected: $cellRange).padding(.top, 18)
                     Text("The trend shows from the second day.").font(.app(size: 12)).foregroundStyle(K.grey).frame(height: 36)
                         .padding(.horizontal, 21)
                 }

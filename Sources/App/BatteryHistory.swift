@@ -455,7 +455,7 @@ struct HistoryGraph: View {
     }
 }
 
-/// 6M / 1Y / All
+/// 6M / 1Y / All: small pills inside the graph's top left, level with the top scale figure.
 struct RangePicker: View {
     let options: [(String, Int?)]        // label, days back (nil = all)
     @Binding var selected: Int
@@ -465,15 +465,18 @@ struct RangePicker: View {
             ForEach(options.indices, id: \.self) { i in
                 Button { selected = i } label: {
                     Text(options[i].0)
-                        .font(.app(size: 12.5, weight: .semibold))
-                        .foregroundStyle(i == selected ? .white : TeslaDark.rowLabel)
-                        .frame(maxWidth: .infinity).frame(height: 30)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(i == selected ? TSurface.field : .clear))
+                        .font(.app(size: 10.5))
+                        .foregroundStyle(Color(white: i == selected ? 0.85 : 0.4))
+                        .frame(width: 28, height: 16)
+                        .background(Capsule().fill(i == selected ? Color(white: 0.16) : .clear))
+                        .frame(width: 35, height: 30)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
+        .padding(.leading, 11)
+        .offset(y: -6.5)
     }
 
     static func cutoff(_ days: Int?) -> Date? {
