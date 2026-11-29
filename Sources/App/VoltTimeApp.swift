@@ -137,7 +137,7 @@ struct ContentView: View {
                 case .ratePlan: UtilityRatePlanPage(firstDay: energy.firstDay)
                 case .vehicleCharging: VehicleChargingPage(home: home, myHome: myHome, energy: energy, car: car, path: $path)
                 case .charging: ChargingMenuPage(myHome: myHome, energy: energy, car: car, path: $path)
-                case .chargeHistory: ChargeHistoryPage(car: car)
+                case .chargeHistory: ChargeHistoryPage(energy: energy, car: car)
                 case .chargeCost: ChargeCostPage(energy: energy, car: car, path: $path)
                 case .costDetail(let k): ChargeCostPage(kind: k, energy: energy, car: car, path: $path)
                 case .chargeDetails: ChargeDetailsPage(model: home)

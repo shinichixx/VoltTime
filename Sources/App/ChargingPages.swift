@@ -3,7 +3,8 @@ import CoreLocation
 
 // My Car › Charging: Vehicle Charging, Charge History (Tessie's sessions) and Charge Cost (home, public, total).
 // Home cost = the vehicle's share of the TNB bill + the solar instalment × (solar the vehicle used directly
-// + its share of grid import × solar exported).
+// + its share of grid import × solar exported). The running month counts the instalment day by day.
+// Charge History shares a month's home cost across its home sessions by kWh.
 
 /// One charge as Tessie recorded it.
 struct ChargeSession: Codable, Identifiable {
@@ -29,6 +30,12 @@ enum SolarInstalment {
     static func index(_ d: Date) -> Int {
         let c = Calendar.current.dateComponents([.year, .month], from: d)
         return (c.year ?? 2000) * 12 + (c.month ?? 1) - 1
+    }
+    /// Days counted and days in the month, only while that month is running.
+    static func progress(_ start: Date, now: Date = Date()) -> (day: Int, of: Int)? {
+        let c = Calendar.current
+        guard c.isDate(start, equalTo: now, toGranularity: .month), let n = c.range(of: .day, in: .month, for: now)?.count else { return nil }
+        return (c.component(.day, from: now), n)
     }
     static func label(_ i: Int) -> String {
         let d = Calendar.current.date(from: DateComponents(year: i / 12, month: i % 12 + 1)) ?? Date()
@@ -142,6 +149,12 @@ struct ChargeCost {
     var exportRM: Double { instalment * gridShare * exportShare }
     var home: Double { gridBill + directRM + exportRM }
 
+    var homeSessionKWh = 0.0
+    /// A home session's part of the month's home cost.
+    func homeCost(_ s: ChargeSession) -> Double? {
+        hasHome && homeSessionKWh > 0 ? home * s.kWh / homeSessionKWh : nil
+    }
+
     var publicSessions: [ChargeSession] = []
     var publicKnown = false      // the month's sessions have been read
     var publicRM: Double { publicSessions.reduce(0) { $0 + ($1.cost ?? 0) } }
@@ -165,11 +178,13 @@ struct ChargeCost {
             let d = UserDefaults.standard
             let amount = d.object(forKey: SolarInstalment.amountKey) as? Double ?? SolarInstalment.defaultAmount
             let last = d.object(forKey: SolarInstalment.lastKey) as? Int ?? SolarInstalment.defaultLast
-            o.instalment = SolarInstalment.index(r.start) <= last ? amount : 0
+            let part = SolarInstalment.progress(r.start).map { Double($0.day) / Double($0.of) } ?? 1
+            o.instalment = SolarInstalment.index(r.start) <= last ? amount * part : 0
         }
         if let all = log.sessions(r) {
             o.publicKnown = true
             o.publicSessions = all.filter { HomePlace.isHome($0) == false }
+            o.homeSessionKWh = all.filter { HomePlace.isHome($0) == true }.reduce(0) { $0 + $1.kWh }
         }
         return o
     }
@@ -299,8 +314,10 @@ private func loadCost(_ r: PeriodRange, energy: EnergyStore, car: CarModel) asyn
 // MARK: - Charge History
 
 struct ChargeHistoryPage: View {
+    @ObservedObject var energy: EnergyStore
     @ObservedObject var car: CarModel
     @ObservedObject private var log = ChargeLog.shared
+    @AppStorage(Tariff.revKey) private var tariffRev = 0
     @State private var offset = 0
     @State private var export: ExportFile?
 
@@ -321,11 +338,13 @@ struct ChargeHistoryPage: View {
     var body: some View {
         let r = ChargeLog.month(offset)
         let list = log.sessions(r)
+        let _ = tariffRev
+        let c = ChargeCost.make(r, energy: energy, log: log)
         VStack(spacing: 0) {
             ChargeMonthSwitcher(offset: $offset)
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(list ?? []) { s in row(s) }
+                    ForEach(list ?? []) { s in row(s, c) }
                     if list?.isEmpty ?? true {
                         if log.loading { ProgressView().tint(.white).padding(.top, 40) }
                         else if list != nil { note("No charging this month.") }
@@ -349,11 +368,21 @@ struct ChargeHistoryPage: View {
         .task(id: offset) {
             if let z = await car.loadZone() { HomePlace.remember([z.lat, z.lon, z.radius]) }
             await log.load(ChargeLog.month(offset), vin: car.vin)
+            await energy.refresh()
         }
         .sheet(item: $export) { f in ChargeShareSheet(url: f.url).presentationDetents([.medium, .large]) }
     }
 
-    private func row(_ s: ChargeSession) -> some View {
+    private func cost(_ s: ChargeSession, _ c: ChargeCost) -> String? {
+        switch HomePlace.isHome(s) {
+        case true?: return c.homeCost(s).map(rm)
+        default:
+            if let v = s.cost, v > 0 { return rm(v) }
+            return s.supercharger ? "Free" : nil
+        }
+    }
+
+    private func row(_ s: ChargeSession, _ c: ChargeCost) -> some View {
         ZStack(alignment: .bottom) {
             VStack(spacing: 4) {
                 HStack {
@@ -367,6 +396,7 @@ struct ChargeHistoryPage: View {
                         .frame(width: 10)
                     Text("\(s.minutes / 60) hr \(s.minutes % 60) min").font(.app(size: 10, weight: .semibold))
                     Spacer(minLength: 0)
+                    if let v = cost(s, c) { Text(v).font(.app(size: 10, weight: .semibold)) }
                 }
                 .foregroundStyle(TeslaDark.rowLabel)
             }
@@ -558,7 +588,14 @@ struct ChargeCostPage: View {
                 .foregroundStyle(Color(red: 62 / 255, green: 130 / 255, blue: 247 / 255))
                 .contentShape(Rectangle().inset(by: -14))
         }
-        ChargeCard { ChargeCardRow(title: "Monthly", subtitle: "Counted until \(SolarInstalment.label(last))", value: rm(amount)) }
+        let start = ChargeLog.month(log.costOffset).start
+        let running = SolarInstalment.index(start) <= last ? SolarInstalment.progress(start) : nil
+        ChargeCard {
+            ChargeCardRow(title: "Monthly",
+                          subtitle: running.map { "\(rm(amount * Double($0.day) / Double($0.of))) so far · day \($0.day) of \($0.of)" }
+                              ?? "Counted until \(SolarInstalment.label(last))",
+                          value: rm(amount))
+        }
     }
 
     @ViewBuilder private func away(_ c: ChargeCost) -> some View {
