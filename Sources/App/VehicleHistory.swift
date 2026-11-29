@@ -352,6 +352,8 @@ struct ChargeLevelGraph: View {
     var stored = ""
     var firstDay: Date? = nil
     var link: PagerLink? = nil
+    /// Part-way between two periods: midnight gets its label.
+    var between = false
     var onHold: (Bool) -> Void = { _ in }
     /// The time being read, shared with the usage graph above: holding either graph sets it, and both show it.
     @Binding var selection: Date?
@@ -512,9 +514,9 @@ struct ChargeLevelGraph: View {
             if let limit {
                 ctx.fill(Path(CGRect(x: 0, y: y(limit), width: w, height: h - y(limit))), with: .color(Self.back.opacity(0.55)))
             }
-            // Dotted time lines (Day: 6 AM, 12 PM, 6 PM).
+            // Dotted time lines (Day: 6 AM, 12 PM, 6 PM, and 12 AM, half on each of the two days that meet there).
             if period == .day {
-                for hr in [6.0, 12, 18] {
+                for hr in [0.0, 6, 12, 18, 24] {
                     let px = x(range.start.addingTimeInterval(hr * 3600))
                     var l = Path(); l.move(to: CGPoint(x: px, y: top)); l.addLine(to: CGPoint(x: px, y: h))
                     ctx.stroke(l, with: .color(Color.white.opacity(0.12)), style: StrokeStyle(lineWidth: 0.6, dash: [1.5, 4]))
@@ -538,7 +540,7 @@ struct ChargeLevelGraph: View {
             if period == .day {
                 for hr in 0...24 {
                     let px = x(range.start.addingTimeInterval(Double(hr) * 3600))
-                    let big = [6, 12, 18].contains(hr)
+                    let big = hr % 6 == 0
                     let r: CGFloat = big ? 1.6 : 1
                     ctx.fill(Path(ellipseIn: CGRect(x: px - r, y: h - r, width: r * 2, height: r * 2)),
                              with: .color(big ? .white : Color(white: 0.45)))
@@ -567,9 +569,9 @@ struct ChargeLevelGraph: View {
         GeometryReader { g in
             let span = max(range.end.timeIntervalSince(range.start), 1)
             if period == .day {
-                ForEach([6, 12, 18], id: \.self) { hr in
+                ForEach(between ? [0, 6, 12, 18, 24] : [6, 12, 18], id: \.self) { hr in
                     let d = range.start.addingTimeInterval(Double(hr) * 3600)
-                    Text(hr == 12 ? "12 PM" : (hr < 12 ? "\(hr) AM" : "\(hr - 12) PM"))
+                    Text(EnergyChartView.hourLabel(d))
                         .font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
                         .fixedSize()
                         .position(x: g.size.width * CGFloat(d.timeIntervalSince(range.start) / span), y: 7)
@@ -585,5 +587,6 @@ struct ChargeLevelGraph: View {
             }
         }
         .frame(height: 14)
+        .clipped()   // 12 AM: each day draws its own half
     }
 }

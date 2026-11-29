@@ -214,6 +214,7 @@ struct EnergyView: View {
                             // Battery % in front of the charge limit, edge to edge (Tesla app).
                             ChargeLevelGraph(vehicle: vehicle, period: period, range: range,
                                              offset: $offset, stored: periodRaw, firstDay: store.firstDay, link: link,
+                                             between: link.visible.count > 1,
                                              onHold: { chargeHold = $0 }, selection: $selection)
                             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.top, 16)
                                 .opacity(selection == nil ? 1 : 0.25)
