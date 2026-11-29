@@ -257,6 +257,7 @@ struct ChargingMenuPage: View {
                 }
             }
         }
+        .fadeUnderBar()
         .teslaPage("Settings", black: true, tesla: true)
         .task {
             await myHome.refresh()

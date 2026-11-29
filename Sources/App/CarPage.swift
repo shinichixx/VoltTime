@@ -709,12 +709,12 @@ struct CarView2: View {
 struct ControlsTopButtons: View {
     @ObservedObject var model: CarModel
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 22) {
             button(.wake, "Wake vehicle") {
-                Image(systemName: "power").font(.system(size: 23, weight: .medium)).foregroundStyle(Color(white: 0.59))
+                Image(systemName: "power").font(.system(size: 21.7, weight: .medium)).foregroundStyle(Color(white: 0.59))
             }
             button(.gate, "Autogate") {
-                GateGlyph(size: 26, color: model.gateSent ? TSurface.green : Color(white: 0.59))
+                GateGlyph(size: 22.5, color: model.gateSent ? TSurface.green : Color(white: 0.59))
             }
         }
     }
@@ -779,6 +779,7 @@ struct CarDetailPage: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
+                .fadeUnderBar()
             }
         }
         .modifier(CarDetailBar(title: title, detail: detail, model: model))

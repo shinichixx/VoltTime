@@ -67,11 +67,9 @@ struct ControlsPage: View {
                     .position(x: left + 196.5 * k, y: 593.3 * k)
 
                     if c.cableConnected {
-                        ChargeZap(charging: c.charging, fast: c.fastCharger == true, watts: watts)
-                            .frame(width: 21.4 * k, height: 39 * k)
-                            .position(x: left + 57.4 * k, y: 622.2 * k)
+                        zapButton(k).position(x: left + 57.4 * k, y: 622.2 * k)
                         textButton("Unlock") { askUnlock = true }
-                            .position(x: left + 81.3 * k, y: 682.7 * k)
+                            .position(x: left + 57 * k, y: 682.7 * k)
                     } else {
                         textButton("Open") {
                             Task { await model.send("open_charge_port", done: "Charge port open") { $0.portOpen = true } }
@@ -128,10 +126,29 @@ struct ControlsPage: View {
             Text(t).font(.app(size: size, weight: .semibold))
                 .foregroundStyle(glow ? CarColors.orange : Color(white: 0.92))
                 .modifier(OrangeGlow(on: glow))
+                .modifier(DarkGlow(on: !glow))
                 .frame(minWidth: 44, minHeight: 36)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// Tap the zap: start charging at the set amps, or stop. No confirmation.
+    private func zapButton(_ k: CGFloat) -> some View {
+        Button { Task { await model.run(.charge) } } label: {
+            ZStack {
+                if model.busy == .charge { ProgressView().tint(.white) }
+                else {
+                    ChargeZap(charging: c.charging, fast: c.fastCharger == true, watts: watts)
+                        .frame(width: 21.4 * k, height: 39 * k)
+                }
+            }
+            .frame(width: 48 * k, height: 48 * k)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.busy != nil)
+        .accessibilityLabel(c.charging ? "Stop charging" : "Start charging")
     }
 
     private var lockButton: some View {
@@ -143,6 +160,7 @@ struct ControlsPage: View {
                     Image(systemName: open ? "lock.open.fill" : "lock.fill").font(.system(size: 29))
                         .foregroundStyle(open ? CarColors.orange : Color(white: 0.8))
                         .modifier(OrangeGlow(on: open))
+                        .modifier(DarkGlow(on: !open))
                 }
             }
             .frame(width: 56, height: 56)
@@ -215,6 +233,16 @@ struct PressControl: View {
             try? await Task.sleep(for: .seconds(1))
             if !Task.isCancelled { lit = false }
         }
+    }
+}
+
+/// The soft outer glow in the page colour (as on the Energy graph's scale, a little lighter).
+struct DarkGlow: ViewModifier {
+    var on: Bool
+    func body(content: Content) -> some View {
+        content
+            .shadow(color: on ? TeslaDark.bg : .clear, radius: 1.5)
+            .shadow(color: on ? TeslaDark.bg : .clear, radius: 3)
     }
 }
 
@@ -719,6 +747,16 @@ struct TyresPage: View {
                 }
                 .frame(maxWidth: .infinity)
             }
+            .fadeUnderBar()
+            // Stays put under the title while the page scrolls.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Text("Recommended Cold Pressure: \(fmt(CarModel.recommendedBar)) \(unit)")
+                    .font(.app(size: 10.4, weight: .semibold)).foregroundStyle(TeslaDark.rowLabel)
+                    .frame(height: 14 * k)
+                    .frame(maxWidth: .infinity)
+                    .offset(y: -1 * k)
+                    .background(TSurface.page)
+            }
         }
     }
 
@@ -730,16 +768,13 @@ struct TyresPage: View {
             if let img = UIImage(named: "controls_car.jpg") {
                 Image(uiImage: img).resizable()
                     .frame(width: 393 * k, height: 1850.0 / 3 * k)
-                    .offset(y: 2 * k)
+                    .offset(y: -12 * k)
             }
-            Text("Recommended Cold Pressure: \(fmt(CarModel.recommendedBar)) \(unit)")
-                .font(.app(size: 10.4, weight: .semibold)).foregroundStyle(TeslaDark.rowLabel)
-                .position(x: 196.5 * k, y: 6 * k)
             ForEach(0..<4, id: \.self) { i in
-                block(i, k).position(x: (i % 2 == 0 ? 37.3 : 355.7) * k, y: (i < 2 ? 134.3 : 461) * k)
+                block(i, k).position(x: (i % 2 == 0 ? 37.3 : 355.7) * k, y: (i < 2 ? 120.3 : 447) * k)
             }
         }
-        .frame(width: 393 * k, height: 619 * k)
+        .frame(width: 393 * k, height: 605 * k)
     }
 
     private func block(_ i: Int, _ k: CGFloat) -> some View {

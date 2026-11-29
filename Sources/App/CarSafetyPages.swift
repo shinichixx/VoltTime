@@ -21,13 +21,11 @@ struct CarSecurityPage: View {
                 carCard
                 caption("Modes")
                 modesCard
-                caption("Power")
-                powerCard
                 caption("Find the vehicle")
                 HStack(spacing: 8) {
-                    big("Flash") { model.tap(.flash) }
-                    big("Honk") { model.tap(.honk) }
-                    big("Boombox") { model.tap(.boombox) }
+                    big("Flash", art("ctl_flash")) { model.tap(.flash) }
+                    big("Honk", art("ctl_honk")) { model.tap(.honk) }
+                    big("Boombox", AnyView(Image(systemName: "speaker.wave.2.fill").font(.system(size: 19)))) { model.tap(.boombox) }
                 }
                 Text("Which buttons ask first is set in Menu › Quick Controls.")
                     .font(.app(size: 11)).foregroundStyle(K.grey).padding(.top, 10).padding(.leading, 4)
@@ -36,6 +34,7 @@ struct CarSecurityPage: View {
             .padding(.horizontal, 20)
             .padding(.top, 8)
         }
+        .fadeUnderBar()
     }
 
     // Everything that's open, in plain words.
@@ -142,18 +141,6 @@ struct CarSecurityPage: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(K.panel))
     }
 
-    private var powerCard: some View {
-        VStack(spacing: 0) {
-            buttonRow("leaf", "Low power mode",
-                      model.lowPowerKnown.map { ($0 ? "On" : "Off") + " · set " + (model.lowPowerNote?.at.formatted(date: .omitted, time: .shortened) ?? "") } ?? "Unknown · Tesla doesn't share it",
-                      model.busy == .lowPower ? "…" : "Set") { model.choosingLowPower = true }
-            divider
-            modeRow(icon: glyph("powerplug"), title: "Keep accessory power", sub: "USB and 12 V stay on after you leave",
-                    on: c.accessoryPower == true, control: .accessoryPower)
-        }
-        .background(RoundedRectangle(cornerRadius: 12).fill(K.panel))
-    }
-
     private var divider: some View { Rectangle().fill(K.track).frame(height: 1).padding(.leading, 52) }
 
     private func glyph(_ name: String) -> AnyView {
@@ -174,11 +161,21 @@ struct CarSecurityPage: View {
         .padding(.vertical, 12)
     }
 
-    private func big(_ t: String, _ a: @escaping () -> Void) -> some View {
+    /// A Controls page icon, drawn in the button's own colour.
+    private func art(_ name: String) -> AnyView {
+        guard let img = UIImage(named: name + ".png") else { return AnyView(EmptyView()) }
+        return AnyView(Image(uiImage: img).renderingMode(.template))
+    }
+
+    private func big(_ t: String, _ icon: AnyView, _ a: @escaping () -> Void) -> some View {
         Button(action: a) {
-            Text(t).font(.app(size: 14, weight: .medium)).foregroundStyle(K.title)
-                .frame(maxWidth: .infinity).frame(height: 52)
-                .background(RoundedRectangle(cornerRadius: 12).fill(K.panel))
+            VStack(spacing: 6) {
+                icon.frame(height: 24)
+                Text(t).font(.app(size: 14, weight: .medium))
+            }
+            .foregroundStyle(K.title)
+            .frame(maxWidth: .infinity).frame(height: 64)
+            .background(RoundedRectangle(cornerRadius: 12).fill(K.panel))
         }
         .buttonStyle(.plain)
     }
@@ -359,6 +356,7 @@ struct CarLocationPage: View {
             .padding(.horizontal, 20)
             .padding(.top, 8)
         }
+        .fadeUnderBar()
         .task(id: "\(c.lat ?? 0),\(c.lon ?? 0)") {
             if let co = coord { camera = carRegion(co) }
             await geocode()
