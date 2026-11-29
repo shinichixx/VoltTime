@@ -212,6 +212,8 @@ enum CarColors {
 
 @MainActor
 final class CarModel: ObservableObject {
+    /// Tessie's names for the driver's and passenger's seats (right-hand drive).
+    static let seatIDs = ["front_right", "front_left"]
     @Published var car = CarSnapshot()
     @Published var health = BatteryHealth()
     @Published var loaded = false
@@ -494,8 +496,8 @@ final class CarModel: ObservableObject {
             case .wake: try await t.wake(vin)
             case .setTemp: try await t.command(vin, "set_temperatures", ["temperature": "22"])
             case .defrost: try await t.command(vin, s.defrost == true ? "stop_defrost" : "start_defrost")
-            case .seatCool: try await t.command(vin, "set_seat_cool", ["seat": "driver", "level": (s.seatCool?[0] ?? 0) > 0 ? "0" : "3"])
-            case .seatCoolPassenger: try await t.command(vin, "set_seat_cool", ["seat": "passenger", "level": (s.seatCool?[1] ?? 0) > 0 ? "0" : "3"])
+            case .seatCool: try await t.command(vin, "set_seat_cool", ["seat": Self.seatIDs[0], "level": (s.seatCool?[0] ?? 0) > 0 ? "0" : "3"])
+            case .seatCoolPassenger: try await t.command(vin, "set_seat_cool", ["seat": Self.seatIDs[1], "level": (s.seatCool?[1] ?? 0) > 0 ? "0" : "3"])
             case .overheat: try await t.command(vin, "set_cabin_overheat_protection", ["on": "true", "fan_only": "false"])
             case .bioweapon: try await t.command(vin, "set_bioweapon_mode", ["on": "true"])
             case .dogMode: try await t.command(vin, "set_climate_keeper_mode", ["mode": s.keeperMode == "dog" ? "0" : "2"])

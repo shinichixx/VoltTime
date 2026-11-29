@@ -288,7 +288,7 @@ struct CarSnapshot: Codable, Equatable {
         }
         if let mi = d(vs, "odometer") { odometerKm = mi * 1.609344 }
         if cl != nil {
-            seatCool = [Int(d(cl, "seat_fan_front_left") ?? 0), Int(d(cl, "seat_fan_front_right") ?? 0)]
+            seatCool = [Int(d(cl, "seat_fan_front_right") ?? 0), Int(d(cl, "seat_fan_front_left") ?? 0)]
             overheat = (cl?["cabin_overheat_protection"] as? String) ?? overheat
             bioweapon = (cl?["bioweapon_mode"] as? Bool) ?? bioweapon
             defrost = (cl?["is_front_defroster_on"] as? Bool) ?? defrost

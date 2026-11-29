@@ -441,7 +441,7 @@ struct ClimateControlsPage: View {
             // Sent on its own task, so a later tap never cuts off a command already on its way.
             Task { @MainActor in
                 let name = seat == 0 ? "Driver seat cooling" : "Passenger seat cooling"
-                await model.send("set_seat_cool", ["seat": seat == 0 ? "driver" : "passenger", "level": String(n)],
+                await model.send("set_seat_cool", ["seat": CarModel.seatIDs[seat], "level": String(n)],
                                  done: n == 0 ? "\(name) off" : "\(name) \(n)") {
                     var s = $0.seatCool ?? [0, 0]; s[seat] = n; $0.seatCool = s
                 }
