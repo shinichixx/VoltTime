@@ -100,7 +100,7 @@ struct ImpactView: View {
             .padding(.top, 6)
         }
         .ignoresSafeArea(.container, edges: .bottom)   // cards scroll right to the screen edge (no cut-off strip)
-        .teslaPage("Impact")
+        .teslaPage("Impact", tesla: true)
         .task { await model.refresh() }
     }
 

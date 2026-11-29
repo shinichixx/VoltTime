@@ -40,10 +40,9 @@ struct ContentView: View {
             HStack(spacing: 1) {
                 ForEach(0..<3, id: \.self) { i in
                     Circle()
-                        .fill(page == i ? Color.white : Color(white: 0.65))
+                        .fill(page == i ? Color.white : Color(white: 0.6))
                         .frame(width: 7.5, height: 7.5)
-                        .shadow(color: .white.opacity(page == i ? 0.9 : 0.4), radius: 2)
-                        .shadow(color: .white.opacity(page == i ? 0.6 : 0.25), radius: 5)
+                        .shadow(color: .white.opacity(page == i ? 0.3 : 0), radius: 2)   // a bare glow
                         .padding(4)
                         .contentShape(Rectangle())
                         .onTapGesture { withAnimation { page = i } }
@@ -51,7 +50,7 @@ struct ContentView: View {
             }
             .background {
                 // A soft dark shade so the dots stand out over the text behind them.
-                Capsule().fill(Color.black.opacity(0.85))
+                Capsule().fill(Color.black.opacity(0.55))
                     .padding(.horizontal, -8).padding(.vertical, -2)
                     .blur(radius: 5)
                     .allowsHitTesting(false)
