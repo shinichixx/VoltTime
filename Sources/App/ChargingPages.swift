@@ -123,7 +123,7 @@ struct ChargeCost {
     var publicKnown = false      // the month's sessions have been read
     var publicRM: Double { publicSessions.reduce(0) { $0 + ($1.cost ?? 0) } }
     var publicKWh: Double { publicSessions.reduce(0) { $0 + $1.kWh } }
-    var unpriced: Int { publicSessions.filter { ($0.cost ?? 0) <= 0 }.count }
+    var unpriced: Int { publicSessions.filter { !$0.supercharger && ($0.cost ?? 0) <= 0 }.count }
     var total: Double { (hasHome ? home : 0) + publicRM }
     var totalKWh: Double { (hasHome ? homeKWh : 0) + publicKWh }
 
@@ -166,16 +166,17 @@ private struct ChargeMonthSwitcher: View {
         HStack(spacing: 0) {
             arrow("chevron.left", shown: offset > -96) { offset -= 1 }
             Spacer()
-            Text(ChargeLog.month(offset).label).font(.app(size: 13.5, weight: .semibold)).foregroundStyle(TeslaDark.rowLabel)
+            Text(ChargeLog.month(offset).label).font(.app(size: 12.5, weight: .semibold)).foregroundStyle(TeslaDark.rowLabel)
             Spacer()
             arrow("chevron.right", shown: offset < 0) { offset += 1 }
         }
-        .padding(.horizontal, 58)
+        .padding(.horizontal, 72)
         .frame(height: 52)
+        .padding(.top, 14)
     }
     private func arrow(_ name: String, shown: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: name).font(.system(size: 15, weight: .semibold)).foregroundStyle(TeslaDark.rowLabel)
+            Image(systemName: name).font(.system(size: 12, weight: .semibold)).foregroundStyle(TeslaDark.rowLabel)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -184,26 +185,16 @@ private struct ChargeMonthSwitcher: View {
     }
 }
 
-private struct ChargeMenuRow: View {
-    let title: String
-    let subtitle: String
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.app(size: 16, weight: .semibold)).foregroundStyle(.white)
-                    Text(subtitle).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(TeslaDark.dim)
-            }
-            .padding(.horizontal, 24)
-            .frame(height: 76)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
+private func symbol(_ name: String) -> AnyView {
+    AnyView(Image(systemName: name).font(.system(size: 20, weight: .semibold)).foregroundStyle(SettingsRow.grey))
+}
+private var ringgitGlyph: AnyView {
+    AnyView(Text("RM").font(.app(size: 9, weight: .bold)).foregroundStyle(SettingsRow.grey)
+        .frame(width: 23, height: 23)
+        .overlay(Circle().strokeBorder(SettingsRow.grey, lineWidth: 2.2)))
+}
+private func rate(_ value: Double, _ kWh: Double) -> String {
+    kWh > 0.05 ? " · \(rm(value / kWh))/kWh" : ""
 }
 
 private struct ChargeCardRow: View {
@@ -252,16 +243,21 @@ struct ChargingMenuPage: View {
         let month = r.start.formatted(.dateTime.month(.wide))
         ScrollView {
             VStack(spacing: 0) {
-                ChargeMenuRow(title: "Vehicle Charging", subtitle: "Charging mode" + (myHome.mode.map { " · \($0)" } ?? "")) { path.append(.vehicleCharging) }
-                ChargeMenuRow(title: "Charge History", subtitle: "Sessions from Tessie") { path.append(.chargeHistory) }
-                ChargeMenuRow(title: "Charge Cost", subtitle: c.hasHome || c.publicKnown ? "\(month) · \(rm(c.total))" : month) {
+                Text("VEHICLE SETTINGS").font(.app(size: 12.5, weight: .semibold)).foregroundStyle(SettingsRow.grey)
+                    .frame(maxWidth: .infinity, minHeight: 20, maxHeight: 20, alignment: .leading)
+                    .padding(.leading, 20.3)
+                    .padding(.top, 38.7)
+                SettingsRow(title: "Vehicle Charging", icon: AnyView(VehicleFrontGlyph()), subtitle: myHome.mode.map { "\($0)" }) { path.append(.vehicleCharging) }
+                    .padding(.top, 11.3)
+                SettingsRow(title: "Charge History", icon: symbol("clock.arrow.circlepath")) { path.append(.chargeHistory) }
+                SettingsRow(title: "Charge Cost", icon: ringgitGlyph,
+                            subtitle: c.hasHome || c.publicKnown ? "\(month) · \(rm(c.total))\(rate(c.total, c.totalKWh))" : month) {
                     log.costOffset = 0
                     path.append(.chargeCost)
                 }
             }
-            .padding(.top, 12)
         }
-        .teslaPage("Charging")
+        .teslaPage("Settings", black: true, tesla: true)
         .task {
             await myHome.refresh()
             await loadCost(r, energy: energy, car: car)
@@ -312,6 +308,7 @@ struct ChargeHistoryPage: View {
                     }
                     if let m = log.message { note(m) }
                 }
+                .padding(.top, 13.7)
                 .padding(.bottom, 30)
             }
         }
@@ -324,7 +321,7 @@ struct ChargeHistoryPage: View {
             .opacity(list?.isEmpty ?? true ? 0.3 : 1)
             .disabled(list?.isEmpty ?? true)
             .accessibilityLabel("Export CSV")
-        ))
+        ), tesla: true)
         .task(id: offset) {
             if let z = await car.loadZone() { HomePlace.remember([z.lat, z.lon, z.radius]) }
             await log.load(ChargeLog.month(offset), vin: car.vin)
@@ -333,20 +330,28 @@ struct ChargeHistoryPage: View {
     }
 
     private func row(_ s: ChargeSession) -> some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(Self.day.string(from: s.date)) · \(Self.time.string(from: s.date))").font(.app(size: 14, weight: .semibold))
-                    Text("\(s.minutes / 60) hr \(s.minutes % 60) min · \(HomePlace.name(s))")
-                        .font(.app(size: 11.5, weight: .medium)).foregroundStyle(TeslaDark.rowLabel).lineLimit(1)
+        ZStack(alignment: .bottom) {
+            VStack(spacing: 4) {
+                HStack {
+                    Text("\(Self.day.string(from: s.date)) · \(Self.time.string(from: s.date))")
+                    Spacer(minLength: 8)
+                    Text(Num.one(s.kWh) + " kWh")
                 }
-                Spacer(minLength: 8)
-                Text(Num.one(s.kWh) + " kWh").font(.app(size: 14, weight: .semibold))
+                .font(.app(size: 12.5, weight: .semibold))
+                HStack(spacing: 4) {
+                    Image(systemName: HomePlace.isHome(s) == true ? "house.fill" : "bolt.fill").font(.system(size: 9))
+                        .frame(width: 10)
+                    Text("\(s.minutes / 60) hr \(s.minutes % 60) min").font(.app(size: 10, weight: .semibold))
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(TeslaDark.rowLabel)
             }
-            .frame(height: 50)
+            .frame(maxHeight: .infinity)
             rule
         }
-        .padding(.horizontal, 30)
+        .frame(height: 51)
+        .padding(.leading, 30)
+        .padding(.trailing, 30.5)
     }
 
     private func note(_ t: String) -> some View {
@@ -398,6 +403,7 @@ struct ChargeCostPage: View {
     @AppStorage(SolarInstalment.amountKey) private var amount = SolarInstalment.defaultAmount
     @AppStorage(SolarInstalment.lastKey) private var last = SolarInstalment.defaultLast
     @State private var editing = false
+    @State private var explaining = false
 
     var body: some View {
         let r = ChargeLog.month(log.costOffset)
@@ -418,7 +424,7 @@ struct ChargeCostPage: View {
                 .padding(.bottom, 30)
             }
         }
-        .teslaPage(kind?.title ?? "Charge Cost")
+        .teslaPage(kind?.title ?? "Charge Cost", tesla: true)
         .task(id: log.costOffset) { await loadCost(ChargeLog.month(log.costOffset), energy: energy, car: car) }
         .sheet(isPresented: $editing) {
             InstalmentSheet(amount: $amount, last: $last)
@@ -428,11 +434,16 @@ struct ChargeCostPage: View {
     }
 
     private func menu(_ c: ChargeCost) -> some View {
-        VStack(spacing: 0) {
-            ChargeMenuRow(title: CostKind.home.title, subtitle: c.hasHome ? rm(c.home) : "–") { path.append(.costDetail(.home)) }
-            ChargeMenuRow(title: CostKind.publicCharging.title, subtitle: c.publicKnown ? rm(c.publicRM) : "–") { path.append(.costDetail(.publicCharging)) }
-            ChargeMenuRow(title: CostKind.total.title, subtitle: c.hasHome || c.publicKnown ? rm(c.total) : "–") { path.append(.costDetail(.total)) }
+        func line(_ known: Bool, _ value: Double, _ kWh: Double) -> String { known ? rm(value) + rate(value, kWh) : "–" }
+        return VStack(spacing: 0) {
+            SettingsRow(title: CostKind.home.title, icon: symbol("house.fill"),
+                        subtitle: line(c.hasHome, c.home, c.homeKWh)) { path.append(.costDetail(.home)) }
+            SettingsRow(title: CostKind.publicCharging.title, icon: symbol("bolt.fill"),
+                        subtitle: line(c.publicKnown, c.publicRM, c.publicKWh)) { path.append(.costDetail(.publicCharging)) }
+            SettingsRow(title: CostKind.total.title, icon: symbol("sum"),
+                        subtitle: line(c.hasHome || c.publicKnown, c.total, c.totalKWh)) { path.append(.costDetail(.total)) }
         }
+        .padding(.top, 4)
     }
 
     private func hero(_ value: Double?, _ kWh: Double) -> some View {
@@ -447,10 +458,41 @@ struct ChargeCostPage: View {
         .padding(.vertical, 12)
     }
 
-    private func section(_ title: String) -> some View {
+    private func section<A: View>(_ title: String, @ViewBuilder accessory: () -> A) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.top, 8)
-            Text(title).font(.app(size: 14, weight: .semibold)).padding(.horizontal, 20).padding(.vertical, 14)
+            HStack {
+                Text(title).font(.app(size: 14, weight: .semibold))
+                Spacer()
+                accessory().frame(height: 17)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 14)
+        }
+    }
+
+    private func section(_ title: String) -> some View { section(title) { EmptyView() } }
+
+    private func explanation(_ c: ChargeCost) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            explain("\(share(c.gridShare)) of grid import",
+                    "Car's grid energy ÷ all grid import. The car pays this share of the TNB bill.")
+            explain("× \(share(c.directShare)) · Direct solar",
+                    "Solar used by the car ÷ all solar generated. Applied to the \(rm(c.instalment)) instalment.")
+            explain("× \(share(c.gridShare)) × \(share(c.exportShare)) · Export share",
+                    "\(share(c.exportShare)) of solar is exported to the grid. The car gets \(share(c.gridShare)) of it, as exports offset grid import.")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(white: 0.138)))
+        .padding(.horizontal, 20)
+        .padding(.bottom, 8)
+    }
+
+    private func explain(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.app(size: 12, weight: .semibold))
+            Text(text).font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
+                .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -461,25 +503,31 @@ struct ChargeCostPage: View {
     @ViewBuilder private func home(_ c: ChargeCost) -> some View {
         hero(c.hasHome ? c.home : nil, c.homeKWh)
         if c.hasHome {
-            section("Breakdown")
+            section("Breakdown") {
+                Button { withAnimation(.easeInOut(duration: 0.2)) { explaining.toggle() } } label: {
+                    Image(systemName: explaining ? "info.circle.fill" : "info.circle")
+                        .font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                        .contentShape(Rectangle().inset(by: -14))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("How the breakdown is worked out")
+            }
+            if explaining { explanation(c) }
             ChargeCard {
                 ChargeCardRow(title: "Grid bill share", subtitle: "\(share(c.gridShare)) of grid import", value: rm(c.gridBill))
                 rule
-                ChargeCardRow(title: "Direct solar", subtitle: "\(plain(c.instalment)) × \(share(c.directShare))", value: rm(c.directRM))
+                ChargeCardRow(title: "Direct solar", subtitle: "\(rm(c.instalment)) × \(share(c.directShare))", value: rm(c.directRM))
                 rule
-                ChargeCardRow(title: "Export share", subtitle: "\(plain(c.instalment)) × \(share(c.gridShare)) × \(share(c.exportShare))", value: rm(c.exportRM))
+                ChargeCardRow(title: "Export share", subtitle: "\(rm(c.instalment)) × \(share(c.gridShare)) × \(share(c.exportShare))", value: rm(c.exportRM))
             }
         }
-        section("Solar Instalment")
-        ChargeCard { ChargeCardRow(title: "Monthly", subtitle: "Counted until \(SolarInstalment.label(last))", value: rm(amount)) }
-        HStack {
-            Spacer()
-            Button("Edit") { editing = true }.font(.app(size: 13, weight: .semibold)).foregroundStyle(TeslaDark.rowLabel)
-                .padding(.vertical, 12).padding(.horizontal, 24)
+        section("Solar Instalment") {
+            Button("Edit") { editing = true }.font(.app(size: 13, weight: .semibold))
+                .foregroundStyle(Color(red: 62 / 255, green: 130 / 255, blue: 247 / 255))
+                .contentShape(Rectangle().inset(by: -14))
         }
+        ChargeCard { ChargeCardRow(title: "Monthly", subtitle: "Counted until \(SolarInstalment.label(last))", value: rm(amount)) }
     }
-
-    private func plain(_ v: Double) -> String { v.formatted(.number.locale(Num.en).precision(.fractionLength(2))) }
 
     @ViewBuilder private func away(_ c: ChargeCost) -> some View {
         hero(c.publicKnown ? c.publicRM : nil, c.publicKWh)
@@ -491,8 +539,8 @@ struct ChargeCostPage: View {
                 ForEach(Array(c.publicSessions.enumerated()), id: \.element.id) { i, s in
                     if i > 0 { rule }
                     ChargeCardRow(title: HomePlace.name(s),
-                            subtitle: "\(s.date.formatted(.dateTime.day().month(.abbreviated))) · \(Num.one(s.kWh)) kWh",
-                            value: (s.cost ?? 0) > 0 ? rm(s.cost ?? 0) : "No cost")
+                            subtitle: "\(s.date.formatted(.dateTime.day().month(.abbreviated))) · \(Num.one(s.kWh)) kWh" + ((s.cost ?? 0) > 0 ? rate(s.cost ?? 0, s.kWh) : ""),
+                            value: (s.cost ?? 0) > 0 ? rm(s.cost ?? 0) : s.supercharger ? "Free" : "No cost")
                 }
             }
             if c.unpriced > 0 { footnote("A session with no cost counts as RM 0.00. Add its cost in Tessie.") }
@@ -503,10 +551,10 @@ struct ChargeCostPage: View {
         hero(c.hasHome || c.publicKnown ? c.total : nil, c.totalKWh)
         section("Split")
         ChargeCard {
-            ChargeCardRow(title: "Home", subtitle: c.hasHome ? "\(share(c.total > 0 ? c.home / c.total : 0)) · \(Num.kwh(c.homeKWh)) kWh" : "No data",
+            ChargeCardRow(title: "Home", subtitle: c.hasHome ? "\(share(c.total > 0 ? c.home / c.total : 0)) · \(Num.kwh(c.homeKWh)) kWh\(rate(c.home, c.homeKWh))" : "No data",
                     value: c.hasHome ? rm(c.home) : "–")
             rule
-            ChargeCardRow(title: "Public", subtitle: c.publicKnown ? "\(share(c.total > 0 ? c.publicRM / c.total : 0)) · \(Num.kwh(c.publicKWh)) kWh" : "No data",
+            ChargeCardRow(title: "Public", subtitle: c.publicKnown ? "\(share(c.total > 0 ? c.publicRM / c.total : 0)) · \(Num.kwh(c.publicKWh)) kWh\(rate(c.publicRM, c.publicKWh))" : "No data",
                     value: c.publicKnown ? rm(c.publicRM) : "–")
         }
     }

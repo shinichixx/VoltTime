@@ -185,7 +185,7 @@ struct SettingsPage: View {
 }
 
 /// A Settings row placed as in the Tesla app: no lines, icon centred at 34 pt, text from 63 pt.
-private struct SettingsRow: View {
+struct SettingsRow: View {
     static let grey = Color(red: 138 / 255, green: 140 / 255, blue: 140 / 255)
 
     let title: String
