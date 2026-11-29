@@ -469,11 +469,15 @@ final class CarModel: ObservableObject {
             case .lock: try await t.command(vin, s.locked == false ? "lock" : "unlock")
             case .climate:
                 if s.climateOn {
-                    try await t.command(vin, "stop_climate")
-                    // Then all seat cooling off.
+                    // Seat cooling off first (a seat command can switch the climate back on), A/C off last.
                     seatWake = nil
-                    for id in Self.seatIDs { try await t.command(vin, "set_seat_cool", ["seat": id, "level": "0"]) }
-                    car.seatCool = [0, 0]
+                    for (i, id) in Self.seatIDs.enumerated() where (s.seatCool?[i] ?? 1) > 0 {
+                        // A failed seat command must not stop the A/C from turning off.
+                        if (try? await t.command(vin, "set_seat_cool", ["seat": id, "level": "0"])) != nil {
+                            var a = car.seatCool ?? [0, 0]; a[i] = 0; car.seatCool = a
+                        }
+                    }
+                    try await t.command(vin, "stop_climate")
                 } else {
                     // Low Power Mode off first (always: Tessie doesn't say whether it's on), then the A/C.
                     show(Banner(title: "Turning off Low Power Mode…", icon: "leaf", tint: CarColors.muted, spinning: true))
