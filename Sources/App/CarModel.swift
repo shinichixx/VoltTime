@@ -219,6 +219,8 @@ final class CarModel: ObservableObject {
     @Published var error: String?
     @Published var busy: CarControl?
     @Published var toast: Banner?
+    /// When remote start runs out: 2 minutes after the vehicle confirmed it.
+    @Published var startedUntil: Date?
     @Published var controls = CarControl.load()
     @Published var confirming: CarControl?
     /// Low Power Mode: Tesla doesn't report it, so Teslar shows what it last set (for 3 hours), else "Unknown".
@@ -495,6 +497,7 @@ final class CarModel: ObservableObject {
             case .accessoryPower: try await t.command(vin, s.accessoryPower == true ? "disable_keep_accessory_power_mode" : "enable_keep_accessory_power_mode")
             case .gate: break
             }
+            if c == .keyless { startedUntil = Date().addingTimeInterval(120) }
             show(doneBanner(c, s))
             var n = car; Self.optimistic(c, s, &n); car = n
             save()

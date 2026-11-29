@@ -31,7 +31,7 @@ struct ControlsPage: View {
                 Color.clear
                 // Picture: the full width, from 110 pt down.
                 ZStack {
-                    if let img = UIImage(named: c.cableConnected ? "controls_plugged.png" : "controls_car.png") {
+                    if let img = UIImage(named: c.cableConnected ? "controls_plugged.jpg" : "controls_car.jpg") {
                         Image(uiImage: img).resizable()
                     }
                     if c.charging && c.cableConnected {
@@ -75,10 +75,18 @@ struct ControlsPage: View {
                     }
                 }
 
-                bottom("Flash", "headlight.low.beam.fill", .flash, 49, k, left)
-                bottom("Honk", "horn.fill", .honk, 147.3, k, left)
-                bottom("Start", "av.remote.fill", .keyless, 245.7, k, left)
-                bottom("Vent", "window.vertical.open", .windows, 344, k, left, glow: c.anyWindowOpen)
+                Group {
+                    PressControl(title: "Flash", icon: "ctl_flash") { model.tap(.flash) }
+                        .position(x: left + 49 * k, y: 780 * k)
+                    PressControl(title: "Honk", icon: "ctl_honk") { model.tap(.honk) }
+                        .position(x: left + 147.3 * k, y: 780 * k)
+                    startButton.position(x: left + 245.7 * k, y: 780 * k)
+                    Button { model.tap(.windows) } label: {
+                        ControlColumn(title: "Vent", icon: "ctl_vent", glow: c.anyWindowOpen, busy: model.busy == .windows)
+                    }
+                    .buttonStyle(.plain)
+                    .position(x: left + 344 * k, y: 780 * k)
+                }
             }
         }
         .ignoresSafeArea(.container)
@@ -138,23 +146,69 @@ struct ControlsPage: View {
         .accessibilityLabel(open ? "Unlocked" : "Locked")
     }
 
-    private func bottom(_ t: String, _ icon: String, _ control: CarControl, _ x: CGFloat, _ k: CGFloat, _ left: CGFloat,
-                        glow: Bool = false) -> some View {
-        let col = glow ? CarColors.orange : Color(white: 0.59)
-        return Button { model.tap(control) } label: {
-            VStack(spacing: 12) {
-                Group {
-                    if model.busy == control { ProgressView().tint(.white) }
-                    else { Image(systemName: icon).font(.system(size: 23)).foregroundStyle(col).modifier(OrangeGlow(on: glow)) }
-                }
-                .frame(height: 28)
-                Text(t).font(.app(size: 11, weight: .medium)).foregroundStyle(col)
+    /// Remote start: the icon glows orange over the time left, from the moment the vehicle confirms.
+    private var startButton: some View {
+        Button { model.tap(.keyless) } label: {
+            TimelineView(.periodic(from: model.startedUntil ?? .now, by: 1)) { _ in
+                let left = Int((model.startedUntil?.timeIntervalSinceNow ?? 0).rounded(.up))
+                ControlColumn(title: left > 0 ? String(format: "%d:%02d", left / 60, left % 60) : "Start",
+                              icon: "ctl_start", glow: left > 0, busy: model.busy == .keyless)
             }
-            .frame(width: 80, height: 64)
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .position(x: left + x * k, y: 780 * k)
+        .accessibilityLabel("Start")
+    }
+}
+
+/// One of the four bottom buttons: icon over its word, both orange with a glow when lit.
+struct ControlColumn: View {
+    let title: String
+    let icon: String
+    var glow = false
+    var busy = false
+    var body: some View {
+        let col = glow ? CarColors.orange : Color(white: 0.55)
+        VStack(spacing: 10) {
+            Group {
+                if busy { ProgressView().tint(.white) }
+                else if let img = UIImage(named: icon + ".png") {
+                    Image(uiImage: img).renderingMode(.template).foregroundStyle(col).modifier(OrangeGlow(on: glow))
+                }
+            }
+            .frame(height: 32)
+            Text(title).font(.app(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(col)
+        }
+        .frame(width: 80, height: 64)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Flash and Honk: acts the moment it is touched and glows for 1 s, however long the finger stays.
+struct PressControl: View {
+    let title: String
+    let icon: String
+    let action: () -> Void
+    @GestureState private var down = false
+    @State private var lit = false
+    @State private var off: Task<Void, Never>?
+
+    var body: some View {
+        ControlColumn(title: title, icon: icon, glow: lit)
+            .gesture(DragGesture(minimumDistance: 0).updating($down) { _, state, _ in state = true })
+            .onChange(of: down) { _, isDown in if isDown { press() } }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { press() }
+    }
+
+    private func press() {
+        action()
+        lit = true
+        off?.cancel()
+        off = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { lit = false }
+        }
     }
 }
 

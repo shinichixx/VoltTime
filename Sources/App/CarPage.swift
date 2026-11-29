@@ -711,11 +711,10 @@ struct ControlsTopButtons: View {
     var body: some View {
         HStack(spacing: 14) {
             button(.wake, "Wake vehicle") {
-                Image(systemName: "sun.max").font(.system(size: 20)).foregroundStyle(Color(white: 0.59))
+                Image(systemName: "power").font(.system(size: 20, weight: .medium)).foregroundStyle(Color(white: 0.59))
             }
             button(.gate, "Autogate") {
-                Image(systemName: "door.garage.open").font(.system(size: 20))
-                    .foregroundStyle(model.gateSent ? TSurface.green : Color(white: 0.59))
+                GateGlyph(size: 23, color: model.gateSent ? TSurface.green : Color(white: 0.59))
             }
         }
     }
