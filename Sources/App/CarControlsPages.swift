@@ -299,7 +299,6 @@ struct ClimateControlsPage: View {
     @State private var seats: [Int: Int] = [:]          // tapped, not yet sent
     @State private var seatTasks: [Int: Task<Void, Never>] = [:]
     @State private var up = false
-    @GestureState(resetTransaction: Transaction(animation: .snappy)) private var drag: CGFloat = 0
     private var c: CarSnapshot { model.car }
     private var shownTemp: Double { temp ?? c.setTempC ?? 22 }
     private static let grey = Color(white: 0.55)
@@ -311,8 +310,6 @@ struct ClimateControlsPage: View {
             let k = min(g.size.width / 393, g.size.height / 852)
             let u = k / 3                                // one pixel of the drawing
             let left = (g.size.width - 393 * k) / 2
-            let low = 1746 * u, high = 913 * u
-            let top = min(max((up ? high : low) + drag, high), low)
             ZStack(alignment: .topLeading) {
                 Color.clear
                 car(u).offset(x: left)
@@ -334,26 +331,13 @@ struct ClimateControlsPage: View {
                 .accessibilityLabel("Back")
                 .position(x: left + 114 * u, y: 291 * u)
 
-                // The panel's black shadow on the car; it moves with the panel.
-                LinearGradient(colors: [.clear, .black.opacity(0.28)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 100 * u)
-                    .offset(y: top - 100 * u)
-                    .allowsHitTesting(false)
-
-                panel(u)
-                    .frame(width: 1179 * u, height: g.size.height, alignment: .top)
-                    .frame(width: g.size.width)
-                    .background(TSurface.page)
-                    .contentShape(Rectangle())
-                    .offset(y: top)
-                    .gesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
-                        .updating($drag) { v, state, _ in state = v.translation.height }
-                        .onEnded { v in
-                            withAnimation(.snappy) {
-                                if v.predictedEndTranslation.height < -60 { up = true }
-                                else if v.predictedEndTranslation.height > 60 { up = false }
-                            }
-                        })
+                SwipeSheet(low: 1746 * u, high: 913 * u, shadow: 100 * u, up: $up) {
+                    panel(u)
+                        .frame(width: 1179 * u, height: g.size.height, alignment: .top)
+                        .frame(width: g.size.width)
+                        .background(TSurface.page)
+                        .contentShape(Rectangle())
+                }
             }
         }
         .ignoresSafeArea(.container)
@@ -451,7 +435,7 @@ struct ClimateControlsPage: View {
                 .frame(width: 300 * u, height: 12 * u)
                 .frame(width: 400 * u, height: 90 * u)
                 .contentShape(Rectangle())
-                .onTapGesture { withAnimation(.snappy) { up.toggle() } }
+                .onTapGesture { withAnimation(SwipeSpring.animation()) { up.toggle() } }
                 .accessibilityLabel(up ? "Hide more controls" : "More controls")
                 .accessibilityAddTraits(.isButton)
                 .position(x: 589 * u, y: 42 * u)
@@ -582,6 +566,66 @@ struct ClimateControlsPage: View {
     }
 
     private func deg(_ v: Double?) -> String { v.map { String(format: "%.0f°C", $0) } ?? "–" }
+}
+
+enum SwipeSpring {
+    /// A spring that runs a little past its target and settles, carrying on at the finger's speed.
+    static func animation(_ velocity: Double = 0) -> Animation {
+        .interpolatingSpring(mass: 1, stiffness: 200, damping: 18, initialVelocity: velocity)
+    }
+}
+
+/// A panel that is swiped between two heights, with a bounce at each end and resistance past them.
+/// It keeps the drag to itself, so only the panel moves under the finger and the page behind isn't redrawn.
+struct SwipeSheet<Content: View>: View {
+    let low: CGFloat
+    let high: CGFloat
+    let shadow: CGFloat
+    @Binding var up: Bool
+    @ViewBuilder let content: Content
+    @State private var y: CGFloat?              // where the finger has it; nil at rest
+    @State private var grab: CGFloat = 0        // panel position minus finger movement when the drag began
+    @GestureState private var touching = false
+
+    private var rest: CGFloat { up ? high : low }
+
+    var body: some View {
+        content
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [.clear, .black.opacity(0.28)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: shadow)
+                    .offset(y: -shadow)
+                    .allowsHitTesting(false)
+            }
+            .offset(y: y ?? rest)
+            // Measured against the screen: the panel moves under the finger, so its own coordinates would jitter.
+            .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                .updating($touching) { _, state, _ in state = true }
+                .onChanged { v in
+                    if y == nil { grab = rest - v.translation.height }     // no jump when the drag starts
+                    let p = grab + v.translation.height
+                    y = p < high ? high - (high - p) * 0.3 : p > low ? low + (p - low) * 0.3 : p
+                }
+                .onEnded { v in settle(velocity: v.velocity.height, predicted: v.predictedEndTranslation.height - v.translation.height) })
+            // A drag the system takes away never ends: settle it where it is.
+            .onChange(of: touching) { _, on in
+                if !on { Task { @MainActor in if y != nil { settle(velocity: 0, predicted: 0) } } }
+            }
+    }
+
+    private func settle(velocity: CGFloat, predicted: CGFloat) {
+        guard let now = y else { return }
+        let end = now + predicted
+        // A third of the way (or a flick that would carry that far) moves to the other height.
+        let third = (low - high) / 3
+        let goUp = up ? end < high + third : end < low - third
+        let distance = (goUp ? high : low) - now
+        let v = abs(distance) > 1 ? min(max(Double(velocity / distance), -4), 14) : 0
+        withAnimation(SwipeSpring.animation(v)) {
+            up = goUp
+            y = nil
+        }
+    }
 }
 
 /// One of the three wavy lines of a seat icon, in a 130 × 80 box.
