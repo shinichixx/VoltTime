@@ -254,6 +254,32 @@ final class CarModel: ObservableObject {
             show(.failed(error))
         }
     }
+    /// Cabin overheat protection: 0 off, 1 fan only, 2 with A/C. Turning it on switches Low Power Mode off first,
+    /// but only above 20% battery. At 20% or lower (or unknown) nothing is sent unless Low Power Mode is known to be off.
+    func setOverheat(_ i: Int) async {
+        guard let t = TessieClient.configured(), let vin else { show(.failed("Set up Tessie in My Vehicle settings first")); return }
+        let charged = (car.soc ?? 0) > 20
+        if i > 0 && !charged && lowPowerKnown != false {
+            show(Banner(title: "Battery 20% or lower", detail: "Low Power Mode stays on. Protection not sent.",
+                        icon: "exclamationmark", tint: CarColors.orange))
+            return
+        }
+        if i > 0 && charged {
+            do {
+                show(Banner(title: "Turning off Low Power Mode…", icon: "leaf", tint: CarColors.muted, spinning: true))
+                try await t.command(vin, "disable_low_power_mode")
+                noteLowPower(false)
+            } catch {
+                show(.failed(error))
+                return
+            }
+        }
+        let params = i == 0 ? ["on": "false"] : ["on": "true", "fan_only": i == 1 ? "true" : "false"]
+        await send("set_cabin_overheat_protection", params, done: "Overheat protection " + ["off", "on, no A/C", "on"][i]) {
+            $0.overheat = ["Off", "FanOnly", "On"][i]
+        }
+    }
+
     @Published var pendingLimit: Double?
     @Published var gateSent = false      // top-row gate icon shows radio waves for a few seconds
 

@@ -288,89 +288,276 @@ func pillButton(_ t: String, _ a: @escaping () -> Void) -> some View {
 
 // MARK: - Controls › Climate
 
+/// The Tesla app's Climate page: the car pulled up close, seat cooling on the front seats, the cold air while
+/// the A/C is on, and a panel that swipes up. Placed in pixels of a 1179 × 2556 screen and scaled to the phone.
 struct ClimateControlsPage: View {
     @ObservedObject var model: CarModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     @State private var temp: Double?
     @State private var tempTask: Task<Void, Never>?
+    @State private var seats: [Int: Int] = [:]          // tapped, not yet sent
+    @State private var seatTasks: [Int: Task<Void, Never>] = [:]
+    @State private var up = false
+    @GestureState private var drag: CGFloat = 0
     private var c: CarSnapshot { model.car }
     private var shownTemp: Double { temp ?? c.setTempC ?? 22 }
+    private static let grey = Color(white: 0.55)
+    static let blue = Color(red: 62 / 255, green: 140 / 255, blue: 1)
+    private static let line = Color(red: 43 / 255, green: 44 / 255, blue: 46 / 255)
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                Text("Inside \(deg(c.insideC)) · Outside \(deg(c.outsideC))")
-                    .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 14)
-                HStack(spacing: 26) {
-                    round("minus") { step(-0.5) }
-                    HStack(alignment: .top, spacing: 2) {
-                        Text(String(format: "%.1f", shownTemp)).font(.app(size: 52, weight: .light)).monospacedDigit()
-                        Text("°C").font(.app(size: 15)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 10)
-                    }
-                    .foregroundStyle(.white)
-                    round("plus") { step(0.5) }
+        GeometryReader { g in
+            let k = min(g.size.width / 393, g.size.height / 852)
+            let u = k / 3                                // one pixel of the drawing
+            let left = (g.size.width - 393 * k) / 2
+            let low = 1746 * u, high = 600 * u
+            let top = min(max((up ? high : low) + drag, high), low)
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                car(u).offset(x: left)
+                LinearGradient(colors: [TSurface.page.opacity(0.92), TSurface.page.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 260 * u)
+                    .allowsHitTesting(false)
+                ForEach(0..<2, id: \.self) { seat in
+                    seatButton(seat, u).position(x: left + (seat == 0 ? Self.seatRight : Self.seatLeft).x * u,
+                                                 y: Self.seatLeft.y * u)
                 }
-                .padding(.top, 10)
-                Text("Set temperature").font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 2)
-                Button { model.tap(.climate) } label: {
-                    HStack(spacing: 10) {
-                        if model.busy == .climate { ProgressView().tint(.white).scaleEffect(0.8) }
-                        else { Image(systemName: "fanblades").font(.system(size: 17)) }
-                        Text(c.climateOn ? "Turn climate off" : "Turn climate on").font(.app(size: 15, weight: .semibold))
-                    }
-                    .foregroundStyle(c.climateOn ? Color.white : CarColors.blue)
-                    .frame(maxWidth: .infinity).frame(height: 46)
-                    .background(Capsule().fill(c.climateOn ? TSurface.selected : Color(red: 30 / 255, green: 58 / 255, blue: 92 / 255)))
+                Button { dismiss() } label: {
+                    BackChevron().stroke(.white, style: StrokeStyle(lineWidth: 8 * u, lineCap: .round, lineJoin: .round))
+                        .frame(width: 20 * u, height: 42 * u)
+                        .frame(width: 108 * u, height: 108 * u)
+                        .background(RoundedRectangle(cornerRadius: 22 * u).fill(Color(red: 38 / 255, green: 39 / 255, blue: 41 / 255)))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.horizontal, 20).padding(.top, 18)
+                .accessibilityLabel("Back")
+                .position(x: left + 114 * u, y: 291 * u)
 
-                TCaption(text: "Seats")
-                seatRow("Driver seat cooling", "carseat.left.fan", seat: "driver", index: 0)
-                seatRow("Passenger seat cooling", "carseat.right.fan", seat: "passenger", index: 1, last: true)
-
-                TCaption(text: "Modes")
-                TRow("Keep climate on", icon: "fanblades", subtitle: "After you leave the vehicle") { EmptyView() } below: {
-                    TSegment(items: ["Off", "Keep", "Pet", "Camp"], selected: keepIndex) { i in
-                        Task { await model.send("set_climate_keeper_mode", ["mode": String(i)], done: ["Keep climate off", "Keep climate on", "Pet mode on", "Camp mode on"][i]) {
-                            $0.keeperMode = ["off", "on", "dog", "camp"][i] } }
-                    }
-                }
-                TRow("Cabin overheat protection", icon: "sun.max.trianglebadge.exclamationmark", subtitle: "Cools the cabin when it's hot inside") { EmptyView() } below: {
-                    TSegment(items: ["Off", "Fan only", "A/C"], selected: overheatIndex) { i in
-                        let params = i == 0 ? ["on": "false"] : ["on": "true", "fan_only": i == 1 ? "true" : "false"]
-                        Task { await model.send("set_cabin_overheat_protection", params, done: "Overheat protection " + ["off", "fan only", "on"][i]) {
-                            $0.overheat = ["Off", "FanOnly", "On"][i] } }
-                    }
-                }
-                TRow("Defrost", icon: "windshield.front.and.heat.waves") {
-                    Toggle("", isOn: Binding(get: { c.defrost == true }, set: { on in
-                        Task { await model.send(on ? "start_defrost" : "stop_defrost", done: on ? "Defrost on" : "Defrost off") { $0.defrost = on } }
-                    })).labelsHidden().tint(TSurface.green)
-                }
-                TRow("Bioweapon defence", icon: "aqi.medium", last: true) {
-                    Toggle("", isOn: Binding(get: { c.bioweapon == true }, set: { on in
-                        Task { await model.send("set_bioweapon_mode", ["on": on ? "true" : "false"], done: on ? "Bioweapon defence on" : "Bioweapon defence off") { $0.bioweapon = on } }
-                    })).labelsHidden().tint(TSurface.green)
-                }
-                Spacer(minLength: 40)
+                panel(u)
+                    .frame(width: 1179 * u, height: g.size.height, alignment: .top)
+                    .frame(width: g.size.width)
+                    .background(TSurface.page)
+                    .contentShape(Rectangle())
+                    .offset(y: top)
+                    .gesture(DragGesture(minimumDistance: 10)
+                        .updating($drag) { v, state, _ in state = v.translation.height }
+                        .onEnded { v in
+                            withAnimation(.snappy) {
+                                if v.predictedEndTranslation.height < -60 { up = true }
+                                else if v.predictedEndTranslation.height > 60 { up = false }
+                            }
+                        })
             }
-            .frame(maxWidth: .infinity)
+        }
+        .ignoresSafeArea(.container)
+        .task(id: phase) {
+            guard phase == .active else { return }
+            while !Task.isCancelled {
+                await model.refresh()
+                try? await Task.sleep(for: .seconds(model.pollInterval))
+            }
         }
     }
 
-    private var keepIndex: Int? { ["off": 0, "on": 1, "dog": 2, "camp": 3][c.keeperMode] ?? 0 }
-    private var overheatIndex: Int? {
-        switch c.overheat { case "On": return 2; case "FanOnly": return 1; case "Off": return 0; default: return nil }
+    /// A point of the original photo on the 1179 px screen (the car is drawn 1.123 × the Controls size).
+    private static func onCar(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        CGPoint(x: 589 + (x * 0.9914 + 36.3 - 589) * 1.123, y: 340 + (y * 0.9914 - 329.65 - 683) * 1.123)
+    }
+    private static let seatLeft = onCar(425, 1285)
+    private static let seatRight = onCar(690, 1285)
+
+    private func car(_ u: CGFloat) -> some View {
+        let s: CGFloat = 1.123
+        return ZStack(alignment: .topLeading) {
+            Color.clear
+            ZStack(alignment: .topLeading) {
+                if let img = UIImage(named: "controls_car.jpg") { Image(uiImage: img).resizable() }
+                if c.cableConnected, let img = UIImage(named: "controls_plug.jpg") {
+                    Image(uiImage: img).resizable()
+                        .frame(width: 360 * s * u, height: 380 * s * u)
+                        .offset(y: 1470 * s * u)
+                }
+            }
+            .frame(width: 1179 * s * u, height: 1850 * s * u)
+            .offset(x: (589 - 589 * s) * u, y: (340 - 683 * s) * u)
+            if c.climateOn {
+                AirFlow(unit: u, point: Self.onCar)
+            }
+        }
+        .frame(width: 1179 * u, height: 2556 * u)
+        .allowsHitTesting(false)
     }
 
-    private func seatRow(_ t: String, _ icon: String, seat: String, index: Int, last: Bool = false) -> some View {
-        TRow(t, icon: icon, last: last) {
-            TSegment(items: ["Off", "1", "2", "3"], selected: c.seatCool?[index] ?? 0) { lvl in
-                Task { await model.send("set_seat_cool", ["seat": seat, "level": String(lvl)], done: lvl == 0 ? "\(t) off" : "\(t) \(lvl)") {
-                    var s = $0.seatCool ?? [0, 0]; s[index] = lvl; $0.seatCool = s } }
+    // MARK: Seat cooling (0 is the driver, on the right)
+
+    private func level(_ seat: Int) -> Int { seats[seat] ?? c.seatCool?[seat] ?? 0 }
+
+    private func seatButton(_ seat: Int, _ u: CGFloat) -> some View {
+        let n = level(seat)
+        return Button { tapSeat(seat) } label: {
+            ZStack {
+                ForEach(0..<3, id: \.self) { i in
+                    WaveShape(index: i)
+                        .stroke(i < n ? Self.blue : Color(white: 0.59), style: StrokeStyle(lineWidth: 9 * u, lineCap: .round))
+                }
             }
-            .frame(width: 150)
+            .shadow(color: .black.opacity(0.9), radius: 3)
+            .frame(width: 130 * u, height: 80 * u)
+            .frame(width: 180 * u, height: 180 * u)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(seat == 0 ? "Driver seat cooling" : "Passenger seat cooling")
+        .accessibilityValue(n == 0 ? "Off" : "\(n)")
+    }
+
+    /// Each tap: 1, 2, 3, off. Only where the taps stop is sent.
+    private func tapSeat(_ seat: Int) {
+        let n = (level(seat) + 1) % 4
+        seats[seat] = n
+        seatTasks[seat]?.cancel()
+        seatTasks[seat] = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled else { return }
+            // Sent on its own task, so a later tap never cuts off a command already on its way.
+            Task { @MainActor in
+                let name = seat == 0 ? "Driver seat cooling" : "Passenger seat cooling"
+                await model.send("set_seat_cool", ["seat": seat == 0 ? "driver" : "passenger", "level": String(n)],
+                                 done: n == 0 ? "\(name) off" : "\(name) \(n)") {
+                    var s = $0.seatCool ?? [0, 0]; s[seat] = n; $0.seatCool = s
+                }
+                if seats[seat] == n { seats[seat] = nil }
+            }
+        }
+    }
+
+    // MARK: Panel
+
+    private func panel(_ u: CGFloat) -> some View {
+        let on = c.climateOn
+        return ZStack(alignment: .topLeading) {
+            Color.clear
+            Capsule().fill(Color(red: 48 / 255, green: 49 / 255, blue: 51 / 255))
+                .frame(width: 300 * u, height: 12 * u)
+                .frame(width: 400 * u, height: 90 * u)
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation(.snappy) { up.toggle() } }
+                .accessibilityLabel(up ? "Hide more controls" : "More controls")
+                .accessibilityAddTraits(.isButton)
+                .position(x: 589 * u, y: 42 * u)
+            Text("Interior \(deg(c.insideC))  ·  Exterior \(deg(c.outsideC))")
+                .font(.app(size: 31 * u, weight: .semibold)).foregroundStyle(Self.grey)
+                .position(x: 589 * u, y: 168 * u)
+
+            Button { model.tap(.climate) } label: {
+                VStack(spacing: 8) {
+                    Group {
+                        if model.busy == .climate { ProgressView().tint(.white) }
+                        else { Image(systemName: "power").font(.system(size: 69 * u, weight: .medium)) }
+                    }
+                    .frame(height: 32)
+                    Text(on ? "On" : "Off").font(.app(size: 31 * u, weight: .semibold))
+                }
+                .foregroundStyle(on ? Self.blue : Self.grey)
+                .frame(width: 80, height: 64)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Climate")
+            .position(x: 150 * u, y: 289.5 * u)
+
+            arrow("chevron.left", "Colder", u) { step(-0.5) }.position(x: 378 * u, y: 292 * u)
+            Text(String(format: "%.1f°", shownTemp))
+                .font(.app(size: 112 * u, weight: .light)).monospacedDigit()
+                .foregroundStyle(on || temp != nil ? Color.white : Self.grey)
+                .position(x: 593 * u, y: 292 * u)
+            arrow("chevron.right", "Warmer", u) { step(0.5) }.position(x: 801 * u, y: 292 * u)
+
+            Button { model.tap(.windows) } label: {
+                ControlColumn(title: "Vent", icon: "ctl_vent", glow: c.anyWindowOpen, busy: model.busy == .windows)
+            }
+            .buttonStyle(.plain)
+            .position(x: 1030 * u, y: 289.5 * u)
+
+            card([("windshield.front.and.heat.waves", "Defrost Car", c.defrost == true, {
+                let want = c.defrost != true
+                Task { await model.send(want ? "start_defrost" : "stop_defrost", done: want ? "Defrost on" : "Defrost off") { $0.defrost = want } }
+            })], u).offset(x: 90 * u, y: 488 * u)
+
+            card([("tent.fill", "Camp Mode", c.keeperMode == "camp", { keeper("camp", "3", "Camp mode") }),
+                  ("pawprint.fill", "Pet Mode", c.keeperMode == "dog", { keeper("dog", "2", "Pet mode") })], u)
+                .offset(x: 90 * u, y: 728 * u)
+
+            Rectangle().fill(Self.line).frame(width: 999 * u, height: 4 * u).offset(x: 90 * u, y: 1146 * u)
+            VStack(alignment: .leading, spacing: 10 * u) {
+                Text("Cabin Overheat Protection").font(.app(size: 36 * u, weight: .semibold)).foregroundStyle(.white)
+                Text("Turning this on switches Low Power Mode off").font(.app(size: 30 * u, weight: .semibold)).foregroundStyle(Self.grey)
+            }
+            .offset(x: 90 * u, y: 1210 * u)
+            overheat(u).offset(x: 90 * u, y: 1340 * u)
+        }
+        .frame(width: 1179 * u, height: 1560 * u, alignment: .topLeading)
+    }
+
+    private func arrow(_ icon: String, _ label: String, _ u: CGFloat, _ a: @escaping () -> Void) -> some View {
+        Button(action: a) {
+            Image(systemName: icon).font(.system(size: 48 * u, weight: .semibold)).foregroundStyle(Self.grey)
+                .frame(width: 130 * u, height: 150 * u)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    /// One outlined box of rows; a row that is on turns blue.
+    private func card(_ rows: [(String, String, Bool, () -> Void)], _ u: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            ForEach(rows.indices, id: \.self) { i in
+                let r = rows[i]
+                if i > 0 { Rectangle().fill(Self.line).frame(height: 6 * u) }
+                Button(action: r.3) {
+                    HStack(spacing: 0) {
+                        Image(systemName: r.0).font(.system(size: 52 * u)).frame(width: 234 * u)
+                        Text(r.1).font(.app(size: 36 * u, weight: .semibold))
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(r.2 ? Self.blue : Self.grey)
+                    .frame(height: (i > 0 ? 170 : 176) * u)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(r.2 ? "On" : "Off")
+            }
+        }
+        .frame(width: 999 * u)
+        .overlay(RoundedRectangle(cornerRadius: 16 * u).strokeBorder(Self.line, lineWidth: 6 * u))
+    }
+
+    private func overheat(_ u: CGFloat) -> some View {
+        let selected: Int? = c.overheat == "On" ? 2 : c.overheat == "FanOnly" ? 1 : c.overheat == "Off" ? 0 : nil
+        return HStack(spacing: 0) {
+            ForEach(0..<3, id: \.self) { i in
+                Button { Task { await model.setOverheat(i) } } label: {
+                    Text(["Off", "No A/C", "On"][i]).font(.app(size: 36 * u, weight: .semibold))
+                        .foregroundStyle(selected == i ? Color.white : Self.grey)
+                        .frame(maxWidth: .infinity).frame(height: 144 * u)
+                        .background(RoundedRectangle(cornerRadius: 14 * u)
+                            .fill(selected == i ? Color(red: 53 / 255, green: 54 / 255, blue: 56 / 255) : .clear))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected == i ? .isSelected : [])
+            }
+        }
+        .padding(3 * u)
+        .frame(width: 999 * u, height: 150 * u)
+        .background(RoundedRectangle(cornerRadius: 16 * u).fill(Color(red: 34 / 255, green: 35 / 255, blue: 37 / 255)))
+    }
+
+    private func keeper(_ mode: String, _ code: String, _ name: String) {
+        let want = c.keeperMode != mode
+        Task { await model.send("set_climate_keeper_mode", ["mode": want ? code : "0"], done: name + (want ? " on" : " off")) { $0.keeperMode = want ? mode : "off" } }
     }
 
     private func step(_ d: Double) {
@@ -385,15 +572,61 @@ struct ClimateControlsPage: View {
         }
     }
 
-    private func round(_ icon: String, _ a: @escaping () -> Void) -> some View {
-        Button(action: a) {
-            Image(systemName: icon).font(.system(size: 20, weight: .medium)).foregroundStyle(.white)
-                .frame(width: 48, height: 48).background(Circle().fill(TSurface.field))
-        }
-        .buttonStyle(.plain)
-    }
+    private func deg(_ v: Double?) -> String { v.map { String(format: "%.0f°C", $0) } ?? "–" }
+}
 
-    private func deg(_ v: Double?) -> String { v.map { String(format: "%.1f°C", $0) } ?? "–" }
+/// One of the three wavy lines of a seat icon, in a 130 × 80 box.
+struct WaveShape: Shape {
+    let index: Int
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.addLines((0...54).map { (v: Int) -> CGPoint in
+            let x = 37 + 28 * Double(index) + 7 * sin(Double(v) / 54 * 2 * .pi)
+            return CGPoint(x: r.minX + x / 130 * r.width, y: r.minY + (13 + Double(v)) / 80 * r.height)
+        })
+        return p
+    }
+}
+
+/// Cold air from the front vent, seen through the glass: soft blue streaks running back over the front seats.
+struct AirFlow: View {
+    let unit: CGFloat
+    let point: (CGFloat, CGFloat) -> CGPoint
+    @Environment(\.scenePhase) private var phase
+
+    private static let starts: [Double] = [345, 385, 425, 465, 505, 610, 650, 690, 730, 770]
+    private static let phases: [Double] = [0.09, 0.24, 0.80, 0.58, 0.09, 0.43, 0.26, 0.02, 0.73, 0.88]
+    private static let glass: [(CGFloat, CGFloat)] = [(285, 900), (380, 840), (557, 815), (735, 840), (830, 900), (808, 1150), (800, 1480), (315, 1480), (308, 1150)]
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: phase != .active)) { tl in
+            Canvas { ctx, _ in
+                let t = (tl.date.timeIntervalSinceReferenceDate / 1.6).truncatingRemainder(dividingBy: 1)
+                func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { let p = point(x, y); return CGPoint(x: p.x * unit, y: p.y * unit) }
+                var glass = Path()
+                glass.addLines(Self.glass.map { at($0.0, $0.1) })
+                glass.closeSubpath()
+                ctx.clip(to: glass)
+                for (i, x0) in Self.starts.enumerated() {
+                    let sway = (x0 - 557) * 0.10
+                    func P(_ f: Double) -> CGPoint { at(x0 + sway * f + 9 * sin(f * 7 + Double(i) - t * 2 * .pi), 1040 + 400 * f) }
+                    for j in 0..<30 {
+                        let f = Double(j) / 30
+                        let wave = max(0, sin(2 * .pi * (f * 1.4 - t + Self.phases[i])))
+                        let a = (0.35 + 0.65 * wave * wave) * min(1, f * 6) * pow(1 - f, 0.7)
+                        var seg = Path()
+                        seg.move(to: P(f))
+                        seg.addLine(to: P(f + 1.0 / 30))
+                        ctx.stroke(seg, with: .color(Color(red: 90 / 255, green: 170 / 255, blue: 1).opacity(a * 0.85)),
+                                   style: StrokeStyle(lineWidth: (8 + 26 * f) * unit, lineCap: .butt))
+                    }
+                }
+            }
+            .blur(radius: 8 * unit)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 }
 
 // MARK: - Tyres

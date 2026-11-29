@@ -732,6 +732,23 @@ struct ControlsTopButtons: View {
     }
 }
 
+/// The top bar of a vehicle page. Climate has none: its car fills the top, with its own back button.
+private struct CarDetailBar: ViewModifier {
+    let title: String
+    let detail: CarDetail
+    let model: CarModel
+    @ViewBuilder func body(content: Content) -> some View {
+        if detail == .climate {
+            content.background(TSurface.page.ignoresSafeArea())
+                .navigationTitle(title)
+                .toolbar(.hidden, for: .navigationBar)
+        } else {
+            content.teslaPage(title, black: true, trailing: detail == .controls ? AnyView(ControlsTopButtons(model: model)) : nil, tesla: true,
+                              car: detail == .controls || detail == .tyres)
+        }
+    }
+}
+
 enum CarDetail: String, Hashable { case controls, climate, tyres, battery, security, location, odometer }
 
 struct CarDetailPage: View {
@@ -764,8 +781,7 @@ struct CarDetailPage: View {
                 }
             }
         }
-        .teslaPage(title, black: true, trailing: detail == .controls ? AnyView(ControlsTopButtons(model: model)) : nil, tesla: true,
-                   car: detail == .controls || detail == .tyres)
+        .modifier(CarDetailBar(title: title, detail: detail, model: model))
         .modifier(CarConfirm(model: model))
     }
 
