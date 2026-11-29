@@ -324,6 +324,7 @@ struct UtilityBillSection: View {
         let name: String
         let amount: Double
         var note: String? = nil   // rate beside the name
+        var kWh: String? = nil    // energy lines: kWh and rate go on a second line
     }
 
     /// Rates come from the whole bill, so a Home or Vehicle share shows the same ones.
@@ -335,9 +336,16 @@ struct UtilityBillSection: View {
         }
         func pct(_ v: Double) -> String { v.formatted(.number.locale(Num.en).precision(.fractionLength(0...2))) + "%" }
         let w = s.bill, n = s.units, r = Tariff.billRates
+        // The kWh behind this share of an energy charge.
+        func used(_ part: Double, _ whole: Double, _ units: Double) -> String? {
+            guard abs(whole) > 0.000001 else { return nil }
+            return (units * part / whole).formatted(.number.locale(Num.en).precision(.fractionLength(2))) + " kWh"
+        }
         let all = [
-            Item(name: "Energy (peak)", amount: b.energyPeak, note: per(w.energyPeak, n.peak)),
-            Item(name: "Energy (off-peak)", amount: b.energyOff, note: per(w.energyOff, n.off)),
+            Item(name: "Energy (peak)", amount: b.energyPeak, note: per(w.energyPeak, n.peak),
+                 kWh: used(b.energyPeak, w.energyPeak, n.peak)),
+            Item(name: "Energy (off-peak)", amount: b.energyOff, note: per(w.energyOff, n.off),
+                 kWh: used(b.energyOff, w.energyOff, n.off)),
             Item(name: "AFA", amount: b.afa, note: per(w.afa, n.imp)),
             Item(name: "Capacity", amount: b.capacity, note: per(w.capacity, n.imp)),
             Item(name: "Network", amount: b.network, note: per(w.network, n.imp)),
@@ -352,17 +360,27 @@ struct UtilityBillSection: View {
     private func breakdownRow(_ item: Item) -> some View {
         let credit = item.name == "NEM credit"
         return HStack(spacing: 8) {
-            (Text(item.name).font(.app(size: 13.5)).foregroundColor(TeslaDark.rowLabel)
-                + Text(item.note.map { " · \($0)" } ?? "").font(.app(size: 11))
-                    .foregroundColor(Color(red: 0.75, green: 0.61, blue: 0.30)))
+            let gold = Color(red: 0.75, green: 0.61, blue: 0.30)
+            if let kWh = item.kWh {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.name).font(.app(size: 13.5)).foregroundStyle(TeslaDark.rowLabel)
+                    (Text(kWh).foregroundColor(.white)
+                        + Text(item.note.map { " · \($0)" } ?? "").foregroundColor(gold))
+                        .font(.app(size: 11))
+                }
                 .lineLimit(1).minimumScaleFactor(0.75)
+            } else {
+                (Text(item.name).font(.app(size: 13.5)).foregroundColor(TeslaDark.rowLabel)
+                    + Text(item.note.map { " · \($0)" } ?? "").font(.app(size: 11)).foregroundColor(gold))
+                    .lineLimit(1).minimumScaleFactor(0.75)
+            }
             Spacer(minLength: 0)
             Text(credit ? "(" + money(abs(item.amount), rm: true) + ")" : money(item.amount, rm: true))
                 .font(.app(size: 13.5)).foregroundStyle(credit ? Color.green : Color.white)
                 .lineLimit(1).fixedSize()
         }
         .padding(.horizontal, 12)
-        .frame(height: 38)
+        .frame(height: item.kWh == nil ? 38 : 50)
     }
 
     private func heading(_ text: String) -> some View {
