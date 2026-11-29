@@ -298,7 +298,6 @@ struct ClimateControlsPage: View {
     @State private var tempTask: Task<Void, Never>?
     @State private var seats: [Int: Int] = [:]          // tapped, not yet sent
     @State private var seatTasks: [Int: Task<Void, Never>] = [:]
-    @State private var up = false
     private var c: CarSnapshot { model.car }
     private var shownTemp: Double { temp ?? c.setTempC ?? 22 }
     private static let grey = Color(white: 0.55)
@@ -331,12 +330,10 @@ struct ClimateControlsPage: View {
                 .accessibilityLabel("Back")
                 .position(x: left + 114 * u, y: 291 * u)
 
-                SwipeSheet(low: 1746 * u, high: 913 * u, shadow: 100 * u, up: $up) {
+                SwipeSheet(low: 1746 * u, high: 913 * u, height: g.size.height, unit: u) {
                     panel(u)
                         .frame(width: 1179 * u, height: g.size.height, alignment: .top)
                         .frame(width: g.size.width)
-                        .background(TSurface.page)
-                        .contentShape(Rectangle())
                 }
             }
         }
@@ -434,10 +431,6 @@ struct ClimateControlsPage: View {
             Capsule().fill(Color(red: 72 / 255, green: 73 / 255, blue: 76 / 255))
                 .frame(width: 300 * u, height: 12 * u)
                 .frame(width: 400 * u, height: 90 * u)
-                .contentShape(Rectangle())
-                .onTapGesture { withAnimation(SwipeSpring.animation()) { up.toggle() } }
-                .accessibilityLabel(up ? "Hide more controls" : "More controls")
-                .accessibilityAddTraits(.isButton)
                 .position(x: 589 * u, y: 42 * u)
             Text("Interior \(deg(c.insideC))  ·  Exterior \(deg(c.outsideC))")
                 .font(.app(size: 31 * u, weight: .semibold)).foregroundStyle(Self.grey)
@@ -568,63 +561,76 @@ struct ClimateControlsPage: View {
     private func deg(_ v: Double?) -> String { v.map { String(format: "%.0f°C", $0) } ?? "–" }
 }
 
-enum SwipeSpring {
-    /// A spring that runs a little past its target and settles, carrying on at the finger's speed.
-    static func animation(_ velocity: Double = 0) -> Animation {
-        .interpolatingSpring(mass: 1, stiffness: 200, damping: 18, initialVelocity: velocity)
+/// A panel swiped between two heights. It is an ordinary scroll view, so it follows the finger, carries its
+/// momentum and bounces off both ends the way iOS lists do.
+struct SwipeSheet<Content: View>: View {
+    let low: CGFloat          // where the panel's top rests
+    let high: CGFloat         // and where it is when swiped up
+    let height: CGFloat       // of the screen
+    let unit: CGFloat
+    @ViewBuilder let content: Content
+    @State private var spot = Spot()
+
+    /// Where the panel is now, kept outside the view's state so scrolling redraws nothing.
+    private final class Spot { var top: CGFloat = .infinity }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: low - high).id("down")
+                    content
+                        .frame(height: height - high, alignment: .top)
+                        .background(alignment: .top) { TSurface.page.frame(height: height * 2) }   // covers the bounce
+                        .overlay(alignment: .top) {
+                            LinearGradient(colors: [.clear, .black.opacity(0.28)], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 100 * unit)
+                                .offset(y: -100 * unit)
+                                .allowsHitTesting(false)
+                        }
+                        .overlay(alignment: .top) {
+                            // Tapping the bar does the same as a swipe.
+                            Color.clear.frame(width: 400 * unit, height: 90 * unit)
+                                .contentShape(Rectangle())
+                                .onTapGesture { toggle(proxy) }
+                                .accessibilityLabel("More or fewer controls")
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction { toggle(proxy) }
+                        }
+                        .background(GeometryReader { g in
+                            Color.clear.onChange(of: g.frame(in: .global).minY, initial: true) { _, y in spot.top = y }
+                        })
+                        .id("up")
+                }
+            }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .scrollTargetBehavior(SheetSnap(distance: low - high))
+            .frame(height: height - high)
+            .padding(.top, high)
+        }
+        .frame(height: height, alignment: .top)
+    }
+
+    private func toggle(_ proxy: ScrollViewProxy) {
+        let isUp = spot.top < (low + high) / 2
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) {
+            if isUp { proxy.scrollTo("down", anchor: .top) } else { proxy.scrollTo("up", anchor: .bottom) }
+        }
     }
 }
 
-/// A panel that is swiped between two heights, with a bounce at each end and resistance past them.
-/// It keeps the drag to itself, so only the panel moves under the finger and the page behind isn't redrawn.
-struct SwipeSheet<Content: View>: View {
-    let low: CGFloat
-    let high: CGFloat
-    let shadow: CGFloat
-    @Binding var up: Bool
-    @ViewBuilder let content: Content
-    @State private var y: CGFloat?              // where the finger has it; nil at rest
-    @State private var grab: CGFloat = 0        // panel position minus finger movement when the drag began
-    @GestureState private var touching = false
+/// Where a swipe ends: down or up, never between. A flick strong enough to pass an end is left alone,
+/// so the system runs into the end and bounces.
+struct SheetSnap: ScrollTargetBehavior {
+    let distance: CGFloat
 
-    private var rest: CGFloat { up ? high : low }
-
-    var body: some View {
-        content
-            .overlay(alignment: .top) {
-                LinearGradient(colors: [.clear, .black.opacity(0.28)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: shadow)
-                    .offset(y: -shadow)
-                    .allowsHitTesting(false)
-            }
-            .offset(y: y ?? rest)
-            // Measured against the screen: the panel moves under the finger, so its own coordinates would jitter.
-            .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
-                .updating($touching) { _, state, _ in state = true }
-                .onChanged { v in
-                    if y == nil { grab = rest - v.translation.height }     // no jump when the drag starts
-                    let p = grab + v.translation.height
-                    y = p < high ? high - (high - p) * 0.3 : p > low ? low + (p - low) * 0.3 : p
-                }
-                .onEnded { v in settle(velocity: v.velocity.height, predicted: v.predictedEndTranslation.height - v.translation.height) })
-            // A drag the system takes away never ends: settle it where it is.
-            .onChange(of: touching) { _, on in
-                if !on { Task { @MainActor in if y != nil { settle(velocity: 0, predicted: 0) } } }
-            }
-    }
-
-    private func settle(velocity: CGFloat, predicted: CGFloat) {
-        guard let now = y else { return }
-        let end = now + predicted
-        // A third of the way (or a flick that would carry that far) moves to the other height.
-        let third = (low - high) / 3
-        let goUp = up ? end < high + third : end < low - third
-        let distance = (goUp ? high : low) - now
-        let v = abs(distance) > 1 ? min(max(Double(velocity / distance), -4), 14) : 0
-        withAnimation(SwipeSpring.animation(v)) {
-            up = goUp
-            y = nil
-        }
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        let y = target.rect.minY
+        guard y > 0, y < distance else { return }
+        let wasUp = context.originalTarget.rect.minY > distance / 2
+        // A third of the way from where it started is enough to move across.
+        target.rect.origin.y = y > distance * (wasUp ? 2 : 1) / 3 ? distance : 0
     }
 }
 
