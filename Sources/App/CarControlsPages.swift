@@ -365,6 +365,12 @@ struct ClimateControlsPage: View {
                 }
             }
         }
+        .onChange(of: c.climateOn) { _, on in
+            // A/C off: drop any seat tap not yet sent.
+            guard !on else { return }
+            seatTasks.values.forEach { $0.cancel() }
+            seatTasks = [:]; seats = [:]
+        }
         .ignoresSafeArea(.container)
         .task(id: phase) {
             guard phase == .active else { return }
@@ -441,10 +447,7 @@ struct ClimateControlsPage: View {
             // Sent on its own task, so a later tap never cuts off a command already on its way.
             Task { @MainActor in
                 let name = seat == 0 ? "Driver seat cooling" : "Passenger seat cooling"
-                await model.send("set_seat_cool", ["seat": CarModel.seatIDs[seat], "level": String(n)],
-                                 done: n == 0 ? "\(name) off" : "\(name) \(n)") {
-                    var s = $0.seatCool ?? [0, 0]; s[seat] = n; $0.seatCool = s
-                }
+                await model.setSeatCool(seat, n, done: n == 0 ? "\(name) off" : "\(name) \(n)")
                 if seats[seat] == n { seats[seat] = nil }
             }
         }

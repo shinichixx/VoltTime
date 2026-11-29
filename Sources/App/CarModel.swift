@@ -470,6 +470,10 @@ final class CarModel: ObservableObject {
             case .climate:
                 if s.climateOn {
                     try await t.command(vin, "stop_climate")
+                    // Then all seat cooling off.
+                    seatWake = nil
+                    for id in Self.seatIDs { try await t.command(vin, "set_seat_cool", ["seat": id, "level": "0"]) }
+                    car.seatCool = [0, 0]
                 } else {
                     // Low Power Mode off first (always: Tessie doesn't say whether it's on), then the A/C.
                     show(Banner(title: "Turning off Low Power Mode…", icon: "leaf", tint: CarColors.muted, spinning: true))
@@ -496,8 +500,14 @@ final class CarModel: ObservableObject {
             case .wake: try await t.wake(vin)
             case .setTemp: try await t.command(vin, "set_temperatures", ["temperature": "22"])
             case .defrost: try await t.command(vin, s.defrost == true ? "stop_defrost" : "start_defrost")
-            case .seatCool: try await t.command(vin, "set_seat_cool", ["seat": Self.seatIDs[0], "level": (s.seatCool?[0] ?? 0) > 0 ? "0" : "3"])
-            case .seatCoolPassenger: try await t.command(vin, "set_seat_cool", ["seat": Self.seatIDs[1], "level": (s.seatCool?[1] ?? 0) > 0 ? "0" : "3"])
+            case .seatCool:
+                let on = (s.seatCool?[0] ?? 0) > 0
+                if !on { try await wakeForSeatCooling(t, vin) }
+                try await t.command(vin, "set_seat_cool", ["seat": Self.seatIDs[0], "level": on ? "0" : "3"])
+            case .seatCoolPassenger:
+                let on = (s.seatCool?[1] ?? 0) > 0
+                if !on { try await wakeForSeatCooling(t, vin) }
+                try await t.command(vin, "set_seat_cool", ["seat": Self.seatIDs[1], "level": on ? "0" : "3"])
             case .overheat: try await t.command(vin, "set_cabin_overheat_protection", ["on": "true", "fan_only": "false"])
             case .bioweapon: try await t.command(vin, "set_bioweapon_mode", ["on": "true"])
             case .dogMode: try await t.command(vin, "set_climate_keeper_mode", ["mode": s.keeperMode == "dog" ? "0" : "2"])
@@ -654,6 +664,33 @@ final class CarModel: ObservableObject {
     }
 
     /// One Tessie command from the Controls pages. `update` adjusts what the page shows once the car has done it.
+    /// Low Power Mode off before the first seat starts cooling. Seats tapped together share the one command.
+    private var seatWake: Task<Void, Error>?
+    private func wakeForSeatCooling(_ t: TessieClient, _ vin: String) async throws {
+        if car.seatCool?.contains(where: { $0 > 0 }) == true { return }
+        if let task = seatWake { return try await task.value }
+        let task = Task { @MainActor in
+            show(Banner(title: "Turning off Low Power Mode…", icon: "leaf", tint: CarColors.muted, spinning: true))
+            try await t.command(vin, "disable_low_power_mode")
+            noteLowPower(false)
+        }
+        seatWake = task
+        // Kept until the seat levels have had time to land, so the second seat doesn't send it again.
+        defer { Task { @MainActor in try? await Task.sleep(for: .seconds(15)); if seatWake == task { seatWake = nil } } }
+        do { try await task.value } catch { seatWake = nil; throw error }
+    }
+
+    /// One seat's cooling level (0 is off).
+    func setSeatCool(_ seat: Int, _ level: Int, done: String) async {
+        guard let t = TessieClient.configured(), let vin else { show(.failed("Set up Tessie in My Vehicle settings first")); return }
+        if level > 0 {
+            do { try await wakeForSeatCooling(t, vin) } catch { show(.failed(error)); return }
+        }
+        await send("set_seat_cool", ["seat": Self.seatIDs[seat], "level": String(level)], done: done) {
+            var s = $0.seatCool ?? [0, 0]; s[seat] = level; $0.seatCool = s
+        }
+    }
+
     func send(_ name: String, _ params: [String: String] = [:], done: String, update: ((inout CarSnapshot) -> Void)? = nil) async {
         guard let t = TessieClient.configured(), let vin else { show(.failed("Set up Tessie in My Vehicle settings first")); return }
         do {
