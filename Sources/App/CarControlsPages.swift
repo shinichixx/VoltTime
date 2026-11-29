@@ -299,7 +299,7 @@ struct ClimateControlsPage: View {
     @State private var seats: [Int: Int] = [:]          // tapped, not yet sent
     @State private var seatTasks: [Int: Task<Void, Never>] = [:]
     @State private var up = false
-    @GestureState private var drag: CGFloat = 0
+    @GestureState(resetTransaction: Transaction(animation: .snappy)) private var drag: CGFloat = 0
     private var c: CarSnapshot { model.car }
     private var shownTemp: Double { temp ?? c.setTempC ?? 22 }
     private static let grey = Color(white: 0.55)
@@ -335,10 +335,9 @@ struct ClimateControlsPage: View {
                 .position(x: left + 114 * u, y: 291 * u)
 
                 // The panel's black shadow on the car; it moves with the panel.
-                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.22), location: 0.5),
-                                       .init(color: .black.opacity(0.75), location: 1)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 170 * u)
-                    .offset(y: top - 170 * u)
+                LinearGradient(colors: [.clear, .black.opacity(0.28)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 100 * u)
+                    .offset(y: top - 100 * u)
                     .allowsHitTesting(false)
 
                 panel(u)
@@ -347,7 +346,7 @@ struct ClimateControlsPage: View {
                     .background(TSurface.page)
                     .contentShape(Rectangle())
                     .offset(y: top)
-                    .gesture(DragGesture(minimumDistance: 10)
+                    .gesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
                         .updating($drag) { v, state, _ in state = v.translation.height }
                         .onEnded { v in
                             withAnimation(.snappy) {
