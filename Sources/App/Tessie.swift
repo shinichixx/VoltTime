@@ -99,6 +99,10 @@ struct TessieClient {
         return out
     }
 
+    func chargeRows(_ vin: String, query: [String: String]) async throws -> [[String: Any]] {
+        json(try await get("/\(vin)/charges", query: query, timeout: 60))["results"] as? [[String: Any]] ?? []
+    }
+
     // MARK: Commands
 
     /// GET /{vin}/command/{name}; waits until the car has done it.
