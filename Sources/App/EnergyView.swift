@@ -981,8 +981,8 @@ struct EnergyChartView: View {
 
     @AxisContentBuilder private func xAxis(_ pts: [FlowPoint]) -> some AxisContent {
         if isDay {
-            // 12 AM at both edges: half a line from each of two neighbouring days.
-            AxisMarks(values: [range.start, range.end]) { _ in
+            // 12 AM: drawn by the day that starts there only (both days drawing it doubles its brightness).
+            AxisMarks(values: [range.start]) { _ in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [2, 4]))
                     .foregroundStyle(Color.white.opacity(0.1))
             }
