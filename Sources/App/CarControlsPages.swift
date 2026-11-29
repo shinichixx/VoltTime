@@ -246,13 +246,14 @@ struct DarkGlow: ViewModifier {
     }
 }
 
-/// The soft orange light around something that is open or unlocked.
+/// The soft light around something that is lit: orange for open or unlocked.
 struct OrangeGlow: ViewModifier {
     var on: Bool
+    var color = CarColors.orange
     func body(content: Content) -> some View {
         content
-            .shadow(color: on ? CarColors.orange.opacity(0.9) : .clear, radius: 5)
-            .shadow(color: on ? CarColors.orange.opacity(0.6) : .clear, radius: 10)
+            .shadow(color: on ? color.opacity(0.9) : .clear, radius: 5)
+            .shadow(color: on ? color.opacity(0.6) : .clear, radius: 10)
     }
 }
 

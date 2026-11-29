@@ -279,6 +279,10 @@ struct ChargingMenuPage: View {
         let _ = tariffRev
         let c = ChargeCost.make(r, energy: energy, log: log)
         let month = r.start.formatted(.dateTime.month(.wide))
+        // The month's energy charged, split between home and public.
+        let charged = c.homeSessionKWh + c.publicKWh
+        let homePct = charged > 0 ? Int((c.homeSessionKWh / charged * 100).rounded()) : 0
+        let split = c.publicKnown && charged > 0 ? "\(month) · \(homePct)% home · \(100 - homePct)% public" : month
         ScrollView {
             VStack(spacing: 0) {
                 Text("VEHICLE SETTINGS").font(.app(size: 12.5, weight: .semibold)).foregroundStyle(SettingsRow.grey)
@@ -287,7 +291,7 @@ struct ChargingMenuPage: View {
                     .padding(.top, 38.7)
                 SettingsRow(title: "Vehicle Charging", icon: AnyView(VehicleFrontGlyph()), subtitle: myHome.mode.map { "\($0)" }) { path.append(.vehicleCharging) }
                     .padding(.top, 11.3)
-                SettingsRow(title: "Charge History", icon: symbol("clock.arrow.circlepath")) { path.append(.chargeHistory) }
+                SettingsRow(title: "Charge History", icon: symbol("clock.arrow.circlepath"), subtitle: split) { path.append(.chargeHistory) }
                 SettingsRow(title: "Charge Cost", icon: ringgitGlyph,
                             subtitle: c.hasHome || c.publicKnown ? "\(month) · \(rm(c.total))\(rate(c.total, c.totalKWh))" : month) {
                     log.costOffset = 0

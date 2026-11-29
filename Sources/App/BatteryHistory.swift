@@ -386,11 +386,13 @@ struct HistoryGraph: View {
         VStack(spacing: 6) {
             GeometryReader { g in
                 let w = g.size.width, h = g.size.height
-                let t0 = points.first?.date.timeIntervalSince1970 ?? 0
-                let span = max((points.last?.date.timeIntervalSince1970 ?? 1) - t0, 1)
+                // Placed by calendar day, so every day is the same width whatever time it was read.
+                let day: (Date) -> Double = { Calendar.current.startOfDay(for: $0).timeIntervalSince1970 }
+                let t0 = points.first.map { day($0.date) } ?? 0
+                let span = max((points.last.map { day($0.date) } ?? 1) - t0, 1)
                 let yOf: (Double) -> CGFloat = { v in h - h * CGFloat((v - lo) / max(hi - lo, 0.0001)) }
                 let xy: (Point) -> CGPoint = { p in
-                    CGPoint(x: points.count == 1 ? w : w * (p.date.timeIntervalSince1970 - t0) / span, y: yOf(p.value))
+                    CGPoint(x: points.count == 1 ? w : w * (day(p.date) - t0) / span, y: yOf(p.value))
                 }
                 let line = Path { p in
                     for (i, pt) in points.enumerated() { if i == 0 { p.move(to: xy(pt)) } else { p.addLine(to: xy(pt)) } }

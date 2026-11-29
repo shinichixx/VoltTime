@@ -884,17 +884,21 @@ struct CarDetailPage: View {
         let known = model.lowPowerKnown
         let sub = known.map { ($0 ? "On" : "Off") + " · set " + (model.lowPowerNote?.at.formatted(date: .omitted, time: .shortened) ?? "") } ?? "Unknown"
         let low = known == true
-        let acc = c.accessoryPower == true
+        let acc = c.accessoryPower
+        // Preheating shows until the pack reaches 40 °C. Display only: nothing is sent to the vehicle.
+        let heating = c.preconditioning && (c.packTempC ?? 0) < 40
         return HStack(alignment: .top, spacing: 0) {
-            batteryButton("Precondition", glow: c.preconditioning, busy: model.busy == .precondition,
+            batteryButton("Precondition", glow: heating ? CarColors.orange : nil, busy: model.busy == .precondition,
                           action: { model.confirming = .precondition }) { col in
                 PreconditionGlyph(on: false, size: 26, color: col)
             }
-            batteryButton("Low Power", sub: sub, glow: low, busy: model.busy == .lowPower,
+            batteryButton("Low Power", sub: sub, glow: low ? TSurface.green : nil, busy: model.busy == .lowPower,
                           action: { model.choosingLowPower = true }) { _ in
                 Image(systemName: low ? "leaf.fill" : "leaf").font(.system(size: 23))
             }
-            batteryButton("Accessory", glow: acc, busy: model.busy == .accessoryPower,
+            // Keep accessory power: green while off, orange while on.
+            batteryButton("Accessory", sub: acc.map { $0 ? "On" : "Off" } ?? "Unknown",
+                          glow: acc.map { $0 ? CarColors.orange : TSurface.green }, busy: model.busy == .accessoryPower,
                           action: { Task { await model.run(.accessoryPower) } }) { col in
                 ControlIcon(control: .accessoryPower, car: c, size: 23, color: col, weight: .regular)
             }
@@ -908,14 +912,17 @@ struct CarDetailPage: View {
         }
     }
 
-    private func batteryButton<Icon: View>(_ title: String, sub: String? = nil, glow: Bool, busy: Bool,
+    private func batteryButton<Icon: View>(_ title: String, sub: String? = nil, glow: Color?, busy: Bool,
                                            action: @escaping () -> Void, @ViewBuilder icon: (Color) -> Icon) -> some View {
-        let col = glow ? CarColors.orange : Color(white: 0.55)
+        let col = glow ?? Color(white: 0.55)
         return Button(action: action) {
             VStack(spacing: 8) {
                 Group {
                     if busy { ProgressView().tint(.white) }
-                    else { icon(col).foregroundStyle(col).modifier(OrangeGlow(on: glow)) }
+                    else {
+                        icon(col).foregroundStyle(col)
+                            .modifier(OrangeGlow(on: glow != nil, color: glow ?? CarColors.orange))
+                    }
                 }
                 .frame(height: 32)
                 VStack(spacing: 2) {
@@ -1021,7 +1028,7 @@ struct CarDetailPage: View {
                     }
                     Group {
                         Text("Parked · " + Self.stamp.string(from: r.date))
-                        Text((r.soc.map { "\(Int($0.rounded()))% · " } ?? "")
+                        Text((r.soc.map { "SoC \(Int($0.rounded()))% · " } ?? "")
                              + String(format: "Highest %.3f V · Lowest %.3f V", r.maxV, r.minV))
                     }
                     .font(.app(size: 12.5, weight: .medium)).foregroundStyle(K.grey)
@@ -1044,7 +1051,7 @@ struct CarDetailPage: View {
             if !history.parked.isEmpty {
                 if pts.count >= 2 {
                     HistoryGraph(points: pts, lo: 0, hi: hi, step: step, color: TSurface.green,
-                                 startLabel: cut == nil ? "First reading" : pts.first.map { Self.shortDay.string(from: $0.date) } ?? "",
+                                 startLabel: pts.first.map { $0.date.formatted(.dateTime.day().month(.abbreviated).year().locale(Locale(identifier: "en_GB"))) } ?? "",
                                  endLabel: pts.last.map { Self.shortDay.string(from: $0.date) } ?? "",
                                  format: { "\(Int($0.rounded())) mV" },
                                  scaleLabel: { v, top in String(format: "%g", v) + (top ? " mV" : "") },
