@@ -17,6 +17,7 @@ Dark, Tesla-app style. Three pages, swiped left and right (no tab bar):
   - **Utility Bill** (All, Home, Vehicle and Grid views; Home and Vehicle show their share by grid energy used, All adds the savings from solar, and the Solar view shows each saving in Energy Flow) – TNB Domestic ToU / NEM 3.0 bill worked out like the real one, with the AFA
     and threshold of each month and public holidays off-peak. Day / Week are shares of the month's bill (estimates),
     Month shows so far and the full-month estimate, Year / Lifetime add the monthly bills. The eye shows the breakdown.
+  - **My Car › Charging › Charge Cost › Total** shows the month's km driven (Tessie drives) and RM/km.
   - **Impact** – Tesla-style cards for Day / Week / Month / Year / Lifetime: Self-Powered, Model 3 on solar (+ km on
     sunshine), CO₂ avoided (0.740 kg/kWh, Peninsular 2024) and Solar Forecast (follows the period: today's curve, a past day's forecast and
     actual bars, longer periods actual bars with forecast marks; touch and hold to read one). Energy is kept on the phone in one

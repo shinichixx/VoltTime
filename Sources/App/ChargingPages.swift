@@ -42,6 +42,9 @@ final class ChargeLog: ObservableObject {
     static let shared = ChargeLog()
     @Published private(set) var months: [String: [ChargeSession]] = [:]
     @Published private(set) var loading = false
+    /// Km driven in each month (Tessie's drives).
+    @Published private(set) var distances: [String: Double] = UserDefaults.standard.dictionary(forKey: "car.monthKm") as? [String: Double] ?? [:]
+    private var distanceRead: [String: Date] = [:]
     @Published var message: String?
     /// The month shown on the cost pages (0 = this one).
     @Published var costOffset = 0
@@ -57,6 +60,18 @@ final class ChargeLog: ObservableObject {
     static func month(_ offset: Int) -> PeriodRange { PeriodRange.make(.month, offset: offset, firstDay: nil) }
     private func key(_ r: PeriodRange) -> String { String(SolarInstalment.index(r.start)) }
     func sessions(_ r: PeriodRange) -> [ChargeSession]? { months[key(r)] }
+
+    func distance(_ r: PeriodRange) -> Double? { distances[key(r)] }
+
+    func loadDistance(_ r: PeriodRange, vin: String?) async {
+        let k = key(r)
+        if let t = distanceRead[k], Date().timeIntervalSince(t) < 60 { return }
+        guard let t = TessieClient.configured(), let vin = vin ?? UserDefaults.standard.string(forKey: TessieClient.vinKey),
+              let km = try? await t.drivenKm(vin, from: r.start, to: r.end.addingTimeInterval(-1)) else { return }
+        distances[k] = km
+        distanceRead[k] = Date()
+        UserDefaults.standard.set(distances, forKey: "car.monthKm")
+    }
 
     func load(_ r: PeriodRange, vin: String?) async {
         let k = key(r)
@@ -80,6 +95,14 @@ final class ChargeLog: ObservableObject {
 }
 
 extension TessieClient {
+    /// Total length of the drives in a timeframe, km.
+    func drivenKm(_ vin: String, from: Date, to: Date) async throws -> Double {
+        let list = try await driveRows(vin, query: [
+            "from": "\(Int(from.timeIntervalSince1970))", "to": "\(Int(to.timeIntervalSince1970))",
+            "distance_format": "km", "timezone": TimeZone.current.identifier])
+        return list.reduce(0) { $0 + (($1["odometer_distance"] as? NSNumber)?.doubleValue ?? 0) }
+    }
+
     func charges(_ vin: String, from: Date, to: Date) async throws -> [ChargeSession] {
         let list = try await chargeRows(vin, query: [
             "from": "\(Int(from.timeIntervalSince1970))", "to": "\(Int(to.timeIntervalSince1970))",
@@ -426,7 +449,11 @@ struct ChargeCostPage: View {
             }
         }
         .teslaPage(kind?.title ?? "Charge Cost", tesla: true)
-        .task(id: log.costOffset) { await loadCost(ChargeLog.month(log.costOffset), energy: energy, car: car) }
+        .task(id: log.costOffset) {
+            let month = ChargeLog.month(log.costOffset)
+            await loadCost(month, energy: energy, car: car)
+            if kind == .total { await log.loadDistance(month, vin: car.vin) }
+        }
         .sheet(isPresented: $editing) {
             InstalmentSheet(amount: $amount, last: $last)
                 .presentationDetents([.height(330)])
@@ -447,12 +474,16 @@ struct ChargeCostPage: View {
         .padding(.top, 4)
     }
 
-    private func hero(_ value: Double?, _ kWh: Double) -> some View {
+    private func hero(_ value: Double?, _ kWh: Double, km: Double? = nil) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(log.costOffset == 0 ? "Month so far" : "Full month").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
             Text(value.map(rm) ?? "–").font(.app(size: 34, weight: .semibold))
             if let value, kWh > 0.05 {
                 Text("\(Num.kwh(kWh)) kWh · \(rm(value / kWh))/kWh").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+            }
+            if let value, let km, km >= 0.5 {
+                Text("\(km.formatted(.number.locale(Num.en).precision(.fractionLength(0)))) km · \(rm(value / km))/km")
+                    .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
             }
         }
         .padding(.horizontal, 24)
@@ -549,7 +580,7 @@ struct ChargeCostPage: View {
     }
 
     @ViewBuilder private func total(_ c: ChargeCost) -> some View {
-        hero(c.hasHome || c.publicKnown ? c.total : nil, c.totalKWh)
+        hero(c.hasHome || c.publicKnown ? c.total : nil, c.totalKWh, km: log.distance(ChargeLog.month(log.costOffset)))
         section("Split")
         ChargeCard {
             ChargeCardRow(title: "Home", subtitle: c.hasHome ? "\(share(c.total > 0 ? c.home / c.total : 0)) · \(Num.kwh(c.homeKWh)) kWh\(rate(c.home, c.homeKWh))" : "No data",
