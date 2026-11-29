@@ -737,7 +737,7 @@ struct CarDetailPage: View {
                 }
             }
         }
-        .teslaPage(title, black: true)
+        .teslaPage(title, black: true, tesla: true)
         .modifier(CarConfirm(model: model))
     }
 

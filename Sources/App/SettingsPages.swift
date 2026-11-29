@@ -789,7 +789,7 @@ struct VehicleChargingPage: View {
                 Spacer(minLength: 12)
             }
         }
-        .teslaPage("Vehicle Charging", black: true)
+        .teslaPage("Vehicle Charging", black: true, tesla: true)
         .sheet(isPresented: $showHow) {
             ChargeHowSheet()
                 .presentationDetents([.height(390), .large])
@@ -1073,7 +1073,7 @@ struct ChargeDetailsPage: View {
                 Spacer(minLength: 40)
             }
         }
-        .teslaPage("Charge details", black: true)
+        .teslaPage("Charge details", black: true, tesla: true)
     }
 
     private var reminderSummary: String {
@@ -1121,7 +1121,7 @@ struct RemindersPage: View {
                 Spacer(minLength: 40)
             }
         }
-        .teslaPage("Reminders", black: true)
+        .teslaPage("Reminders", black: true, tesla: true)
     }
 
     private func ordinal(_ n: Int) -> String {
@@ -1193,7 +1193,7 @@ struct ChargerBatteryPage: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .teslaPage("Charger & battery", black: true)
+        .teslaPage("Charger & battery", black: true, tesla: true)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()

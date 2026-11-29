@@ -436,11 +436,11 @@ struct ChargeCostPage: View {
     private func menu(_ c: ChargeCost) -> some View {
         func line(_ known: Bool, _ value: Double, _ kWh: Double) -> String { known ? rm(value) + rate(value, kWh) : "–" }
         return VStack(spacing: 0) {
-            SettingsRow(title: CostKind.home.title, icon: symbol("house.fill"),
+            SettingsRow(title: "Home", icon: symbol("house.fill"),
                         subtitle: line(c.hasHome, c.home, c.homeKWh)) { path.append(.costDetail(.home)) }
-            SettingsRow(title: CostKind.publicCharging.title, icon: symbol("bolt.fill"),
+            SettingsRow(title: "Public", icon: symbol("bolt.fill"),
                         subtitle: line(c.publicKnown, c.publicRM, c.publicKWh)) { path.append(.costDetail(.publicCharging)) }
-            SettingsRow(title: CostKind.total.title, icon: symbol("sum"),
+            SettingsRow(title: "Total", icon: symbol("sum"),
                         subtitle: line(c.hasHome || c.publicKnown, c.total, c.totalKWh)) { path.append(.costDetail(.total)) }
         }
         .padding(.top, 4)
