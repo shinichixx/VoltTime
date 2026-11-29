@@ -149,7 +149,8 @@ struct EnergyView: View {
         EnergyChartView(store: store, vehicle: vehicle, period: period, comp: comp, range: r,
                         selection: o == offset ? $selection : .constant(nil), look: look,
                         canHold: true, showUsed: showUsed, shared: scale,
-                        onPlot: { if plot != $0 { plot = $0 } })
+                        onPlot: { if plot != $0 { plot = $0 } },
+                        between: link.visible.count > 1)
     }
 
     /// One scale for everything on screen: both periods while between them, then fitted to the one shown.
@@ -573,7 +574,7 @@ struct EnergyChartView: View {
     @ObservedObject var vehicle: VehicleHistory
     let period: ImpactPeriod
     let comp: EnergyComponent
-    let range: PeriodRange
+    var range: PeriodRange
     @Binding var selection: Date?
     var look = EnergyLook()
     /// Day view: holding only works with the page at the top (the box would hide under the pinned row).
@@ -583,6 +584,8 @@ struct EnergyChartView: View {
     /// The scale to draw to (nil: fitted to this period alone).
     var shared: EnergyScale? = nil
     var onPlot: (CGRect) -> Void = { _ in }
+    /// Part-way between two periods: midnight gets its label.
+    var between = false
     /// Day view step in minutes (days saved coarser stay as saved).
     @AppStorage(EnergyGraphSetting.key) private var dayStep = 5
 
@@ -666,6 +669,38 @@ struct EnergyChartView: View {
     }
 
     var ownScale: EnergyScale { yScale(points) }
+
+    /// Day: the curve carried to both midnights, halfway to the neighbouring day's nearest reading, so two days
+    /// meet while swiping between them. A day with no neighbour (today's end) stops at its last reading.
+    private func joined(_ pts: [FlowPoint]) -> [FlowPoint] {
+        guard let first = pts.first, let last = pts.last else { return pts }
+        var out = pts
+        let day: TimeInterval = 86400
+        if first.date.timeIntervalSince(range.start) < 3600, first.date > range.start,
+           let p = neighbour(-1).last, range.start.timeIntervalSince(p.date) < 3600 {
+            out.insert(midnight(range.start, first, p), at: 0)
+        }
+        if range.end.timeIntervalSince(last.date) < 3600, last.date < range.end, range.start.addingTimeInterval(day) <= Date(),
+           let n = neighbour(1).first, n.date.timeIntervalSince(range.end) < 3600 {
+            out.append(midnight(range.end, last, n))
+        }
+        return out
+    }
+
+    private func neighbour(_ by: Int) -> [FlowPoint] {
+        guard let s = cal.date(byAdding: .day, value: by, to: range.start),
+              let e = cal.date(byAdding: .day, value: 1, to: s) else { return [] }
+        var other = self
+        other.range = PeriodRange(start: s, end: e, label: "")
+        return other.points
+    }
+
+    private func midnight(_ date: Date, _ own: FlowPoint, _ other: FlowPoint) -> FlowPoint {
+        let same = abs(own.k - other.k) < 0.001
+        return FlowPoint(date: date, flow: same ? own.flow + other.flow : own.flow, k: same ? own.k / 2 : own.k,
+                         drive: same ? own.drive + other.drive : own.drive, idle: same ? own.idle + other.idle : own.idle,
+                         capKW: own.capKW)
+    }
 
     // MARK: What each view stacks
 
@@ -763,6 +798,7 @@ struct EnergyChartView: View {
 
     private func chart(_ pts: [FlowPoint], _ scale: EnergyScale) -> some View {
         let template = parts(FlowPoint(date: Date(), flow: EnergyFlow(), k: 1))
+        let drawn = isDay ? joined(pts) : pts
         return Chart {
             // Longer periods: the held bar's line sits behind the bars (Tesla app).
             if !isDay, let sel = selection, let hit = hitPoint(sel, pts) {
@@ -771,21 +807,22 @@ struct EnergyChartView: View {
                     .lineStyle(StrokeStyle(lineWidth: 1))
             }
             if comp == .all {
-                allMarks(pts, scale)
+                allMarks(drawn, scale)
             } else if isDay {
                 // Tesla app: each colour fades from strong at its line to 10% at the 0 line, with a solid edge on top.
                 ForEach(Array(template.enumerated()), id: \.offset) { i, t in
-                    ForEach(pts) { p in
+                    ForEach(drawn) { p in
                         let b = bounds(p, i)
                         AreaMark(x: .value("Time", p.date), yStart: .value("Lo", b.lo), yEnd: .value("Hi", b.hi), series: .value("Area", t.0))
                             .foregroundStyle(fade(look.style(t.0, t.1).fill ? t.1 : .clear, below: negative(i), scale))
+                            .alignsMarkStylesWithPlotArea()
                             .interpolationMethod(.monotone)
                     }
                 }
                 // Edge lines from the top layer down, so a lower layer's line wins where they meet
                 // (a 0 kW layer never paints over the one beneath it).
                 ForEach(Array(template.enumerated()).reversed().sorted { !look.focus.contains($0.element.0) && look.focus.contains($1.element.0) }, id: \.offset) { i, t in
-                    ForEach(Self.runs(pts, has: { (!look.outline || look.focus.contains(t.0)) && abs(parts($0)[i].2) > 0.001 },
+                    ForEach(Self.runs(drawn, has: { (!look.outline || look.focus.contains(t.0)) && abs(parts($0)[i].2) > 0.001 },
                                       edge: { let b = bounds($0, i); return negative(i) ? b.lo : b.hi })) { run in
                         ForEach(run.points, id: \.0) { q in
                             LineMark(x: .value("Time", q.0), y: .value("Edge", q.1), series: .value("Line", "\(t.0)\(run.id)"))
@@ -802,20 +839,20 @@ struct EnergyChartView: View {
                 // Eye: one total in the view's colour, along the top of what's used (and the bottom of export),
                 // filled down to 0 unless a tapped row's own fill is showing.
                 if look.focus.isEmpty {
-                    ForEach(pts) { p in
+                    ForEach(drawn) { p in
                         AreaMark(x: .value("Time", p.date), yStart: .value("Lo", 0.0), yEnd: .value("Hi", usedTop(p)), series: .value("Area", "eyeTop"))
                             .foregroundStyle(fade(comp.color, below: false, scale, weak: 0))
                             .alignsMarkStylesWithPlotArea()
                             .interpolationMethod(.monotone)
                     }
-                    ForEach(pts) { p in
+                    ForEach(drawn) { p in
                         AreaMark(x: .value("Time", p.date), yStart: .value("Lo", belowZero(p)), yEnd: .value("Hi", 0.0), series: .value("Area", "eyeBottom"))
                             .foregroundStyle(fade(comp.color, below: true, scale, weak: 0))
                             .alignsMarkStylesWithPlotArea()
                             .interpolationMethod(.monotone)
                     }
                 }
-                ForEach(totalLines(pts)) { line in
+                ForEach(totalLines(drawn)) { line in
                     ForEach(line.points, id: \.0) { q in
                         LineMark(x: .value("Time", q.0), y: .value("Edge", q.1), series: .value("T", line.key))
                             .foregroundStyle(comp.color)
@@ -883,6 +920,11 @@ struct EnergyChartView: View {
                 let t = ctx.resolve(Text(Self.hourLabel(d)).font(.app(size: 11)).foregroundColor(TeslaDark.rowLabel))
                 ctx.draw(t, at: CGPoint(x: plot.minX + px, y: plot.maxY + 6), anchor: .top)
             }
+            // Half on each of the two pages, so it reads whole where they meet.
+            if between {
+                let t = ctx.resolve(Text(Self.hourLabel(range.start)).font(.app(size: 11)).foregroundColor(TeslaDark.rowLabel))
+                for x in [plot.minX, plot.maxX] { ctx.draw(t, at: CGPoint(x: x, y: plot.maxY + 6), anchor: .top) }
+            }
         }
         // Bars: day / month labels centred under their own bars.
         if !isDay {
@@ -939,6 +981,11 @@ struct EnergyChartView: View {
 
     @AxisContentBuilder private func xAxis(_ pts: [FlowPoint]) -> some AxisContent {
         if isDay {
+            // 12 AM at both edges: half a line from each of two neighbouring days.
+            AxisMarks(values: [range.start, range.end]) { _ in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 2, dash: [2, 4]))
+                    .foregroundStyle(Color.white.opacity(0.22))
+            }
             AxisMarks(values: [6, 12, 18].map { range.start.addingTimeInterval(Double($0) * 3600) }) { v in
                 let d = v.as(Date.self) ?? Date()
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [2, 4]))
@@ -980,23 +1027,23 @@ struct EnergyChartView: View {
             // Grid import: on top of solar, or from 0 when there's none (behind the other layers).
             ForEach(points) { p in
                 AreaMark(x: .value("Time", p.date), yStart: .value("Lo", p.flow.solar * p.k), yEnd: .value("Hi", (p.flow.solar + p.flow.imp) * p.k), series: .value("A", "imp"))
-                    .foregroundStyle(fade(look.style("imp", EnergyColor.grid).fill ? EnergyColor.grid : .clear, below: false, scale)).interpolationMethod(.monotone)
+                    .foregroundStyle(fade(look.style("imp", EnergyColor.grid).fill ? EnergyColor.grid : .clear, below: false, scale)).alignsMarkStylesWithPlotArea().interpolationMethod(.monotone)
             }
             ForEach(points) { p in
                 AreaMark(x: .value("Time", p.date), yStart: .value("Lo", 0.0), yEnd: .value("Hi", p.flow.house * p.k), series: .value("A", "home"))
-                    .foregroundStyle(fade(look.style("home", EnergyColor.home).fill ? EnergyColor.home : .clear, below: false, scale)).interpolationMethod(.monotone)
+                    .foregroundStyle(fade(look.style("home", EnergyColor.home).fill ? EnergyColor.home : .clear, below: false, scale)).alignsMarkStylesWithPlotArea().interpolationMethod(.monotone)
             }
             ForEach(points) { p in
                 AreaMark(x: .value("Time", p.date), yStart: .value("Lo", p.flow.house * p.k), yEnd: .value("Hi", (p.flow.house + p.flow.car) * p.k), series: .value("A", "car"))
-                    .foregroundStyle(fade(look.style("car", EnergyColor.vehicle).fill ? EnergyColor.vehicle : .clear, below: false, scale)).interpolationMethod(.monotone)
+                    .foregroundStyle(fade(look.style("car", EnergyColor.vehicle).fill ? EnergyColor.vehicle : .clear, below: false, scale)).alignsMarkStylesWithPlotArea().interpolationMethod(.monotone)
             }
             ForEach(points) { p in
                 AreaMark(x: .value("Time", p.date), yStart: .value("Lo", 0.0), yEnd: .value("Hi", p.flow.solar * p.k), series: .value("A", "solar"))
-                    .foregroundStyle(fade(look.style("solar", EnergyColor.solar).fill ? EnergyColor.solar : .clear, below: false, scale, strong: 0.45, weak: 0.08)).interpolationMethod(.monotone)
+                    .foregroundStyle(fade(look.style("solar", EnergyColor.solar).fill ? EnergyColor.solar : .clear, below: false, scale, strong: 0.45, weak: 0.08)).alignsMarkStylesWithPlotArea().interpolationMethod(.monotone)
             }
             ForEach(points) { p in
                 AreaMark(x: .value("Time", p.date), yStart: .value("Lo", 0.0), yEnd: .value("Hi", -p.flow.exp * p.k), series: .value("A", "export"))
-                    .foregroundStyle(fade(look.style("export", EnergyColor.grid).fill ? EnergyColor.grid : .clear, below: true, scale)).interpolationMethod(.monotone)
+                    .foregroundStyle(fade(look.style("export", EnergyColor.grid).fill ? EnergyColor.grid : .clear, below: true, scale)).alignsMarkStylesWithPlotArea().interpolationMethod(.monotone)
             }
             ForEach(allLines(points)) { line in
                 ForEach(line.points, id: \.0) { q in
