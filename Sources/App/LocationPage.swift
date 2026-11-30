@@ -150,7 +150,7 @@ struct CarLocationPage: View {
     @State private var onPhone = false
     @State private var tab = Tab.recents
     @State private var level = Level.middle
-    @GestureState private var drag: CGFloat = 0
+    @State private var showSheet = false
     @State private var query = ""
     @State private var results: [MapPlace] = []
     @State private var searching = false
@@ -163,15 +163,16 @@ struct CarLocationPage: View {
     @State private var trip: MapPlace?
     @State private var route: MKRoute?
     @State private var routeNote: String?
-    @State private var depart: Date?          // nil = leave now
+    @State private var when: Date?            // nil = leave now
+    @State private var byArrival = false      // `when` is the arrival time
     @State private var departSoc: Double?     // nil = the car's charge now
-    @State private var editing: TripEdit?
+    @State private var scheduling = false
+    @State private var settingEnergy = false
     @Environment(\.openURL) private var openURL
     private var c: CarSnapshot { model.car }
 
     private enum Tab { case recents, charging }
     private enum Level { case low, middle, high }
-    private enum TripEdit: String, Identifiable { case time, energy; var id: String { rawValue } }
 
     private var coord: CLLocationCoordinate2D? {
         guard let la = c.lat, let lo = c.lon else { return nil }
@@ -180,50 +181,72 @@ struct CarLocationPage: View {
 
     var body: some View {
         GeometryReader { g in
-            let full = g.size.height + g.safeAreaInsets.bottom
+            let bottom = g.safeAreaInsets.bottom
+            // Heights above the bottom safe area, as the system sheet counts them.
             let heights: [Level: CGFloat] = trip == nil
-                ? [.low: 217, .middle: 327, .high: full - 1]
-                : [.middle: 390, .high: full + 5]
-            let height = min(max((heights[level] ?? 327) - drag, heights.values.min()!), heights.values.max()!)
+                ? [.low: 217 - bottom, .middle: 327 - bottom, .high: g.size.height - 1]
+                : [.middle: 390 - bottom, .high: g.size.height + 5]
             ZStack(alignment: .bottom) {
                 // The map ends under the sheet's top, so a centred pin stays in view.
                 map
-                    .padding(.bottom, min(height, heights[.middle]!) - 20)
+                    .padding(.bottom, (heights[level == .low ? .low : .middle] ?? heights[.middle]!) + bottom - 20)
                     .ignoresSafeArea()
                 topButtons
                     .frame(maxHeight: .infinity, alignment: .top)
-                Group {
-                    if let trip { tripSheet(trip, heights) } else { sheet(heights) }
-                }
-                    .frame(height: height)
-                    .background(UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20)
-                        .fill(TSurface.page).ignoresSafeArea(edges: .bottom))
-                    .ignoresSafeArea(.container, edges: .bottom)
             }
-            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: level)
+            .sheet(isPresented: $showSheet) { bottomSheet(heights) }
         }
         .background(TSurface.page.ignoresSafeArea())
         .ignoresSafeArea(.keyboard)
         .onAppear { phone.start(); if let co = coord { camera = region(co) } }
-        .onDisappear { phone.stop() }
+        .onDisappear { phone.stop(); showSheet = false }
+        .task {
+            try? await Task.sleep(for: .milliseconds(350))   // let the page finish sliding in
+            if !Task.isCancelled { showSheet = true }
+        }
         .onChange(of: "\(c.lat ?? 0),\(c.lon ?? 0)") { _, _ in
             if trip == nil && !onPhone, let co = coord { camera = region(co) }
         }
         .task { await recents.sync() }
         .task(id: tab == .charging ? String(format: "%.2f,%.2f", c.lat ?? 0, c.lon ?? 0) : "") { await loadChargers() }
         .task(id: query) { await search() }
-        .task(id: "\(trip?.id ?? "")|\(depart?.timeIntervalSince1970 ?? 0)") { await loadRoute() }
-        .sheet(item: $editing) { e in
-            Group {
-                if e == .time { DepartTimeSheet(depart: $depart) }
-                else { DepartEnergySheet(soc: $departSoc, now: c.soc ?? 0) }
-            }
-            .presentationDetents([.height(330)])
-            .preferredColorScheme(.dark)
+        .task(id: "\(trip?.id ?? "")|\(when?.timeIntervalSince1970 ?? 0)|\(byArrival)") { await loadRoute() }
+    }
+
+    // MARK: Bottom sheet
+
+    /// Apple's own bottom sheet: native swiping and snapping, with the map still usable behind it.
+    private func bottomSheet(_ heights: [Level: CGFloat]) -> some View {
+        let detent = { (l: Level) in PresentationDetent.height(heights[l] ?? heights[.middle]!) }
+        let selection = Binding<PresentationDetent>(
+            get: { detent(level) },
+            set: { d in
+                level = heights.keys.first { detent($0) == d } ?? .middle
+                if level == .low { typing = false }
+            })
+        return Group {
+            if let trip { tripSheet(trip) } else { sheet }
+        }
+        .ignoresSafeArea(.container, edges: .bottom)
+        .presentationDetents(Set(heights.keys.map(detent)), selection: selection)
+        .presentationDragIndicator(.hidden)
+        .presentationBackgroundInteraction(.enabled)
+        .presentationBackground(TSurface.page)
+        .presentationCornerRadius(20)
+        .interactiveDismissDisabled()
+        .preferredColorScheme(.dark)
+        .fullScreenCover(isPresented: $scheduling) {
+            SchedulePage(when: $when, byArrival: $byArrival, travel: route?.expectedTravelTime ?? 0)
+                .preferredColorScheme(.dark)
+        }
+        .sheet(isPresented: $settingEnergy) {
+            DepartEnergySheet(soc: $departSoc, now: c.soc ?? 0)
+                .presentationDetents([.height(330)])
+                .preferredColorScheme(.dark)
         }
         .alert("Send to \(ProductNames.car(c.name))?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
                presenting: asking) { p in
-            Button("Send") { send(p) }
+            Button("Send") { level = .middle; typing = false; send(p) }   // leaves room for the banner
             Button("Cancel", role: .cancel) {}
         } message: { p in
             Text(p.name)
@@ -272,7 +295,7 @@ struct CarLocationPage: View {
 
     private var topButtons: some View {
         HStack(alignment: .top, spacing: 0) {
-            square("chevron.left", "Back") { if trip == nil { dismiss() } else { closeTrip() } }
+            square("chevron.left", "Back") { if trip == nil { showSheet = false; dismiss() } else { closeTrip() } }
             Spacer(minLength: 8)
             if trip != nil {
                 Text(street).font(.app(size: 15, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
@@ -366,7 +389,7 @@ struct CarLocationPage: View {
 
     private func openTrip(_ p: MapPlace) {
         typing = false; query = ""
-        route = nil; routeNote = nil; depart = nil; departSoc = nil
+        route = nil; routeNote = nil; when = nil; byArrival = false; departSoc = nil
         trip = p; level = .middle
         withAnimation { camera = region(p.coordinate) }
     }
@@ -383,7 +406,9 @@ struct CarLocationPage: View {
         req.source = MKMapItem(placemark: MKPlacemark(coordinate: co))
         req.destination = MKMapItem(placemark: MKPlacemark(coordinate: p.coordinate))
         req.transportType = .automobile
-        if let depart, depart > Date() { req.departureDate = depart }
+        if let when, when > Date() {
+            if byArrival { req.arrivalDate = when } else { req.departureDate = when }
+        }
         do {
             let found = try await MKDirections(request: req).calculate().routes.first
             if Task.isCancelled || trip != p { return }
@@ -415,14 +440,38 @@ struct CarLocationPage: View {
         return m >= 60 ? "\(m / 60)h \(m % 60)m" : "\(m)m"
     }
 
-    private func tripSheet(_ p: MapPlace, _ heights: [Level: CGFloat]) -> some View {
+    /// "21:45", or "21:45 on 01 Dec" when it isn't today.
+    private static func dayTime(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB")
+        f.dateFormat = Calendar.current.isDateInToday(d) ? "HH:mm" : "HH:mm 'on' dd MMM"
+        return f.string(from: d)
+    }
+
+    private var scheduleTitle: String {
+        guard let when else { return "Leave Now" }
+        return (byArrival ? "Arrive by " : "Leave at ") + Self.dayTime(when)
+    }
+
+    /// When to set off, worked back from the arrival time.
+    private var leaveBy: Date? {
+        guard byArrival, let when, let route else { return nil }
+        return when.addingTimeInterval(-route.expectedTravelTime)
+    }
+
+    private var arrivalTime: Date? {
+        if byArrival, let when { return when }
+        return route.map { (when ?? Date()).addingTimeInterval($0.expectedTravelTime) }
+    }
+
+    private func tripSheet(_ p: MapPlace) -> some View {
         let blue = Color(red: 0.36, green: 0.52, blue: 0.93)
         return VStack(spacing: 0) {
             Capsule().fill(Color(white: 0.24)).frame(width: 100, height: 4).padding(.top, 10)
             HStack {
-                Button { editing = .time } label: {
+                Button { scheduling = true } label: {
                     HStack(spacing: 8) {
-                        Text(depart.map { "Leave " + $0.formatted(Calendar.current.isDateInToday($0) ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated).hour().minute()) } ?? "Leave Now")
+                        Text(scheduleTitle)
                         Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
                     }
                     .font(.app(size: 12.5, weight: .semibold)).foregroundStyle(Color(white: 0.6))
@@ -440,19 +489,18 @@ struct CarLocationPage: View {
                         Circle().fill(Color(red: 0.13, green: 0.18, blue: 0.31)).frame(width: 28, height: 28)
                         Circle().fill(Theme.blue).frame(width: 15, height: 15).overlay(Circle().stroke(.white, lineWidth: 3))
                     }
-                } title: { "Car location" } line: {
+                } note: { leaveBy.map { "Leave at " + Self.dayTime($0) } } title: { "Car location" } line: {
                     battery(startSoc)
                     Text("·").foregroundStyle(blue)
-                    Button("Set Departure Energy") { editing = .energy }.buttonStyle(.plain).foregroundStyle(blue)
+                    Button("Set Departure Energy") { settingEnergy = true }.buttonStyle(.plain).foregroundStyle(blue)
                 }
                 tripCard {
                     Image(systemName: "mappin").font(.system(size: 22, weight: .bold)).foregroundStyle(Color(white: 0.5))
                 } title: { p.name } line: {
                     battery(arrivalSoc)
-                    if let route {
+                    if let t = arrivalTime {
                         Text("·").foregroundStyle(Color(white: 0.6))
-                        Text((depart ?? Date()).addingTimeInterval(route.expectedTravelTime).formatted(date: .omitted, time: .shortened))
-                            .foregroundStyle(.white)
+                        Text(Self.dayTime(t).prefix(5)).foregroundStyle(.white)
                     }
                 }
             }
@@ -474,20 +522,19 @@ struct CarLocationPage: View {
             .padding(.top, 14).padding(.bottom, 45)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .gesture(sheetDrag(heights))    // swipes anywhere on the trip page
         .clipped()
     }
 
-    private func tripCard<Icon: View, Line: View>(@ViewBuilder _ icon: () -> Icon, title: () -> String,
+    private func tripCard<Icon: View, Line: View>(@ViewBuilder _ icon: () -> Icon, note: () -> String? = { nil }, title: () -> String,
                                                   @ViewBuilder line: () -> Line) -> some View {
         HStack(spacing: 10) {
             icon().frame(width: 30)
             VStack(alignment: .leading, spacing: 4) {
+                if let n = note() { Text(n).font(.app(size: 11, weight: .semibold)).foregroundStyle(Color(white: 0.55)) }
                 Text(title()).font(.app(size: 12.5, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
                 HStack(spacing: 6) { line() }.font(.app(size: 11, weight: .semibold)).lineLimit(1)
             }
-            .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+            .padding(.horizontal, 10).padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color(white: 0.17)))
         }
     }
@@ -501,19 +548,9 @@ struct CarLocationPage: View {
         Text(pct.map { "\(Int($0.rounded()))%" } ?? "—").foregroundStyle(Color(white: 0.6))
     }
 
-    private func sheetDrag(_ heights: [Level: CGFloat]) -> some Gesture {
-        DragGesture(coordinateSpace: .global)
-            .updating($drag) { v, s, _ in s = v.translation.height }
-            .onEnded { v in
-                let end = (heights[level] ?? 327) - v.predictedEndTranslation.height
-                level = heights.min { abs($0.value - end) < abs($1.value - end) }?.key ?? .middle
-                if level == .low { typing = false }
-            }
-    }
-
     // MARK: Sheet
 
-    private func sheet(_ heights: [Level: CGFloat]) -> some View {
+    private var sheet: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 Capsule().fill(Color(white: 0.28)).frame(width: 100, height: 4).padding(.top, 10)
@@ -534,7 +571,6 @@ struct CarLocationPage: View {
             }
             .padding(.bottom, 16)
             .contentShape(Rectangle())
-            .gesture(sheetDrag(heights))
             .onChange(of: typing) { _, on in if on { level = .high } }
 
             if query.isEmpty {
@@ -732,20 +768,146 @@ struct OpenChargeMapPage: View {
 
 // MARK: - Trip page pop-ups
 
-private struct DepartTimeSheet: View {
-    @Binding var depart: Date?
+private struct SchedulePage: View {
+    @Binding var when: Date?
+    @Binding var byArrival: Bool
+    let travel: TimeInterval
     @Environment(\.dismiss) private var dismiss
-    @State private var time = Date()
+    @State private var arrival = false
+    @State private var leave = Date()
+    @State private var arrive = Date()
+    @State private var changed = false
+
+    private var earliestArrival: Date { Date().addingTimeInterval(travel) }
 
     var body: some View {
-        VStack(spacing: 8) {
-            DatePicker("Leave at", selection: $time, in: Date().addingTimeInterval(-60)...)
-                .datePickerStyle(.wheel).labelsHidden()
-            Button("Set time") { depart = time; dismiss() }.buttonStyle(.borderedProminent)
-            Button("Leave Now") { depart = nil; dismiss() }.padding(.top, 4)
+        VStack(spacing: 0) {
+            ZStack {
+                Text("Schedule").font(.app(size: 14.5, weight: .semibold))
+                HStack {
+                    Button { save() } label: {
+                        Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold))
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Back")
+                    Spacer()
+                }
+                .padding(.leading, 18)
+            }
+            .frame(height: 44).padding(.top, 9)
+
+            HStack(spacing: 0) {
+                segment("Departure", false)
+                segment("Arrival", true)
+            }
+            .padding(1)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Color(white: 0.13)))
+            .padding(.top, 12)
+
+            Rectangle().fill(Color(white: 0.18)).frame(height: 1).padding(.top, 30)
+
+            HStack {
+                Text(arrival ? "Arrive by" : "Leave at").font(.app(size: 12.5, weight: .semibold))
+                Spacer()
+                Text(label(arrival ? arrive : leave)).font(.app(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.36, green: 0.52, blue: 0.93))
+                    .frame(width: 100, height: 27)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color(red: 0.18, green: 0.18, blue: 0.21)))
+            }
+            .padding(.top, 35)
+
+            Group {
+                if arrival {
+                    QuarterWheel(date: Binding(get: { arrive }, set: { arrive = $0; changed = true }), minimum: earliestArrival)
+                        .id("arrival")
+                } else {
+                    QuarterWheel(date: Binding(get: { leave }, set: { leave = $0; changed = true }), minimum: Date())
+                        .id("departure")
+                }
+            }
+            .frame(maxWidth: .infinity).frame(height: 216)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color(white: 0.13)))
+            .padding(.top, 10)
+
+            Spacer()
+            Button { when = nil; byArrival = false; dismiss() } label: {
+                Text("Cancel and Leave Now").font(.app(size: 12.5, weight: .semibold))
+                    .frame(maxWidth: .infinity).frame(height: 45)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color(white: 0.17)))
+            }
+            .buttonStyle(.plain)
+            .padding(.bottom, 6)
         }
-        .padding()
-        .onAppear { time = depart ?? Date() }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 30)
+        .background(TSurface.page.ignoresSafeArea())
+        .onAppear {
+            let step = 15.0 * 60
+            let soonest = Date(timeIntervalSince1970: (earliestArrival.timeIntervalSince1970 / step).rounded(.up) * step)
+            arrival = byArrival
+            leave = !byArrival ? (when ?? Date()) : Date()
+            arrive = byArrival ? (when ?? soonest) : soonest
+        }
+    }
+
+    private func segment(_ title: String, _ value: Bool) -> some View {
+        Button { if arrival != value { arrival = value; changed = true } } label: {
+            Text(title).font(.app(size: 12.5, weight: .semibold))
+                .foregroundStyle(arrival == value ? .white : Color(white: 0.55))
+                .frame(maxWidth: .infinity).frame(height: 48)
+                .background(RoundedRectangle(cornerRadius: 4).fill(arrival == value ? Color(white: 0.21) : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func label(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "MMM d, HH:mm"
+        return f.string(from: d)
+    }
+
+    /// Keeps the chosen time; a departure that isn't in the future means Leave Now.
+    private func save() {
+        if changed {
+            if arrival { when = arrive; byArrival = true }
+            else { when = leave > Date().addingTimeInterval(60) ? leave : nil; byArrival = false }
+        }
+        dismiss()
+    }
+}
+
+/// The iOS date-and-time wheel in 15-minute steps.
+private struct QuarterWheel: UIViewRepresentable {
+    @Binding var date: Date
+    let minimum: Date
+
+    func makeUIView(context: Context) -> UIDatePicker {
+        let picker = UIDatePicker()
+        picker.datePickerMode = .dateAndTime
+        picker.preferredDatePickerStyle = .wheels
+        picker.minuteInterval = 15
+        picker.locale = Locale(identifier: "en_GB")
+        picker.minimumDate = minimum
+        picker.date = date
+        picker.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
+        picker.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return picker
+    }
+
+    func updateUIView(_ picker: UIDatePicker, context: Context) {
+        context.coordinator.parent = self
+        // Only when set from outside, so a spinning wheel isn't interrupted.
+        if abs(picker.date.timeIntervalSince(date)) >= 15 * 60 { picker.date = date }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject {
+        var parent: QuarterWheel
+        init(_ parent: QuarterWheel) { self.parent = parent }
+        @MainActor @objc func changed(_ picker: UIDatePicker) { parent.date = picker.date }
     }
 }
 

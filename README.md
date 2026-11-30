@@ -52,7 +52,7 @@ Dark, Tesla-app style. Three pages, swiped left and right (no tab bar):
 
 **My Car › Location** is a full-screen map (as in the Tesla app) with a pull-up sheet: Navigate search,
 Recents (where past drives ended, from Tessie, kept on the phone) and Charging (nearby chargers from Open Charge Map;
-API key in Menu › Connection › Open Charge Map). Tapping a place opens the trip page (route, time, arrival charge, Send to Car); the pin box sends it
+API key in Menu › Connection › Open Charge Map). Tapping a place opens the trip page (route, time, arrival charge, Send to Car; Leave Now opens Schedule for a departure or arrival time); the pin box sends it
 straight away. The top-right arrow opens Waze to the vehicle; tapping the vehicle copies its coordinates.
 
 **My Car › Security** shows the car from above with each door, trunk and the lock on it, Sentry / Valet / Guest /
