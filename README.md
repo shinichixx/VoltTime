@@ -55,6 +55,8 @@ Recents (where past drives ended, from Tessie, kept on the phone) and Charging (
 API key in Menu › Connection › Open Charge Map). Tapping a place opens the trip page (route, time, arrival charge, Send to Car; Leave Now opens Schedule for a departure or arrival time); the pin box sends it
 straight away. The top-right arrow opens Waze to the vehicle; tapping the vehicle copies its coordinates.
 The arrival charge uses the car's average Wh/km from the last 90 days of Tessie drives (rated range until there is 100 km of history) plus the hills from Open-Meteo (elevation data: Open-Meteo.com, CC BY 4.0).
+If the arrival would be below the target (Set Arrival Energy, 10% by default), DC CCS2 charging stops from Open Charge Map
+are added, timed with the Public charging curve plus 2 minutes each; Send Charger to Car sends the first stop.
 
 **My Car › Security** shows the car from above with each door, trunk and the lock on it, Sentry / Valet / Guest /
 Keyless below the fold, and Flash / Honk / Boombox pinned at the bottom.

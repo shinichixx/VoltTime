@@ -227,6 +227,11 @@ struct CarLocationPage: View {
     @State private var departSoc: Double?     // nil = the car's charge now
     @State private var scheduling = false
     @State private var settingEnergy = false
+    @State private var settingArrival = false
+    @State private var arriveTarget = 10.0
+    @State private var onRoute: [RouteCharger]?
+    @State private var onRouteKey = ""
+    @State private var planNote: String?
     @Environment(\.openURL) private var openURL
     private var c: CarSnapshot { model.car }
 
@@ -243,7 +248,7 @@ struct CarLocationPage: View {
             let full = g.size.height + bottom
             let heights: [SheetLevel: CGFloat] = trip == nil
                 ? [.low: 217, .middle: 327, .high: full - 1]
-                : [.middle: 390, .high: full + 5]
+                : [.middle: plan?.stops.isEmpty == false ? 460 : 390, .high: full + 5]
             // The map fills the screen, so a bounce never shows a blank; its centre stays above
             // wherever the window rests, so a centred pin stays in view. The buttons sit under the window.
             let resting = heights[level == .low ? .low : .middle] ?? 327
@@ -258,7 +263,7 @@ struct CarLocationPage: View {
                 Group {
                     if let trip {
                         ScrollSheet(level: $level, heights: heights, back: behind,
-                                    header: tripSheet(trip), content: Color.clear.frame(height: 0),
+                                    header: tripTop, content: tripSheet(trip),
                                     footer: tripButtons(trip).background(TSurface.page))
                     } else {
                         ScrollSheet(level: $level, heights: heights, back: behind,
@@ -268,12 +273,20 @@ struct CarLocationPage: View {
                 .id(trip != nil)
                 .ignoresSafeArea()
                 if settingEnergy {
-                    SetEnergyPanel(soc: $departSoc, now: c.soc, shown: $settingEnergy)
+                    SetEnergyPanel(what: "departure", initial: departSoc ?? c.soc ?? 0, live: c.soc, shown: $settingEnergy) { v in
+                        departSoc = c.soc.map { $0.rounded() } == v ? nil : v
+                    }
+                    .ignoresSafeArea()
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+                if settingArrival {
+                    SetEnergyPanel(what: "arrival", initial: arriveTarget, live: nil, shown: $settingArrival) { arriveTarget = $0 }
                         .ignoresSafeArea()
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
             }
             .animation(.easeOut(duration: 0.25), value: settingEnergy)
+            .animation(.easeOut(duration: 0.25), value: settingArrival)
         }
         .background(TSurface.page.ignoresSafeArea())
         .ignoresSafeArea(.keyboard)
@@ -289,6 +302,7 @@ struct CarLocationPage: View {
         .onChange(of: typing) { _, on in if on { level = .high } }
         .onChange(of: level) { _, l in if l == .low { typing = false } }
         .task(id: climbKey) { await loadClimb() }
+        .task(id: chargerKey) { await loadRouteChargers() }
         .fullScreenCover(isPresented: $scheduling) {
             SchedulePage(when: $when, byArrival: $byArrival, travel: route?.expectedTravelTime ?? 0)
                 .preferredColorScheme(.dark)
@@ -332,6 +346,11 @@ struct CarLocationPage: View {
             if tab == .charging && trip == nil {
                 ForEach(chargers) { p in
                     Marker(p.name, systemImage: "bolt.fill", coordinate: p.coordinate).tint(TSurface.green)
+                }
+            }
+            if trip != nil, let plan {
+                ForEach(plan.stops) { s in
+                    Marker(s.charger.name, systemImage: "bolt.fill", coordinate: s.charger.coordinate).tint(.red)
                 }
             }
             if let p = trip { Marker(p.name, coordinate: p.coordinate).tint(Color(white: 0.55)) }
@@ -439,13 +458,13 @@ struct CarLocationPage: View {
 
     private func openTrip(_ p: MapPlace) {
         typing = false; query = ""
-        route = nil; climb = nil; settingEnergy = false; routeNote = nil; when = nil; byArrival = false; departSoc = nil
+        route = nil; climb = nil; settingEnergy = false; settingArrival = false; arriveTarget = 10; onRoute = nil; onRouteKey = ""; planNote = nil; routeNote = nil; when = nil; byArrival = false; departSoc = nil
         trip = p; level = .middle
         withAnimation { camera = region(p.coordinate) }
     }
 
     private func closeTrip() {
-        trip = nil; route = nil; climb = nil; settingEnergy = false; level = .middle
+        trip = nil; route = nil; climb = nil; settingEnergy = false; settingArrival = false; onRoute = nil; onRouteKey = ""; planNote = nil; level = .middle
         if let co = coord { withAnimation { camera = region(co) } }
     }
 
@@ -487,11 +506,12 @@ struct CarLocationPage: View {
         if !Task.isCancelled && key == climbKey { climb = found }
     }
 
-    /// Charge left on arrival: the car's real Wh/km from past drives (its rated range until there's enough
-    /// history), adjusted for the hills once the elevation is in.
-    private var arrivalSoc: Double? {
-        guard let route, let start = startSoc else { return nil }
+    /// Battery % used per km: the car's real Wh/km from past drives (its rated range until there's enough
+    /// history), with the hills spread over the route once the elevation is in.
+    private var percentPerKm: Double? {
+        guard let route else { return nil }
         let km = route.distance / 1000
+        guard km > 0 else { return nil }
         let capacity = (model.health.capacityKWh ?? model.health.originalCapacityKWh).flatMap { $0 > 0 ? $0 : nil }
         let hills = climb.map(Elevation.extraKWh) ?? 0
         var used: Double
@@ -502,12 +522,50 @@ struct CarLocationPage: View {
         } else {
             return nil
         }
-        return min(100, max(0, start - used))
+        return max(used, 0.01) / km
     }
 
+    /// Charge left on arrival without stopping.
+    private var directArrival: Double? {
+        guard let route, let start = startSoc, let per = percentPerKm else { return nil }
+        return min(100, max(0, start - route.distance / 1000 * per))
+    }
+
+    private var needsStops: Bool {
+        guard let route, let start = startSoc, let per = percentPerKm else { return false }
+        return start - route.distance / 1000 * per < arriveTarget - 0.05
+    }
+
+    /// The trip with its charging stops; nil while there are none to show.
+    private var plan: ChargePlan? {
+        guard needsStops, onRouteKey == chargerKey, let onRoute, let route, let start = startSoc, let per = percentPerKm else { return nil }
+        return ChargePlanner.plan(chargers: onRoute, km: route.distance / 1000, seconds: route.expectedTravelTime,
+                                  start: start, perKm: per, target: arriveTarget)
+    }
+
+    /// Chargers are only looked up when a stop is needed.
+    private var chargerKey: String { needsStops ? climbKey : "" }
+
+    private func loadRouteChargers() async {
+        planNote = nil
+        let key = chargerKey
+        guard !key.isEmpty, key != onRouteKey, let route else { return }
+        guard let apiKey = ChargerSearch.key else { planNote = "Add your Open Charge Map key in Menu › Connection to plan charging stops"; return }
+        do {
+            let found = try await ChargePlanner.chargers(along: route.polyline, routeKm: route.distance / 1000, key: apiKey)
+            if Task.isCancelled || key != chargerKey { return }
+            onRoute = found; onRouteKey = key
+        } catch {
+            if !Task.isCancelled { planNote = error.localizedDescription }
+        }
+    }
+
+    private var tripSeconds: Double? { plan?.total ?? route?.expectedTravelTime }
+
     private var sendTitle: String {
-        guard let route else { return "Send to Car" }
-        return "Send to Car · \(Self.shortTime(route.expectedTravelTime)) · " + String(format: "%.1f km", route.distance / 1000)
+        guard let route, let tripSeconds else { return "Send to Car" }
+        let title = plan?.stops.isEmpty == false ? "Send Charger to Car" : "Send to Car"
+        return "\(title) · \(Self.shortTime(tripSeconds)) · " + String(format: "%.1f km", plan?.km ?? route.distance / 1000)
     }
 
     /// "2h 39m", as in the Tesla app.
@@ -532,17 +590,16 @@ struct CarLocationPage: View {
     /// When to set off, worked back from the arrival time.
     private var leaveBy: Date? {
         guard byArrival, let when, let route else { return nil }
-        return when.addingTimeInterval(-route.expectedTravelTime)
+        return when.addingTimeInterval(-(plan?.total ?? route.expectedTravelTime))
     }
 
     private var arrivalTime: Date? {
         if byArrival, let when { return when }
-        return route.map { (when ?? Date()).addingTimeInterval($0.expectedTravelTime) }
+        return tripSeconds.map { (when ?? Date()).addingTimeInterval($0) }
     }
 
-    private func tripSheet(_ p: MapPlace) -> some View {
-        let blue = Color(red: 0.36, green: 0.52, blue: 0.93)
-        return VStack(spacing: 0) {
+    private var tripTop: some View {
+        VStack(spacing: 0) {
             Capsule().fill(Color(white: 0.24)).frame(width: 100, height: 4).padding(.top, 10)
             HStack {
                 Button { scheduling = true } label: {
@@ -557,9 +614,15 @@ struct CarLocationPage: View {
                 .buttonStyle(.plain)
                 Spacer()
             }
-            .padding(.horizontal, 30).padding(.top, 16)
+            .padding(.horizontal, 30).padding(.top, 16).padding(.bottom, 18)
+        }
+    }
 
-            VStack(spacing: 12) {
+    private func tripSheet(_ p: MapPlace) -> some View {
+        let blue = Color(red: 0.36, green: 0.52, blue: 0.93)
+        let stops = plan?.stops ?? []
+        return VStack(spacing: 0) {
+            VStack(spacing: stops.isEmpty ? 12 : 0) {
                 tripCard {
                     ZStack {
                         Circle().fill(Color(red: 0.13, green: 0.18, blue: 0.31)).frame(width: 28, height: 28)
@@ -570,26 +633,87 @@ struct CarLocationPage: View {
                     Text("·").foregroundStyle(blue)
                     Button("Set Departure Energy") { settingEnergy = true }.buttonStyle(.plain).foregroundStyle(blue)
                 }
+                ForEach(stops) { s in
+                    tripDots
+                    stopRow(s)
+                }
+                if !stops.isEmpty { tripDots }
                 tripCard {
                     Image(systemName: "mappin").font(.system(size: 22, weight: .bold)).foregroundStyle(Color(white: 0.5))
                 } title: { p.name } line: {
-                    battery(arrivalSoc)
+                    battery(plan?.arrival ?? directArrival)
+                    Text("·").foregroundStyle(blue)
+                    Button("Set Arrival Energy") { settingArrival = true }.buttonStyle(.plain).foregroundStyle(blue)
                     if let t = arrivalTime {
                         Text("·").foregroundStyle(Color(white: 0.6))
                         Text(Self.dayTime(t).prefix(5)).foregroundStyle(.white)
                     }
                 }
             }
-            .padding(.horizontal, 30).padding(.top, 30)
+            .padding(.horizontal, 30).padding(.top, 12)
             if let routeNote { note(routeNote) }
+            if needsStops {
+                if let planNote { note(planNote) }
+                else if onRouteKey != chargerKey { note("Finding chargers on the way…") }
+                else if plan == nil { note("No suitable charger found on the way") }
+            }
         }
-        .padding(.bottom, 12)
+        .padding(.bottom, 160)   // clear of the buttons
+    }
+
+    private var tripDots: some View {
+        VStack(spacing: 8) {
+            Capsule().fill(Color(white: 0.28)).frame(width: 2, height: 5)
+            Capsule().fill(Color(white: 0.28)).frame(width: 2, height: 5)
+        }
+        .frame(width: 30, height: 24)
+        .padding(.leading, 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func stopRow(_ s: ChargeStop) -> some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Image(systemName: "drop.fill").font(.system(size: 25)).rotationEffect(.degrees(180)).foregroundStyle(.red)
+                Image(systemName: "bolt.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(.white).offset(y: -3)
+            }
+            .frame(width: 30)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(s.charger.name) · DC \(Int(s.charger.kW.rounded())) kW")
+                    .font(.app(size: 12.5, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                HStack(spacing: 6) {
+                    battery(s.arrive)
+                    Text("·").foregroundStyle(Color(white: 0.6))
+                    Image(systemName: "bolt.fill").foregroundStyle(Color(white: 0.6))
+                    Text("\(Int(s.minutes.rounded())) min").foregroundStyle(Color(white: 0.6))
+                    if let t = stopTime(s) {
+                        Text("·").foregroundStyle(Color(white: 0.6))
+                        Text(Self.dayTime(t).prefix(5)).foregroundStyle(.white)
+                    }
+                }
+                .font(.app(size: 11, weight: .semibold)).lineLimit(1)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+        }
+    }
+
+    /// When the car reaches a stop.
+    private func stopTime(_ s: ChargeStop) -> Date? {
+        let set = byArrival ? leaveBy : (when ?? Date())
+        return set?.addingTimeInterval(s.drivenBefore + s.waitedBefore)
     }
 
     private func tripButtons(_ p: MapPlace) -> some View {
         VStack(spacing: 0) {
-            Button { send(p); closeTrip() } label: {
-                Text(sendTitle).font(.app(size: 12.5, weight: .semibold)).foregroundStyle(.white)
+            Button {
+                if let first = plan?.stops.first?.charger {
+                    send(MapPlace(name: first.name, detail: "", lat: first.lat, lon: first.lon))
+                } else {
+                    send(p)
+                }
+                closeTrip()
+            } label: {
+                Text(sendTitle).font(.app(size: 12.5, weight: .semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity).frame(height: 45)
                     .background(RoundedRectangle(cornerRadius: 5).fill(Color(red: 0.20, green: 0.41, blue: 1.0)))
             }
@@ -841,7 +965,7 @@ struct OpenChargeMapPage: View {
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .background(RoundedRectangle(cornerRadius: 8).fill(TSurface.field))
                 }
-                TFootnote(text: "Create a free key at openchargemap.org → sign in → My Apps → Register an application. It's kept in the iPhone Keychain and never goes into backups.")
+                TFootnote(text: "Create a free key at openchargemap.org → sign in → My Apps → Register an application. It's kept in the iPhone Keychain and never goes into backups.\n\nCharger data: Open Charge Map (openchargemap.org), CC BY 4.0.")
             }
         }
         .teslaPage("Open Charge Map", black: true)
@@ -1011,12 +1135,12 @@ private struct QuarterWheel: UIViewRepresentable {
 
 /// "Set Energy", as in the Tesla app: a panel over the dimmed trip page.
 private struct SetEnergyPanel: View {
-    @Binding var soc: Double?
-    let now: Double?
+    let what: String             // "departure" or "arrival"
+    let initial: Double
+    let live: Double?            // the car's charge now: offers "Use LIVE"
     @Binding var shown: Bool
+    let save: (Double) -> Void
     @State private var value = 0.0
-
-    private var live: Double { (now ?? 0).rounded() }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1038,11 +1162,11 @@ private struct SetEnergyPanel: View {
                 .frame(height: 59)
                 Rectangle().fill(Color(white: 0.2)).frame(height: 1)
                 HStack(spacing: 10) {
-                    Text("Set target energy at departure (\(Int(value))%)").font(.app(size: 13, weight: .semibold))
+                    Text("Set target energy at \(what) (\(Int(value))%)").font(.app(size: 13, weight: .semibold))
                         .lineLimit(1).minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
-                    if now != nil && value != live {
-                        Button { value = live } label: {
+                    if let now = live?.rounded(), value != now {
+                        Button { value = now } label: {
                             Text("Use LIVE").font(.app(size: 11, weight: .semibold)).foregroundStyle(TSurface.green)
                                 .padding(.horizontal, 10).frame(height: 24)
                                 .background(Capsule().fill(TSurface.green.opacity(0.18)))
@@ -1058,7 +1182,7 @@ private struct SetEnergyPanel: View {
                     .frame(height: 50)
                     .background(RoundedRectangle(cornerRadius: 5).fill(Color(white: 0.27)))
                     .padding(.horizontal, 30).padding(.top, 16)
-                Button { soc = now != nil && value == live ? nil : value; shown = false } label: {
+                Button { save(value); shown = false } label: {
                     Text("Save").font(.app(size: 12.5, weight: .semibold))
                         .frame(maxWidth: .infinity).frame(height: 45)
                         .background(RoundedRectangle(cornerRadius: 5).fill(Color(red: 0.20, green: 0.41, blue: 1.0)))
@@ -1070,7 +1194,7 @@ private struct SetEnergyPanel: View {
             .background(TSurface.page)
         }
         .foregroundStyle(.white)
-        .onAppear { value = (soc ?? now ?? 0).rounded() }
+        .onAppear { value = initial.rounded() }
     }
 }
 
@@ -1094,7 +1218,7 @@ private struct EnergySlider: View {
             })
         }
         .accessibilityElement()
-        .accessibilityLabel("Departure energy")
+        .accessibilityLabel("Target energy")
         .accessibilityValue("\(Int(value)) percent")
         .accessibilityAdjustableAction { value = min(100, max(0, value + ($0 == .increment ? 1 : -1))) }
     }
