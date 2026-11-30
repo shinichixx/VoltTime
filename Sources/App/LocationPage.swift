@@ -406,7 +406,13 @@ struct CarLocationPage: View {
 
     private var sendTitle: String {
         guard let route else { return "Send to Car" }
-        return "Send to Car · \(CarModel.duration(route.expectedTravelTime / 60)) · " + String(format: "%.1f km", route.distance / 1000)
+        return "Send to Car · \(Self.shortTime(route.expectedTravelTime)) · " + String(format: "%.1f km", route.distance / 1000)
+    }
+
+    /// "2h 39m", as in the Tesla app.
+    private static func shortTime(_ seconds: Double) -> String {
+        let m = Int((seconds / 60).rounded())
+        return m >= 60 ? "\(m / 60)h \(m % 60)m" : "\(m)m"
     }
 
     private func tripSheet(_ p: MapPlace, _ heights: [Level: CGFloat]) -> some View {
