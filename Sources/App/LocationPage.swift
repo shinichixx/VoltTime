@@ -157,13 +157,21 @@ struct CarLocationPage: View {
     @State private var chargers: [MapPlace] = []
     @State private var chargersFor = ""
     @State private var chargerNote: String?
-    @State private var picked: MapPlace?
     @State private var asking: MapPlace?
     @FocusState private var typing: Bool
+    // Trip page (a Recent, charger or search result was picked)
+    @State private var trip: MapPlace?
+    @State private var route: MKRoute?
+    @State private var routeNote: String?
+    @State private var depart: Date?          // nil = leave now
+    @State private var departSoc: Double?     // nil = the car's charge now
+    @State private var editing: TripEdit?
+    @Environment(\.openURL) private var openURL
     private var c: CarSnapshot { model.car }
 
     private enum Tab { case recents, charging }
     private enum Level { case low, middle, high }
+    private enum TripEdit: String, Identifiable { case time, energy; var id: String { rawValue } }
 
     private var coord: CLLocationCoordinate2D? {
         guard let la = c.lat, let lo = c.lon else { return nil }
@@ -173,8 +181,10 @@ struct CarLocationPage: View {
     var body: some View {
         GeometryReader { g in
             let full = g.size.height + g.safeAreaInsets.bottom
-            let heights: [Level: CGFloat] = [.low: 96 + g.safeAreaInsets.bottom, .middle: full * 0.40, .high: g.size.height - 8]
-            let height = min(max((heights[level] ?? 300) - drag, heights[.low]!), heights[.high]!)
+            let heights: [Level: CGFloat] = trip == nil
+                ? [.low: 217, .middle: 327, .high: full - 1]
+                : [.middle: 390, .high: full + 5]
+            let height = min(max((heights[level] ?? 327) - drag, heights.values.min()!), heights.values.max()!)
             ZStack(alignment: .bottom) {
                 // The map ends under the sheet's top, so a centred pin stays in view.
                 map
@@ -182,7 +192,9 @@ struct CarLocationPage: View {
                     .ignoresSafeArea()
                 topButtons
                     .frame(maxHeight: .infinity, alignment: .top)
-                sheet(heights)
+                Group {
+                    if let trip { tripSheet(trip, heights) } else { sheet(heights) }
+                }
                     .frame(height: height)
                     .background(UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20)
                         .fill(TSurface.page).ignoresSafeArea(edges: .bottom))
@@ -195,11 +207,20 @@ struct CarLocationPage: View {
         .onAppear { phone.start(); if let co = coord { camera = region(co) } }
         .onDisappear { phone.stop() }
         .onChange(of: "\(c.lat ?? 0),\(c.lon ?? 0)") { _, _ in
-            if picked == nil && !onPhone, let co = coord { camera = region(co) }
+            if trip == nil && !onPhone, let co = coord { camera = region(co) }
         }
         .task { await recents.sync() }
         .task(id: tab == .charging ? String(format: "%.2f,%.2f", c.lat ?? 0, c.lon ?? 0) : "") { await loadChargers() }
         .task(id: query) { await search() }
+        .task(id: "\(trip?.id ?? "")|\(depart?.timeIntervalSince1970 ?? 0)") { await loadRoute() }
+        .sheet(item: $editing) { e in
+            Group {
+                if e == .time { DepartTimeSheet(depart: $depart) }
+                else { DepartEnergySheet(soc: $departSoc, now: c.soc ?? 0) }
+            }
+            .presentationDetents([.height(330)])
+            .preferredColorScheme(.dark)
+        }
         .alert("Send to \(ProductNames.car(c.name))?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
                presenting: asking) { p in
             Button("Send") { send(p) }
@@ -228,14 +249,19 @@ struct CarLocationPage: View {
                             .font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
                             .rotationEffect(.degrees(c.heading ?? 0))   // points the way the car faces
                     }
+                    .padding(7)
+                    .contentShape(Circle())
+                    .onTapGesture { copyPosition(co) }
+                    .accessibilityLabel("Copy the vehicle's coordinates")
                 }
             }
-            if tab == .charging {
+            if let route { MapPolyline(route.polyline).stroke(Color(red: 0.07, green: 0.33, blue: 0.75), lineWidth: 7) }
+            if tab == .charging && trip == nil {
                 ForEach(chargers) { p in
                     Marker(p.name, systemImage: "bolt.fill", coordinate: p.coordinate).tint(TSurface.green)
                 }
             }
-            if let p = picked { Marker(p.name, coordinate: p.coordinate).tint(CarColors.red) }
+            if let p = trip { Marker(p.name, coordinate: p.coordinate).tint(Color(white: 0.55)) }
         }
         .mapStyle(satellite ? .hybrid(elevation: .flat) : .standard(elevation: .flat))
         .mapControls { }
@@ -246,8 +272,15 @@ struct CarLocationPage: View {
 
     private var topButtons: some View {
         HStack(alignment: .top, spacing: 0) {
-            square("chevron.left", "Back") { dismiss() }
+            square("chevron.left", "Back") { if trip == nil { dismiss() } else { closeTrip() } }
             Spacer(minLength: 8)
+            if trip != nil {
+                Text(street).font(.app(size: 15, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                    .padding(.horizontal, 14).frame(minWidth: 161, minHeight: 40)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(TSurface.page))
+                Spacer(minLength: 8)
+                Color.clear.frame(width: 40, height: 40)
+            } else {
             Button { Task { await model.refresh() } } label: {
                 HStack(spacing: 10) {
                     if model.refreshing { ProgressView().tint(.white).scaleEffect(0.8) }
@@ -262,7 +295,7 @@ struct CarLocationPage: View {
             .buttonStyle(.plain)
             Spacer(minLength: 8)
             VStack(spacing: 10) {
-                ShareLink(item: shareText) { squareFace("arrowshape.turn.up.right.circle.fill", Color(white: 0.55)) }
+                square("arrowshape.turn.up.right.circle.fill", "Navigate to the vehicle in Waze", tint: Color(white: 0.55)) { openWaze() }
                     .disabled(coord == nil)
                 square(onPhone ? "location.fill" : "location.north.fill", "Centre the map") { recentre() }
                 square("globe.asia.australia.fill", "Map style") { satellite.toggle() }
@@ -270,8 +303,8 @@ struct CarLocationPage: View {
                     typing = false; query = ""
                     tab = tab == .charging ? .recents : .charging
                     level = .middle
-                    if tab == .recents { picked = nil }
                 }
+            }
             }
         }
         .padding(.horizontal, 20)
@@ -293,7 +326,6 @@ struct CarLocationPage: View {
 
     /// Centres on the car; a second tap goes to the phone.
     private func recentre() {
-        picked = nil
         if !onPhone, let co = coord, camera.region?.center.latitude == co.latitude, let me = phone.coordinate {
             onPhone = true
             withAnimation { camera = region(me) }
@@ -311,14 +343,166 @@ struct CarLocationPage: View {
         return f.localizedString(for: u, relativeTo: Date())
     }
 
-    private var shareText: String {
-        var t = ProductNames.car(c.name) + " · " + model.placeWord
-        if let a = c.address, !a.isEmpty { t += "\n" + a }
-        if let la = c.lat, let lo = c.lon {
-            let q = ProductNames.car(c.name).addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Vehicle"
-            t += "\nhttps://maps.apple.com/?ll=\(String(format: "%.5f,%.5f", la, lo))&q=\(q)"
+    private func openWaze() {
+        guard let co = coord, let url = URL(string: String(format: "https://waze.com/ul?ll=%.6f,%.6f&navigate=yes", co.latitude, co.longitude)) else { return }
+        openURL(url)
+    }
+
+    private func copyPosition(_ co: CLLocationCoordinate2D) {
+        let text = String(format: "%.5f, %.5f", co.latitude, co.longitude)
+        UIPasteboard.general.string = text
+        model.show(Banner(title: "Coordinates copied", detail: text, icon: "doc.on.doc", tint: TSurface.green))
+    }
+
+    /// The car's street for the trip page's top box: "24, Lorong IM 2/79, …" → "24 Lorong IM 2/79".
+    private var street: String {
+        let parts = (c.address ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let first = parts.first else { return model.placeWord }
+        if parts.count > 1 && first.count <= 6 && first.contains(where: \.isNumber) { return first + " " + parts[1] }
+        return first
+    }
+
+    // MARK: Trip page
+
+    private func openTrip(_ p: MapPlace) {
+        typing = false; query = ""
+        route = nil; routeNote = nil; depart = nil; departSoc = nil
+        trip = p; level = .middle
+        withAnimation { camera = region(p.coordinate) }
+    }
+
+    private func closeTrip() {
+        trip = nil; route = nil; level = .middle
+        if let co = coord { withAnimation { camera = region(co) } }
+    }
+
+    private func loadRoute() async {
+        guard let p = trip else { return }
+        guard let co = coord else { routeNote = "No vehicle position yet"; return }
+        let req = MKDirections.Request()
+        req.source = MKMapItem(placemark: MKPlacemark(coordinate: co))
+        req.destination = MKMapItem(placemark: MKPlacemark(coordinate: p.coordinate))
+        req.transportType = .automobile
+        if let depart, depart > Date() { req.departureDate = depart }
+        do {
+            let found = try await MKDirections(request: req).calculate().routes.first
+            if Task.isCancelled || trip != p { return }
+            route = found; routeNote = nil
+            if let r = found?.polyline.boundingMapRect {
+                withAnimation { camera = .rect(r.insetBy(dx: -max(r.width * 0.2, 500), dy: -max(r.height * 0.25, 500))) }
+            }
+        } catch {
+            if !Task.isCancelled { routeNote = "No driving route found" }
         }
-        return t
+    }
+
+    private var startSoc: Double? { departSoc ?? c.soc }
+
+    /// Charge left on arrival, from the car's rated range.
+    private var arrivalSoc: Double? {
+        guard let route, let start = startSoc, let soc = c.soc, soc > 0, let range = c.rangeKm, range > 0 else { return nil }
+        return max(0, start - route.distance / 1000 / (range / soc))
+    }
+
+    private var sendTitle: String {
+        guard let route else { return "Send to Car" }
+        return "Send to Car · \(CarModel.duration(route.expectedTravelTime / 60)) · " + String(format: "%.1f km", route.distance / 1000)
+    }
+
+    private func tripSheet(_ p: MapPlace, _ heights: [Level: CGFloat]) -> some View {
+        let blue = Color(red: 0.36, green: 0.52, blue: 0.93)
+        return VStack(spacing: 0) {
+            Capsule().fill(Color(white: 0.24)).frame(width: 100, height: 4).padding(.top, 10)
+            HStack {
+                Button { editing = .time } label: {
+                    HStack(spacing: 8) {
+                        Text(depart.map { "Leave " + $0.formatted(Calendar.current.isDateInToday($0) ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated).hour().minute()) } ?? "Leave Now")
+                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
+                    }
+                    .font(.app(size: 12.5, weight: .semibold)).foregroundStyle(Color(white: 0.6))
+                    .padding(.horizontal, 10).frame(minWidth: 100, minHeight: 27)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(TSurface.field))
+                }
+                .buttonStyle(.plain)
+                Spacer()
+            }
+            .padding(.horizontal, 30).padding(.top, 16)
+
+            VStack(spacing: 12) {
+                tripCard {
+                    ZStack {
+                        Circle().fill(Color(red: 0.13, green: 0.18, blue: 0.31)).frame(width: 28, height: 28)
+                        Circle().fill(Theme.blue).frame(width: 15, height: 15).overlay(Circle().stroke(.white, lineWidth: 3))
+                    }
+                } title: { "Car location" } line: {
+                    battery(startSoc)
+                    Text("·").foregroundStyle(blue)
+                    Button("Set Departure Energy") { editing = .energy }.buttonStyle(.plain).foregroundStyle(blue)
+                }
+                tripCard {
+                    Image(systemName: "mappin").font(.system(size: 22, weight: .bold)).foregroundStyle(Color(white: 0.5))
+                } title: { p.name } line: {
+                    battery(arrivalSoc)
+                    if let route {
+                        Text("·").foregroundStyle(Color(white: 0.6))
+                        Text((depart ?? Date()).addingTimeInterval(route.expectedTravelTime).formatted(date: .omitted, time: .shortened))
+                            .foregroundStyle(.white)
+                    }
+                }
+            }
+            .padding(.horizontal, 30).padding(.top, 30)
+            if let routeNote { note(routeNote) }
+            Spacer(minLength: 0)
+            Button { send(p); closeTrip() } label: {
+                Text(sendTitle).font(.app(size: 12.5, weight: .semibold)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).frame(height: 45)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color(red: 0.20, green: 0.41, blue: 1.0)))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 30)
+            Button { closeTrip() } label: {
+                Text("Cancel").font(.app(size: 12.5, weight: .semibold)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).frame(height: 40).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 14).padding(.bottom, 45)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .gesture(sheetDrag(heights))    // swipes anywhere on the trip page
+        .clipped()
+    }
+
+    private func tripCard<Icon: View, Line: View>(@ViewBuilder _ icon: () -> Icon, title: () -> String,
+                                                  @ViewBuilder line: () -> Line) -> some View {
+        HStack(spacing: 10) {
+            icon().frame(width: 30)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title()).font(.app(size: 12.5, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                HStack(spacing: 6) { line() }.font(.app(size: 11, weight: .semibold)).lineLimit(1)
+            }
+            .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color(white: 0.17)))
+        }
+    }
+
+    @ViewBuilder private func battery(_ pct: Double?) -> some View {
+        ZStack(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2).fill(Color(white: 0.28))
+            RoundedRectangle(cornerRadius: 2).fill(Color(white: 0.6)).frame(width: 24 * CGFloat(min(max(pct ?? 0, 0), 100)) / 100)
+        }
+        .frame(width: 24, height: 10)
+        Text(pct.map { "\(Int($0.rounded()))%" } ?? "—").foregroundStyle(Color(white: 0.6))
+    }
+
+    private func sheetDrag(_ heights: [Level: CGFloat]) -> some Gesture {
+        DragGesture(coordinateSpace: .global)
+            .updating($drag) { v, s, _ in s = v.translation.height }
+            .onEnded { v in
+                let end = (heights[level] ?? 327) - v.predictedEndTranslation.height
+                level = heights.min { abs($0.value - end) < abs($1.value - end) }?.key ?? .middle
+                if level == .low { typing = false }
+            }
     }
 
     // MARK: Sheet
@@ -333,7 +517,7 @@ struct CarLocationPage: View {
                         .font(.app(size: 14, weight: .semibold)).foregroundStyle(.white)
                         .focused($typing).submitLabel(.search).autocorrectionDisabled()
                     if !query.isEmpty {
-                        Button { query = ""; typing = false; picked = nil } label: { Image(systemName: "xmark.circle.fill") }
+                        Button { query = ""; typing = false } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.plain)
                     }
                 }
@@ -344,15 +528,7 @@ struct CarLocationPage: View {
             }
             .padding(.bottom, 16)
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(coordinateSpace: .global)
-                    .updating($drag) { v, s, _ in s = v.translation.height }
-                    .onEnded { v in
-                        let end = (heights[level] ?? 300) - v.predictedEndTranslation.height
-                        level = heights.min { abs($0.value - end) < abs($1.value - end) }?.key ?? .middle
-                        if level == .low { typing = false }
-                    }
-            )
+            .gesture(sheetDrag(heights))
             .onChange(of: typing) { _, on in if on { level = .high } }
 
             if query.isEmpty {
@@ -374,7 +550,7 @@ struct CarLocationPage: View {
     }
 
     private func tabButton(_ title: String, _ t: Tab) -> some View {
-        Button { tab = t; if t == .recents { picked = nil } } label: {
+        Button { tab = t } label: {
             Text(title).font(.app(size: 13.5, weight: .semibold))
                 .foregroundStyle(tab == t ? .white : Color(white: 0.30))
                 .frame(maxWidth: .infinity).frame(height: 40)
@@ -421,10 +597,7 @@ struct CarLocationPage: View {
 
     private func row(_ p: MapPlace) -> some View {
         HStack(spacing: 12) {
-            Button {
-                typing = false; picked = p; level = .middle
-                withAnimation { camera = region(p.coordinate) }
-            } label: {
+            Button { openTrip(p) } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(p.name).font(.app(size: 13.5, weight: .semibold)).foregroundStyle(.white)
                     Text(p.detail).font(.app(size: 11.5, weight: .medium)).foregroundStyle(Color(white: 0.55))
@@ -548,5 +721,43 @@ struct OpenChargeMapPage: View {
         .teslaPage("Open Charge Map", black: true)
         .onAppear { key = Keychain.get(ChargerSearch.keyName) ?? "" }
         .onDisappear { Keychain.set(key.trimmingCharacters(in: .whitespacesAndNewlines), for: ChargerSearch.keyName) }
+    }
+}
+
+// MARK: - Trip page pop-ups
+
+private struct DepartTimeSheet: View {
+    @Binding var depart: Date?
+    @Environment(\.dismiss) private var dismiss
+    @State private var time = Date()
+
+    var body: some View {
+        VStack(spacing: 8) {
+            DatePicker("Leave at", selection: $time, in: Date().addingTimeInterval(-60)...)
+                .datePickerStyle(.wheel).labelsHidden()
+            Button("Set time") { depart = time; dismiss() }.buttonStyle(.borderedProminent)
+            Button("Leave Now") { depart = nil; dismiss() }.padding(.top, 4)
+        }
+        .padding()
+        .onAppear { time = depart ?? Date() }
+    }
+}
+
+private struct DepartEnergySheet: View {
+    @Binding var soc: Double?
+    let now: Double
+    @Environment(\.dismiss) private var dismiss
+    @State private var value = 0.0
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Text("Departure Energy").font(.app(size: 15, weight: .semibold))
+            Text("\(Int(value))%").font(.app(size: 44, weight: .light))
+            Slider(value: $value, in: 0...100, step: 1)
+            Button("Set") { soc = value; dismiss() }.buttonStyle(.borderedProminent)
+            Button("Use current \(Int(now))%") { soc = nil; dismiss() }
+        }
+        .padding(24)
+        .onAppear { value = (soc ?? now).rounded() }
     }
 }
