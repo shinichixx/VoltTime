@@ -289,7 +289,7 @@ struct ImpactView: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 14)
             if showValueInfo {
-                Text("= solar used × ToU rate at the time it was used\n+ exported solar × the month's NEM 3.0 credit rate.\nExport offsets off-peak import first, then the rest at peak rate.")
+                Text("= TNB bill without solar − TNB bill with solar.\nSame maths as Utility Bill (AFA, threshold, incentive,\ntaxes, NEM: peak import offset first).")
                     .font(.app(size: 11)).foregroundStyle(TeslaDark.dim)
                     .padding(.top, 12)
             }

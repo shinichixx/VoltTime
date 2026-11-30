@@ -1,10 +1,7 @@
 import SwiftUI
 
-// Energy Value (Impact): what the solar saved on the TNB bill, an estimate.
-// - Solar used at home or by the car: priced at the import rate of the time it was used
-//   (peak Mon–Fri 14:00–22:00, off-peak the rest of the week).
-// - Solar exported: NEM 3.0 offsets it against the month's import, off-peak kWh first (off-peak rate),
-//   then peak kWh (peak rate). Each day gets the month's credit in proportion to what it exported.
+// Energy Value (Impact): what solar saved on the TNB bill = the bill without solar − the bill with it, worked out
+// by the same maths as Utility Bill (Energy page). Hours and days are shares of that figure.
 
 /// TNB Domestic ToU: rates worked out from the monthly AFA (same maths as the Home Charging TOU Excel).
 enum Tariff {
@@ -175,17 +172,14 @@ enum Holiday: String, CaseIterable, Identifiable {
     }
 }
 
-/// One day: solar-used value (RM) and export (kWh) per hour, plus the off-peak import (kWh).
+/// One day's weight per hour: what its solar was roughly worth, used to spread the day's saving over the hours.
 struct DayValue {
-    var selfRM = [Double](repeating: 0, count: 24)
-    var exp = [Double](repeating: 0, count: 24)
-    var offImp = 0.0
+    var hours = [Double](repeating: 0, count: 24)
 }
 
 @MainActor
 enum ValueBook {
     static var days: [String: DayValue] = [:]
-    static var months: [String: Double] = [:]   // RM per exported kWh
     private static var stamp = ""
 
     /// Everything saved under older rates is dropped.
@@ -193,14 +187,11 @@ enum ValueBook {
         guard rates != stamp else { return }
         stamp = rates
         days = [:]
-        months = [:]
     }
 
-    /// A re-downloaded or restored day is worked out again, and so is its month.
+    /// A re-downloaded or restored day is worked out again.
     static func forget(_ day: String) {
-        let month = day.prefix(8) + "01|"
         days = days.filter { !$0.key.hasPrefix(day + "|") }
-        months = months.filter { !$0.key.hasPrefix(month) }
     }
 }
 
@@ -221,51 +212,44 @@ extension EnergyStore {
             let isPeak = Tariff.isPeak(minute: i * c.minutes, weekend: weekend)
             let f = fs[i]
             let h = min(23, i * c.minutes / 60)
-            v.selfRM[h] += (f.carSolar + f.homeSolar) * (isPeak ? rate.importPeak : rate.importOff)
-            v.exp[h] += f.exp
-            if !isPeak { v.offImp += f.imp }
+            v.hours[h] += (f.carSolar + f.homeSolar) * (isPeak ? rate.importPeak : rate.importOff) + f.exp * rate.exportPeak
         }
         if today { liveDays[ck] = v } else { ValueBook.days[ck] = v }
         return v
     }
 
-    /// RM per exported kWh in the month holding `day`.
-    func exportRate(_ day: Date) -> Double {
-        let cal = Calendar.current
-        guard let iv = cal.dateInterval(of: .month, for: day) else { return Tariff.rates(day).exportOff }
-        let current = iv.contains(Date())
-        ValueBook.use(Tariff.stamp)
-        let ck = "\(Self.keyFormatter.string(from: iv.start))|\(Tariff.stamp)"
-        if let r = current ? liveMonths[ck] : ValueBook.months[ck] { return r }
-        var exp = 0.0, offImp = 0.0
-        var d = iv.start
-        while d < iv.end {
-            if let v = dayValue(d) { exp += v.exp.reduce(0, +); offImp += v.offImp }
-            guard let n = cal.date(byAdding: .day, value: 1, to: d) else { break }
-            d = n
-        }
-        let rate = Tariff.rates(iv.start)
-        let credit = min(exp, offImp) * rate.exportOff + max(exp - offImp, 0) * rate.exportPeak
-        let r = exp > 0 ? credit / exp : rate.exportOff
-        if current { liveMonths[ck] = r } else { ValueBook.months[ck] = r }
-        return r
+    /// RM saved: the Utility Bill's "Savings from solar" (home, vehicle and grid export together).
+    private func saved(_ period: ImpactPeriod, _ r: PeriodRange) -> Double {
+        let s = billSummary(period, r)
+        return s.homeSaved + s.carSaved + s.bill.credit
     }
 
-    func value(day: Date) -> Double {
-        guard let v = dayValue(day) else { return 0 }
-        return v.selfRM.reduce(0, +) + v.exp.reduce(0, +) * exportRate(day)
+    /// One day's share of its month's bills.
+    private func saved(day: Date) -> Double {
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: day)
+        guard let end = cal.date(byAdding: .day, value: 1, to: start) else { return 0 }
+        return saved(.day, PeriodRange(start: start, end: end, label: ""))
     }
 
-    func value(from start: Date, to end: Date) -> Double {
+    /// The days of [start, end) up to now, each with its share of the saving.
+    private func savedDays(from start: Date, to end: Date) -> (days: [Date], values: [Double]) {
         let cal = Calendar.current
-        var t = 0.0
+        var days: [Date] = [], vals: [Double] = []
         var d = cal.startOfDay(for: start)
         while d < end {
-            t += value(day: d)
+            days.append(d)
+            vals.append(d <= Date() ? saved(day: d) : 0)
             guard let n = cal.date(byAdding: .day, value: 1, to: d) else { break }
             d = n
         }
-        return t
+        return (days, vals)
+    }
+
+    /// `parts` resized so that they add up to `total`.
+    private func spread(_ total: Double, over parts: [Double]) -> [Double] {
+        let sum = parts.reduce(0, +)
+        return sum > 0 ? parts.map { $0 * total / sum } : parts
     }
 
     /// Bars for the Energy Value card: hours (Day), days (Week, Month), months (Year, Lifetime).
@@ -274,16 +258,11 @@ extension EnergyStore {
         switch period {
         case .day:
             guard let v = dayValue(r.start) else { return (Array(repeating: 0, count: 24), Self.hourLabels) }
-            let rate = exportRate(r.start)
-            return ((0..<24).map { v.selfRM[$0] + v.exp[$0] * rate }, Self.hourLabels)
+            return (spread(saved(day: r.start), over: v.hours), Self.hourLabels)
         case .week, .month:
-            var vals: [Double] = []
-            var d = r.start
-            while d < r.end {
-                vals.append(value(day: d))
-                guard let n = cal.date(byAdding: .day, value: 1, to: d) else { break }
-                d = n
-            }
+            var vals = savedDays(from: r.start, to: r.end).values
+            // A month adds up to its own bill, as on the Energy page.
+            if period == .month { vals = spread(saved(.month, r), over: vals) }
             let n = vals.count
             if period == .week {
                 return (vals, (0..<n).map { i in
@@ -295,14 +274,7 @@ extension EnergyStore {
                 i == 0 ? "1st" : i == 14 ? "15th" : i == n - 1 ? Self.ordinal(n) : nil
             })
         case .custom:
-            var vals: [Double] = [], days: [Date] = []
-            var d = r.start
-            while d < r.end {
-                vals.append(value(day: d))
-                days.append(d)
-                guard let n = cal.date(byAdding: .day, value: 1, to: d) else { break }
-                d = n
-            }
+            let (days, vals) = savedDays(from: r.start, to: r.end)
             let n = vals.count
             return (vals, days.enumerated().map { i, d in
                 i == 0 || i == n - 1 || (n > 4 && i == n / 2) ? d.formatted(.dateTime.day().month(.abbreviated)) : nil
@@ -312,7 +284,7 @@ extension EnergyStore {
             var m = cal.dateInterval(of: .month, for: r.start)?.start ?? r.start
             while m < r.end {
                 let next = cal.date(byAdding: .month, value: 1, to: m) ?? r.end
-                vals.append(value(from: m, to: min(next, r.end)))
+                vals.append(saved(.month, PeriodRange(start: m, end: min(next, r.end), label: "")))
                 starts.append(m)
                 m = next
             }
