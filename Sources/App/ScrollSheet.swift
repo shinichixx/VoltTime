@@ -32,6 +32,17 @@ struct ScrollSheet<Back: View, Header: View, Content: View, Footer: View>: UIVie
     }
 }
 
+/// The same soft shadow as above the Climate page's window.
+private final class ShadeView: UIView {
+    static let height: CGFloat = 100.0 / 3
+    override class var layerClass: AnyClass { CAGradientLayer.self }
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        (layer as? CAGradientLayer)?.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.28).cgColor]
+    }
+    required init?(coder: NSCoder) { nil }
+}
+
 private final class SheetScrollView: UIScrollView {
     var sheetTop: CGFloat = 0
     // Above the window, the touch belongs to the map. (`point` is in content coordinates.)
@@ -50,6 +61,7 @@ final class ScrollSheetController: UIViewController, UIScrollViewDelegate {
 
     private let scroll = SheetScrollView()
     private let fill = UIView()
+    private let shade = ShadeView()
     private var heights: [SheetLevel: CGFloat] = [:]
     private var level = SheetLevel.middle
     private var placed = false
@@ -69,6 +81,9 @@ final class ScrollSheetController: UIViewController, UIScrollViewDelegate {
 
         add(back, to: view)
         back.view.translatesAutoresizingMaskIntoConstraints = false
+
+        shade.isUserInteractionEnabled = false
+        view.addSubview(shade)
 
         scroll.delegate = self
         scroll.showsVerticalScrollIndicator = false
@@ -173,11 +188,17 @@ final class ScrollSheetController: UIViewController, UIScrollViewDelegate {
     /// Keeps the header at the top once the window is fully up, and the background behind everything.
     private func pin() {
         let y = scroll.contentOffset.y
+        let windowTop = view.bounds.height - highest + max(0, travel - y)
+        shade.frame = CGRect(x: 0, y: windowTop - ShadeView.height, width: view.bounds.width, height: ShadeView.height)
         header.view.transform = CGAffineTransform(translationX: 0, y: max(0, y - travel))
         fill.frame = CGRect(x: 0, y: max(travel, y), width: scroll.bounds.width, height: scroll.bounds.height + 600)
     }
 
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { pin() }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        // A swipe down stops hard at the lowest height, so nothing blank shows behind the window.
+        if placed && scrollView.contentOffset.y < 0 { scrollView.contentOffset.y = 0 }
+        pin()
+    }
 
     /// A flick rests at one of the heights; past the highest, the list scrolls freely.
     func scrollViewWillEndDragging(_ s: UIScrollView, withVelocity velocity: CGPoint,

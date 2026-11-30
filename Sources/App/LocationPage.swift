@@ -184,9 +184,12 @@ struct CarLocationPage: View {
             let heights: [SheetLevel: CGFloat] = trip == nil
                 ? [.low: 217, .middle: 327, .high: full - 1]
                 : [.middle: 390, .high: full + 5]
-            // The map ends under the window's top, so a centred pin stays in view.
+            // The map reaches down to the window's lowest height, so a swipe never shows a blank;
+            // its centre stays above wherever the window rests, so a centred pin stays in view.
+            let lowest = heights.values.min() ?? 217
             let behind = map
-                .padding(.bottom, heights[level == .low ? .low : .middle, default: 327] - 20)
+                .safeAreaPadding(.bottom, level == .low ? 0 : (heights[.middle] ?? lowest) - lowest)
+                .padding(.bottom, lowest - 20)
                 .ignoresSafeArea()
             ZStack(alignment: .top) {
                 Group {
