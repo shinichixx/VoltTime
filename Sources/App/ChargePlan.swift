@@ -59,7 +59,7 @@ enum ChargePlanner {
             let inReach = chargers.filter { c in
                 c.along > pos + 1 && c.along - pos + c.branch <= reach && !stops.contains { $0.id == c.id }
             }
-            guard stops.count < 8, let farthest = inReach.map(\.along).max() else {
+            guard stops.count < 20, let farthest = inReach.map(\.along).max() else {
                 // Nothing further: charging the last stop past the usual limit may still make it.
                 if var last = stops.last {
                     let need = target + (km - pos + branch) * perKm
@@ -91,8 +91,13 @@ enum ChargePlanner {
                           driving: seconds + extraKm / 50 * 3600, charging: waited, km: km + extraKm)
     }
 
-    /// DC CCS2 chargers within a few km of the route (one request for the route's whole area).
-    static func chargers(along line: MKPolyline, routeKm: Double, key: String) async throws -> [RouteCharger] {
+    private static let section = 150.0     // km of route per request
+    @MainActor private static var cache: [String: [RouteCharger]] = [:]
+
+    /// DC CCS2 chargers within a few km of the route, asked for in short sections (a long route in one
+    /// request times out). Sections already read are kept, so Retry carries on where it stopped.
+    @MainActor static func chargers(along line: MKPolyline, routeKm: Double, routeKey: String, key: String,
+                                    progress: (Int, Int) -> Void) async throws -> [RouteCharger] {
         let n = line.pointCount
         guard n > 1 else { return [] }
         let points = line.points()
@@ -103,13 +108,41 @@ enum ChargePlanner {
             if run - path[path.count - 1].km >= 0.5 || i == n - 1 { path.append((points[i], run)) }
         }
         let scale = run > 0 ? routeKm / run : 1
-        let r = line.boundingMapRect.insetBy(dx: -line.boundingMapRect.width * 0.02 - 90_000, dy: -line.boundingMapRect.height * 0.02 - 90_000)
-        let nw = MKMapPoint(x: r.minX, y: r.minY).coordinate, se = MKMapPoint(x: r.maxX, y: r.maxY).coordinate
+        let count = max(1, Int((run / section).rounded(.up)))
+        var found: [RouteCharger] = []
+        var seen = Set<String>()
+        for i in 0..<count {
+            progress(i + 1, count)
+            let part = path.filter { $0.km >= Double(i) * section - 1 && $0.km <= Double(i + 1) * section + 1 }
+            if part.isEmpty { continue }
+            let id = "\(routeKey)#\(i)"
+            var list = cache[id]
+            if list == nil {
+                let new: [RouteCharger]
+                do { new = try await read(part, scale: scale, key: key) }
+                catch {
+                    try Task.checkCancellation()
+                    new = try await read(part, scale: scale, key: key)     // once more
+                }
+                if cache.count > 100 { cache = [:] }
+                cache[id] = new
+                list = new
+            }
+            found += (list ?? []).filter { seen.insert($0.id).inserted }
+        }
+        return found
+    }
+
+    private static func read(_ path: [(at: MKMapPoint, km: Double)], scale: Double, key: String) async throws -> [RouteCharger] {
+        let at = path.map(\.at.coordinate)
+        let lats = at.map(\.latitude), lons = at.map(\.longitude)
+        let pad = 0.1     // degrees, about 11 km
         var c = URLComponents(string: "https://api.openchargemap.io/v3/poi/")!
-        c.queryItems = ["output": "json", "boundingbox": "(\(nw.latitude),\(nw.longitude)),(\(se.latitude),\(se.longitude))",
-                        "levelid": "3", "maxresults": "2000", "compact": "false", "verbose": "false"]
+        c.queryItems = ["output": "json",
+                        "boundingbox": "(\(lats.max()! + pad),\(lons.min()! - pad)),(\(lats.min()! - pad),\(lons.max()! + pad))",
+                        "levelid": "3", "maxresults": "500", "compact": "true", "verbose": "false"]
             .map { URLQueryItem(name: $0.key, value: $0.value) }
-        var req = URLRequest(url: c.url!, timeoutInterval: 30)
+        var req = URLRequest(url: c.url!, timeoutInterval: 25)
         req.setValue(key, forHTTPHeaderField: "X-API-Key")
         req.setValue("Teslar", forHTTPHeaderField: "User-Agent")
         let (data, resp) = try await URLSession.shared.data(for: req)

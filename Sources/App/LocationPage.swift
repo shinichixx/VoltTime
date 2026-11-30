@@ -104,10 +104,12 @@ enum ChargerSearch {
         return k.isEmpty ? nil : k
     }
 
-    static func nearby(_ co: CLLocationCoordinate2D, key: String) async throws -> [MapPlace] {
+    static let radiusKm = 5.0
+
+    static func nearby(_ co: CLLocationCoordinate2D, key: String) async throws -> [NearbyCharger] {
         var c = URLComponents(string: "https://api.openchargemap.io/v3/poi/")!
-        c.queryItems = ["output": "json", "latitude": "\(co.latitude)", "longitude": "\(co.longitude)", "distance": "100",
-                        "distanceunit": "KM", "maxresults": "40", "compact": "false", "verbose": "false"]
+        c.queryItems = ["output": "json", "latitude": "\(co.latitude)", "longitude": "\(co.longitude)", "distance": "\(radiusKm)",
+                        "distanceunit": "KM", "maxresults": "200", "compact": "false", "verbose": "false"]
             .map { URLQueryItem(name: $0.key, value: $0.value) }
         var req = URLRequest(url: c.url!, timeoutInterval: 30)
         req.setValue(key, forHTTPHeaderField: "X-API-Key")
@@ -118,34 +120,96 @@ enum ChargerSearch {
         guard status == 200, let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             throw APIError(message: "Open Charge Map didn't answer (\(status))")
         }
-        return list.compactMap { poi in
-            guard let a = poi["AddressInfo"] as? [String: Any],
-                  let la = (a["Latitude"] as? NSNumber)?.doubleValue, let lo = (a["Longitude"] as? NSNumber)?.doubleValue else { return nil }
-            let town = [a["AddressLine1"] as? String, a["Town"] as? String].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
-            let info = summary(poi["Connections"] as? [[String: Any]] ?? [])
-            return MapPlace(name: a["Title"] as? String ?? "Charger", detail: info.isEmpty ? town : info, lat: la, lon: lo)
+        let here = CLLocation(latitude: co.latitude, longitude: co.longitude)
+        return list.compactMap { poi -> NearbyCharger? in
+            func n(_ o: [String: Any], _ k: String) -> Double? { (o[k] as? NSNumber)?.doubleValue }
+            guard let a = poi["AddressInfo"] as? [String: Any], let la = n(a, "Latitude"), let lo = n(a, "Longitude") else { return nil }
+            if [100, 150, 200, 210].contains(Int(n(poi, "StatusTypeID") ?? 0)) { return nil }   // not there (any more)
+            let all = poi["Connections"] as? [[String: Any]] ?? []
+            let isDC: ([String: Any]) -> Bool = { n($0, "CurrentTypeID") == 30 || n($0, "LevelID") == 3 }
+            let dc = group(all.filter(isDC)), ac = group(all.filter { !isDC($0) })
+            guard dc != nil || ac != nil else { return nil }
+            let name = a["Title"] as? String ?? "Charger"
+            let operatorName = (poi["OperatorInfo"] as? [String: Any])?["Title"] as? String ?? ""
+            let town = [a["Town"] as? String, a["StateOrProvince"] as? String]
+                .compactMap { $0?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
+            let address = town.isEmpty ? (a["AddressLine1"] as? String ?? "") : town
+            return NearbyCharger(place: MapPlace(name: name, detail: address, lat: la, lon: lo),
+                                 km: here.distance(from: CLLocation(latitude: la, longitude: lo)) / 1000,
+                                 tesla: name.localizedCaseInsensitiveContains("tesla") || operatorName.localizedCaseInsensitiveContains("tesla"),
+                                 dc: dc, ac: ac)
         }
+        .filter { $0.km <= radiusKm + 0.05 }
+        .sorted { $0.km < $1.km }
     }
 
-    /// "DC 180 kW · CCS2 · 2 plugs" for the site's fastest connector.
-    private static func summary(_ list: [[String: Any]]) -> String {
+    /// The plugs of one current type at a site.
+    private static func group(_ list: [[String: Any]]) -> NearbyCharger.Group? {
+        guard !list.isEmpty else { return nil }
         func n(_ c: [String: Any], _ k: String) -> Double? { (c[k] as? NSNumber)?.doubleValue }
-        guard let best = list.max(by: { (n($0, "PowerKW") ?? 0) < (n($1, "PowerKW") ?? 0) }) else { return "" }
-        var out: [String] = []
-        let dc = n(best, "CurrentTypeID") == 30
-        if let kw = n(best, "PowerKW"), kw > 0 { out.append((dc ? "DC " : "AC ") + "\(Int(kw.rounded())) kW") }
-        else if dc { out.append("DC") }
-        switch Int(n(best, "ConnectionTypeID") ?? 0) {
-        case 33: out.append("CCS2")
-        case 32: out.append("CCS1")
-        case 25, 1036: out.append("Type 2")
-        case 2: out.append("CHAdeMO")
-        case 27, 30: out.append("Tesla")
-        default: break
+        var types: [String] = []
+        for c in list {
+            let t: String?
+            switch Int(n(c, "ConnectionTypeID") ?? 0) {
+            case 33: t = "CCS2"
+            case 32: t = "CCS1"
+            case 25, 1036: t = "Type 2"
+            case 1: t = "Type 1"
+            case 2: t = "CHAdeMO"
+            case 27, 30: t = "Tesla"
+            default: t = nil
+            }
+            if let t, !types.contains(t) { types.append(t) }
         }
-        let plugs = list.reduce(0) { $0 + Int(n($1, "Quantity") ?? 1) }
-        out.append(plugs == 1 ? "1 plug" : "\(plugs) plugs")
-        return out.joined(separator: " · ")
+        return NearbyCharger.Group(plugs: list.reduce(0) { $0 + max(1, Int(n($1, "Quantity") ?? 1)) },
+                                   kW: list.compactMap { n($0, "PowerKW") }.max() ?? 0,
+                                   types: types.joined(separator: " · "))
+    }
+}
+
+/// A charging site around the phone.
+struct NearbyCharger: Identifiable, Equatable {
+    struct Group: Equatable { var plugs: Int; var kW: Double; var types: String }
+    var place: MapPlace
+    var km: Double
+    var tesla: Bool
+    var dc: Group?
+    var ac: Group?
+    var id: String { place.id }
+}
+
+/// Which chargers the two zap buttons show (nil = all).
+enum ChargerSpeed { case dc, ac }
+
+/// Zap for DC, plug for AC, with the number of plugs when there's more than one; red for Tesla.
+struct ChargerPin: View {
+    let dc: Bool
+    let tesla: Bool
+    let plugs: Int
+    var body: some View {
+        let colour = tesla ? Color(red: 1.0, green: 0.23, blue: 0.23) : Color(white: 0.51)
+        VStack(spacing: 0) {
+            HStack(spacing: 3) {
+                Image(systemName: dc ? "bolt.fill" : "powerplug.fill").font(.system(size: 11, weight: .bold))
+                if plugs > 1 { Text("\(plugs)").font(.app(size: 11.5, weight: .semibold)) }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20)
+            .background(Capsule().fill(colour))
+            PinTail().fill(colour).frame(width: 14, height: 7).padding(.top, -2)
+        }
+        .fixedSize()
+    }
+}
+
+private struct PinTail: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.midX, y: r.maxY))
+        p.closeSubpath()
+        return p
     }
 }
 
@@ -212,7 +276,11 @@ struct CarLocationPage: View {
     @State private var query = ""
     @State private var results: [MapPlace] = []
     @State private var searching = false
-    @State private var chargers: [MapPlace] = []
+    @State private var chargers: [NearbyCharger] = []
+    @State private var speed: ChargerSpeed?
+    @State private var progress = ""
+    @State private var planFailed = false
+    @State private var attempt = 0
     @State private var chargersFor = ""
     @State private var chargerNote: String?
     @State private var asking: MapPlace?
@@ -293,16 +361,24 @@ struct CarLocationPage: View {
         .onAppear { phone.start(); if let co = coord { camera = region(co) } }
         .onDisappear { phone.stop() }
         .onChange(of: "\(c.lat ?? 0),\(c.lon ?? 0)") { _, _ in
-            if trip == nil && !onPhone, let co = coord { camera = region(co) }
+            if trip == nil && tab == .recents && !onPhone, let co = coord { camera = region(co) }
         }
         .task { await recents.sync() }
-        .task(id: tab == .charging ? String(format: "%.2f,%.2f", c.lat ?? 0, c.lon ?? 0) : "") { await loadChargers() }
+        .task(id: tab == .charging ? here.map { String(format: "%.2f,%.2f", $0.latitude, $0.longitude) } ?? "" : "") { await loadChargers() }
+        .onChange(of: tab) { _, t in
+            guard trip == nil else { return }
+            if t == .charging, let co = here {
+                withAnimation { camera = .region(MKCoordinateRegion(center: co, latitudinalMeters: 10_000, longitudinalMeters: 10_000)) }
+            } else if let co = coord {
+                withAnimation { camera = region(co) }
+            }
+        }
         .task(id: query) { await search() }
         .task(id: "\(trip?.id ?? "")|\(when?.timeIntervalSince1970 ?? 0)|\(byArrival)") { await loadRoute() }
         .onChange(of: typing) { _, on in if on { level = .high } }
         .onChange(of: level) { _, l in if l == .low { typing = false } }
         .task(id: climbKey) { await loadClimb() }
-        .task(id: chargerKey) { await loadRouteChargers() }
+        .task(id: "\(chargerKey)|\(attempt)") { await loadRouteChargers() }
         .fullScreenCover(isPresented: $scheduling) {
             SchedulePage(when: $when, byArrival: $byArrival, travel: route?.expectedTravelTime ?? 0)
                 .preferredColorScheme(.dark)
@@ -344,8 +420,14 @@ struct CarLocationPage: View {
             }
             if let route { MapPolyline(route.polyline).stroke(Color(red: 0.07, green: 0.33, blue: 0.75), lineWidth: 7) }
             if tab == .charging && trip == nil {
-                ForEach(chargers) { p in
-                    Marker(p.name, systemImage: "bolt.fill", coordinate: p.coordinate).tint(TSurface.green)
+                ForEach(shownChargers) { s in
+                    if let g = group(s) {
+                        Annotation("", coordinate: s.place.coordinate, anchor: .bottom) {
+                            ChargerPin(dc: speed != .ac && s.dc != nil, tesla: s.tesla, plugs: g.plugs)
+                                .onTapGesture { openTrip(s.place) }
+                                .accessibilityLabel(s.place.name)
+                        }
+                    }
                 }
             }
             if trip != nil, let plan {
@@ -458,13 +540,13 @@ struct CarLocationPage: View {
 
     private func openTrip(_ p: MapPlace) {
         typing = false; query = ""
-        route = nil; climb = nil; settingEnergy = false; settingArrival = false; arriveTarget = 10; onRoute = nil; onRouteKey = ""; planNote = nil; routeNote = nil; when = nil; byArrival = false; departSoc = nil
+        route = nil; climb = nil; settingEnergy = false; settingArrival = false; arriveTarget = 10; onRoute = nil; onRouteKey = ""; planNote = nil; planFailed = false; routeNote = nil; when = nil; byArrival = false; departSoc = nil
         trip = p; level = .middle
         withAnimation { camera = region(p.coordinate) }
     }
 
     private func closeTrip() {
-        trip = nil; route = nil; climb = nil; settingEnergy = false; settingArrival = false; onRoute = nil; onRouteKey = ""; planNote = nil; level = .middle
+        trip = nil; route = nil; climb = nil; settingEnergy = false; settingArrival = false; onRoute = nil; onRouteKey = ""; planNote = nil; planFailed = false; level = .middle
         if let co = coord { withAnimation { camera = region(co) } }
     }
 
@@ -547,16 +629,18 @@ struct CarLocationPage: View {
     private var chargerKey: String { needsStops ? climbKey : "" }
 
     private func loadRouteChargers() async {
-        planNote = nil
+        planNote = nil; planFailed = false; progress = ""
         let key = chargerKey
         guard !key.isEmpty, key != onRouteKey, let route else { return }
         guard let apiKey = ChargerSearch.key else { planNote = "Add your Open Charge Map key in Menu › Connection to plan charging stops"; return }
         do {
-            let found = try await ChargePlanner.chargers(along: route.polyline, routeKm: route.distance / 1000, key: apiKey)
+            let found = try await ChargePlanner.chargers(along: route.polyline, routeKm: route.distance / 1000, routeKey: key, key: apiKey) { i, n in
+                if !Task.isCancelled { progress = n > 1 ? " \(i) of \(n)" : "" }
+            }
             if Task.isCancelled || key != chargerKey { return }
             onRoute = found; onRouteKey = key
         } catch {
-            if !Task.isCancelled { planNote = error.localizedDescription }
+            if !Task.isCancelled { planFailed = true; planNote = (error as? APIError)?.message }
         }
     }
 
@@ -653,8 +737,15 @@ struct CarLocationPage: View {
             .padding(.horizontal, 30).padding(.top, 12)
             if let routeNote { note(routeNote) }
             if needsStops {
-                if let planNote { note(planNote) }
-                else if onRouteKey != chargerKey { note("Finding chargers on the way…") }
+                if planFailed {
+                    HStack(spacing: 4) {
+                        Text((planNote ?? "Couldn't load chargers") + " ·").foregroundStyle(TeslaDark.rowLabel)
+                        Button("Retry") { attempt += 1 }.buttonStyle(.plain).foregroundStyle(blue)
+                    }
+                    .font(.app(size: 12)).multilineTextAlignment(.center).padding(.horizontal, 30).padding(.top, 24)
+                }
+                else if let planNote { note(planNote) }
+                else if onRouteKey != chargerKey { note("Finding chargers on the way…" + progress) }
                 else if plan == nil { note("No suitable charger found on the way") }
             }
         }
@@ -753,7 +844,102 @@ struct CarLocationPage: View {
 
     // MARK: Sheet
 
-    private var searchHeader: some View {
+    @ViewBuilder private var searchHeader: some View {
+        if tab == .charging { chargerHeader } else { navigateHeader }
+    }
+
+    private var chargerHeader: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Capsule().fill(Color(white: 0.28)).frame(width: 100, height: 4).frame(maxWidth: .infinity).padding(.top, 10)
+            HStack {
+                Text("Nearby Chargers").font(.app(size: 16, weight: .semibold)).foregroundStyle(.white)
+                Spacer()
+                Button { speed = nil; tab = .recents; level = .middle } label: {
+                    Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 44, height: 34).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Close")
+                .padding(.trailing, -15)
+            }
+            .padding(.top, 13)
+            HStack(spacing: 15) {
+                zaps(3, .dc, width: 78)
+                zaps(1, .ac, width: 57)
+            }
+            .padding(.top, 21).padding(.bottom, 18)
+        }
+        .padding(.horizontal, 30)
+    }
+
+    private func zaps(_ count: Int, _ value: ChargerSpeed, width: CGFloat) -> some View {
+        let on = speed == value
+        return Button { speed = on ? nil : value } label: {
+            HStack(spacing: 1) {
+                ForEach(0..<count, id: \.self) { _ in Image(systemName: "bolt.fill") }
+            }
+            .font(.system(size: 12, weight: .bold)).foregroundStyle(on ? .white : Color(white: 0.55))
+            .frame(width: width, height: 30)
+            .background(RoundedRectangle(cornerRadius: 5).fill(on ? Color(white: 0.18) : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(white: 0.18), lineWidth: on ? 0 : 2))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(value == .dc ? "DC chargers" : "AC chargers")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private var shownChargers: [NearbyCharger] {
+        chargers.filter { speed == nil || (speed == .dc ? $0.dc != nil : $0.ac != nil) }
+    }
+
+    /// The plugs a row and pin describe: AC when filtering AC, otherwise DC if the site has any.
+    private func group(_ s: NearbyCharger) -> NearbyCharger.Group? {
+        speed == .ac ? s.ac : (s.dc ?? s.ac)
+    }
+
+    @ViewBuilder private func chargerRow(_ s: NearbyCharger) -> some View {
+        if let g = group(s) {
+            let dc = speed != .ac && s.dc != nil
+            let grey = Color(white: 0.55)
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 12) {
+                    Button { openTrip(s.place) } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(s.place.name).font(.app(size: 13, weight: .semibold)).foregroundStyle(.white)
+                            if !s.place.detail.isEmpty { Text(s.place.detail) }
+                            Text(s.tesla ? (dc ? "Tesla Supercharger" : "Destination Charger") : g.types)
+                        }
+                        .font(.app(size: 12, weight: .medium)).foregroundStyle(grey).lineLimit(1)
+                        .padding(.top, 17)
+                        .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    VStack(alignment: .trailing, spacing: 5) {
+                        Button { asking = s.place } label: {
+                            VStack(spacing: 3) {
+                                ChargerPin(dc: dc, tesla: s.tesla, plugs: g.plugs)
+                                Text(String(format: s.km < 10 ? "%.1f km" : "%.0f km", s.km))
+                                    .font(.app(size: 10.5, weight: .semibold)).foregroundStyle(.white)
+                            }
+                            .frame(width: 50, height: 50)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(Color(white: 0.18)))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Send \(s.place.name) to the vehicle")
+                        if g.kW > 0 {
+                            Text("\(Int(g.kW.rounded())) kW max").font(.app(size: 12, weight: .medium)).foregroundStyle(grey).fixedSize()
+                        }
+                    }
+                    .padding(.top, 15)
+                }
+                Rectangle().fill(Color(white: 0.17)).frame(height: 1)
+            }
+            .padding(.horizontal, 30)
+        }
+    }
+
+    private var navigateHeader: some View {
         VStack(spacing: 0) {
             Capsule().fill(Color(white: 0.28)).frame(width: 100, height: 4).padding(.top, 10)
             NavigateField(query: $query, typing: $typing)
@@ -785,7 +971,7 @@ struct CarLocationPage: View {
     }
 
     @ViewBuilder private var list: some View {
-        if !query.isEmpty {
+        if !query.isEmpty && tab == .recents {
             if results.isEmpty { note(searching ? "Searching…" : "No places found") }
             ForEach(results) { row($0) }
         } else if tab == .recents {
@@ -799,11 +985,8 @@ struct CarLocationPage: View {
             }
         } else {
             if let chargerNote { note(chargerNote) }
-            if !chargers.isEmpty {
-                header("Nearby")
-                ForEach(chargers) { row($0) }
-                Text("Data: Open Charge Map").font(.app(size: 11)).foregroundStyle(TeslaDark.dim).padding(.top, 14)
-            }
+            else if !chargers.isEmpty && shownChargers.isEmpty { note(speed == .dc ? "No DC chargers within 5 km" : "No AC chargers within 5 km") }
+            ForEach(shownChargers) { chargerRow($0) }
         }
     }
 
@@ -868,23 +1051,24 @@ struct CarLocationPage: View {
 
     // MARK: Data
 
+    /// Where "nearby" is: the phone, or the vehicle when the phone's position isn't available.
+    private var here: CLLocationCoordinate2D? { phone.coordinate ?? coord }
+
     private func loadChargers() async {
         guard tab == .charging else { return }
         guard let key = ChargerSearch.key else {
             chargers = []; chargerNote = "Add your Open Charge Map API key: ☰ › Connection › Open Charge Map"; return
         }
-        guard let co = coord else { chargerNote = "No vehicle position yet"; return }
+        guard let co = here else { chargerNote = "No position yet"; return }
         let at = String(format: "%.2f,%.2f", co.latitude, co.longitude)
         if at == chargersFor && !chargers.isEmpty { chargerNote = nil; return }
         chargerNote = chargers.isEmpty ? "Finding chargers…" : nil
         do {
             let found = try await ChargerSearch.nearby(co, key: key)
-            let here = CLLocation(latitude: co.latitude, longitude: co.longitude)
-            chargers = found.sorted {
-                here.distance(from: CLLocation(latitude: $0.lat, longitude: $0.lon)) < here.distance(from: CLLocation(latitude: $1.lat, longitude: $1.lon))
-            }
+            if Task.isCancelled { return }
+            chargers = found
             chargersFor = at
-            chargerNote = chargers.isEmpty ? "No chargers listed within 100 km" : nil
+            chargerNote = found.isEmpty ? "No chargers listed within 5 km" : nil
         } catch {
             if !Task.isCancelled { chargerNote = error.localizedDescription }
         }
