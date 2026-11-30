@@ -101,8 +101,10 @@ final class VehicleHistory: ObservableObject {
     @Published private(set) var limit: Double? = UserDefaults.standard.object(forKey: "car.limitLatest") as? Double
 
     private let cal = Calendar.current
-    private var todayRead: Date?
-    private var inFlight: Set<String> = []
+    private var syncedAt: Date?
+    private var syncing = false
+
+    nonisolated static var openFile: URL { AppData.support.appendingPathComponent("vehicle-today.plist") }
 
     nonisolated static var file: URL { AppData.support.appendingPathComponent("vehicle-history.plist") }
 
@@ -117,14 +119,21 @@ final class VehicleHistory: ObservableObject {
             for (k, v) in saved { if let day = VehicleDay(packed: v) { out[k] = day } }
             days = out
         }
+        if let d = try? Data(contentsOf: Self.openFile), let saved = try? PropertyListDecoder().decode([String: Data].self, from: d) {
+            for (k, v) in saved where days[k] == nil {
+                if var day = VehicleDay(packed: v) { day.complete = false; days[k] = day }
+            }
+        }
     }
 
     private func key(_ d: Date) -> String { EnergyStore.keyFormatter.string(from: d) }
     func day(_ d: Date) -> VehicleDay? { days[key(cal.startOfDay(for: d))] }
 
     private func save() {
-        let keep = days.filter { $0.value.complete }.mapValues { $0.packed() }
-        if let d = try? PropertyListEncoder().encode(keep) { try? d.write(to: Self.file, options: .atomic) }
+        for (file, done) in [(Self.file, true), (Self.openFile, false)] {
+            let keep = days.filter { $0.value.complete == done }.mapValues { $0.packed() }
+            if let d = try? PropertyListEncoder().encode(keep) { DiskWriter.write(d, to: file) }
+        }
     }
 
     /// Restore from a backup: adds the days this phone doesn't have (or has in less detail). Returns how many.
@@ -141,14 +150,17 @@ final class VehicleHistory: ObservableObject {
         return n
     }
 
-    /// Each time the app opens: today's battery % and the latest charge limit (finished days stay as saved).
+    /// Each time the app opens: the latest charge limit, and anything since the last update.
     func refreshToday() async {
-        guard let t = TessieClient.configured(),
-              let vin = UserDefaults.standard.string(forKey: TessieClient.vinKey), !vin.isEmpty else { return }
+        guard let (t, vin) = account() else { return }
         await readLimit(t, vin)
-        let today = cal.startOfDay(for: Date())
-        let tomorrow = cal.date(byAdding: .day, value: 1, to: today) ?? today
-        await fill(t, vin, minutes: 5, from: today, to: tomorrow)
+        await sync()
+    }
+
+    private func account() -> (TessieClient, String)? {
+        guard let t = TessieClient.configured(),
+              let vin = UserDefaults.standard.string(forKey: TessieClient.vinKey), !vin.isEmpty else { return nil }
+        return (t, vin)
     }
 
     // MARK: Reading what's saved
@@ -218,62 +230,83 @@ final class VehicleHistory: ObservableObject {
 
     // MARK: Fetching from Tessie
 
-    /// Makes sure the period on screen is read: Day at 5 minutes; Week / Month / Custom at 15; Year / Lifetime hourly.
-    /// Saved days aren't read again; today is topped up at most once a minute.
+    /// The Vehicle view: saved days are shown as they are; only newer readings are fetched.
     func ensure(_ period: ImpactPeriod, _ range: PeriodRange) async {
-        guard let t = TessieClient.configured(),
-              let vin = UserDefaults.standard.string(forKey: TessieClient.vinKey), !vin.isEmpty else {
+        guard let (t, vin) = account() else {
             message = "Add your Tessie token in Settings to see the vehicle's use."
             return
         }
         message = nil
         await readLimit(t, vin)
-        let minutes = period == .day ? 5 : ((period == .year || period == .lifetime) ? 60 : 15)
-        let today = cal.startOfDay(for: Date())
-        let end = min(range.end, cal.date(byAdding: .day, value: 1, to: today) ?? range.end)
-        await fill(t, vin, minutes: minutes, from: cal.startOfDay(for: range.start), to: end)
+        Task { await sync() }   // not cancelled by swiping to another period
     }
 
-    /// Reads whatever of [start, end) isn't saved yet: nothing for saved finished days, today at most once a minute.
-    private func fill(_ t: TessieClient, _ vin: String, minutes: Int, from rangeStart: Date, to end: Date) async {
-        let today = cal.startOfDay(for: Date())
-        var start = rangeStart
-        // Skip saved days at the front and back; read the stretch in between in one go.
-        func needs(_ d: Date) -> Bool {
-            if d >= today { return todayRead.map { Date().timeIntervalSince($0) > 60 } ?? true || (days[key(d)]?.minutes ?? 99) > minutes }
-            guard let have = days[key(d)] else { return true }
-            return !have.complete || have.minutes > minutes   // a day read before it was over is read again once
-        }
-        while start < end, !needs(start) { start = cal.date(byAdding: .day, value: 1, to: start) ?? end }
-        var last = cal.date(byAdding: .day, value: -1, to: end) ?? start
-        while last > start, !needs(last) { last = cal.date(byAdding: .day, value: -1, to: last) ?? start }
-        guard start < end, needs(start) else { return }
-        let stop = cal.date(byAdding: .day, value: 1, to: last) ?? end
-        let tag = "\(key(start))|\(key(stop))|\(minutes)"
-        guard !inFlight.contains(tag) else { return }
-        inFlight.insert(tag)
+    /// 1) Readings since the last one saved. 2) Older history not yet on the phone, newest first, down to the
+    /// first charge or drive Tessie has. Both resume where they stopped.
+    func sync(redownload: Bool = false) async {
+        guard let (t, vin) = account(), !syncing else { return }
+        if !redownload, let s = syncedAt, Date().timeIntervalSince(s) < 60 { return }
+        syncing = true
         loading = true
-        defer { loading = false; inFlight.remove(tag) }
-
-        // Up to ~2,500 readings per request.
-        let chunk = TimeInterval(minutes * 60 * 2500)
-        var from = start
+        defer { syncing = false; loading = false }
+        let today = cal.startOfDay(for: Date())
+        if redownload {
+            SyncMark.set("vehicle.oldest", nil)
+            UserDefaults.standard.set(true, forKey: "sync.vehicle.redo")
+        }
         do {
-            while from < stop {
-                let to = min(stop, from.addingTimeInterval(chunk))
-                // A little either side, so the first and last slots have a reading to compare with.
-                let states = try await t.history(vin, from: from.addingTimeInterval(-Double(minutes) * 60 * 3),
-                                                 to: min(Date(), to.addingTimeInterval(Double(minutes) * 60 * 3)),
-                                                 interval: minutes * 60)
-                let samples = states.compactMap(VehicleSample.init).sorted { $0.t < $1.t }
-                build(samples, from: from, to: to, minutes: minutes)
+            // Forward, from the slot of the last reading.
+            let mark = SyncMark.get("vehicle")
+            var from = today
+            if let mark { from = Date(timeIntervalSince1970: (mark.timeIntervalSince1970 / 300).rounded(.down) * 300) }
+            let now = Date()
+            while from < now {
+                let to = min(now, from.addingTimeInterval(Self.chunk))
+                if let last = try await read(t, vin, from: from, to: to) { SyncMark.set("vehicle", last) }
                 from = to
+                save()
             }
-            if stop > today { todayRead = Date() }
-            save()
+            if SyncMark.get("vehicle") == nil { SyncMark.set("vehicle", today) }
+            syncedAt = Date()
+            message = nil
+            // Backward: once.
+            await ChargeLog.shared.sync()
+            if let first = ChargeLog.shared.firstRecord {
+                let start = cal.startOfDay(for: first)
+                let redo = UserDefaults.standard.bool(forKey: "sync.vehicle.redo")
+                var end = SyncMark.get("vehicle.oldest") ?? today
+                while end > start {
+                    let begin = max(start, cal.startOfDay(for: end.addingTimeInterval(-Self.chunk + 86_400)))
+                    var needed = redo
+                    var d = begin
+                    while d < end && !needed {
+                        if let have = days[key(d)] { needed = !have.complete || have.minutes > 5 } else { needed = true }
+                        d = cal.date(byAdding: .day, value: 1, to: d) ?? end
+                    }
+                    if needed { _ = try await read(t, vin, from: begin, to: end) }
+                    end = begin
+                    SyncMark.set("vehicle.oldest", end)
+                    if needed { save() }
+                }
+                UserDefaults.standard.removeObject(forKey: "sync.vehicle.redo")
+                SyncMark.set("vehicle.ok", Date())
+            }
         } catch {
             message = error.localizedDescription
         }
+    }
+
+    /// Up to ~2,500 readings per request.
+    private static let chunk: TimeInterval = 5 * 60 * 2500
+
+    /// Reads [from, to) at 5 minutes into the saved days; returns the time of the newest reading.
+    private func read(_ t: TessieClient, _ vin: String, from: Date, to: Date) async throws -> Date? {
+        // An hour either side, so the first and last slots have a reading to compare with.
+        let states = try await t.history(vin, from: from.addingTimeInterval(-3600),
+                                         to: min(Date(), to.addingTimeInterval(3600)), interval: 300)
+        let samples = states.compactMap(VehicleSample.init).sorted { $0.t < $1.t }
+        build(samples, from: from, to: to, minutes: 5)
+        return samples.last { $0.t >= from && $0.t < to }?.t
     }
 
     /// Latest charge limit, from Tessie's cached state (doesn't wake the car); once every 10 minutes.
@@ -329,15 +362,30 @@ final class VehicleHistory: ObservableObject {
             }
         }
         let today = cal.startOfDay(for: Date())
+        let newest = s.last?.t ?? from
         var d = cal.startOfDay(for: from)
         while d < to {
             let k = key(d)
-            var day = built[k] ?? VehicleDay(minutes: minutes)
-            day.complete = d < today && (cal.date(byAdding: .day, value: 1, to: d).map { Date().timeIntervalSince($0) > 600 } ?? false)
-            // A finer day already saved stays (a Week read never replaces a Day read).
-            if let have = days[k], have.minutes < minutes, d < today { } else { days[k] = day }
-            guard let n = cal.date(byAdding: .day, value: 1, to: d) else { break }
-            d = n
+            guard let next = cal.date(byAdding: .day, value: 1, to: d) else { break }
+            // Finished: the day is over and either a later reading arrived or it is more than a day old.
+            let done = d < today && (newest >= next || to >= next)
+            if var day = built[k] {
+                if from > d, let have = days[k] {   // read from part-way: keep the earlier slots
+                    let n = min(day.count, Int(from.timeIntervalSince(d) / step))
+                    for i in 0..<day.count {
+                        let j = i * day.minutes / have.minutes
+                        let share = Float(day.minutes) / Float(have.minutes)
+                        if i < n { day.soc[i] = have.soc[j]; day.drive[i] = have.drive[j] * share; day.idle[i] = have.idle[j] * share }
+                    }
+                }
+                day.complete = done
+                // A finished finer day is never replaced by a coarser one.
+                if let have = days[k], have.complete, have.minutes < minutes { } else { days[k] = day }
+            } else if done, var have = days[k], !have.complete {
+                have.complete = true
+                days[k] = have
+            }
+            d = next
         }
     }
 }

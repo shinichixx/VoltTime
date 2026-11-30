@@ -54,6 +54,20 @@ struct DayCurve {
         for i in 0..<n { car[i] = next() }
     }
 
+    /// The same energy in other slot lengths: split evenly into finer ones, added up into coarser ones.
+    func resampled(_ m: Int) -> DayCurve {
+        guard m != minutes else { return self }
+        var out = DayCurve(minutes: m)
+        let series: [WritableKeyPath<DayCurve, [Float]>] = [\.solar, \.imp, \.exp, \.car]
+        for s in series {
+            for i in 0..<out.count {
+                if m < minutes { out[keyPath: s][i] = self[keyPath: s][i * m / minutes] * Float(m) / Float(minutes) }
+                else { let n = m / minutes; out[keyPath: s][i] = self[keyPath: s][(i * n)..<((i + 1) * n)].reduce(0, +) }
+            }
+        }
+        return out
+    }
+
     var isEmpty: Bool { solar.allSatisfy { $0 == 0 } && imp.allSatisfy { $0 == 0 } && car.allSatisfy { $0 == 0 } }
 
     /// Every slot's split (solar serves the house first, the car gets what's left, the rest is exported).

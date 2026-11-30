@@ -194,9 +194,10 @@ struct ContentView: View {
             S3XYLink.shared.start()   // cell balance from the S3XY Commander while Teslar is open
             await home.refresh()
             await energy.refresh()   // tops up the saved energy so Impact / Energy open instantly
-            await VehicleHistory.shared.refreshToday()   // today's Charge Level and the latest charge limit
+            await ChargeLog.shared.sync()
             await Task.detached(priority: .utility) { Snapshots.takeDailyIfNeeded() }.value
             await BackupReminder.apply()
+            await VehicleHistory.shared.refreshToday()   // new Charge Level readings and the latest charge limit
         }
         .onChange(of: phase) { old, p in
             if p == .background { S3XYLink.shared.stop() }
@@ -207,8 +208,9 @@ struct ContentView: View {
             if old == .background {   // opened again from the background: top up, and the day's local copy
                 Task {
                     await energy.refresh()
-                    await VehicleHistory.shared.refreshToday()
+                    await ChargeLog.shared.sync()
                     await Task.detached(priority: .utility) { Snapshots.takeDailyIfNeeded() }.value
+                    await VehicleHistory.shared.refreshToday()
                 }
             }
         }

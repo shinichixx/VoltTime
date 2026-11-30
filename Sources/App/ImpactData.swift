@@ -122,20 +122,29 @@ final class EnergyStore: ObservableObject {
             curves = c
             firstDay = f.first.flatMap { Self.keyFormatter.date(from: $0) }
         }
+        // The day still being filled at the last update (today, or an earlier day not yet finished).
+        if let d = try? Data(contentsOf: Self.openURL), let open = StoreFile.curves(from: d) {
+            for (k, c) in open where curves[k] == nil { curves[k] = c; unfinished.insert(k) }
+        }
     }
+
+    nonisolated static var openURL: URL { AppData.support.appendingPathComponent("energy-today.plist") }
+    /// Days not yet complete: kept in their own file, never in backups.
+    private var unfinished: Set<String> = []
 
     private func key(_ d: Date) -> String { Self.keyFormatter.string(from: d) }
     private var todayKey: String { key(Date()) }
 
     private func save() {
         let today = todayKey
-        var days: [String: Data] = [:]
-        for (k, c) in curves where k < today { days[k] = c.packed() }   // finished days only
+        var days: [String: Data] = [:], open: [String: Data] = [:]
+        for (k, c) in curves {
+            if k < today && !unfinished.contains(k) { days[k] = c.packed() } else { open[k] = c.packed() }
+        }
         let enc = PropertyListEncoder()
         enc.outputFormat = .binary
-        guard let d = try? enc.encode(StoreFile(first: firstDay.map { key($0) }, days: days)) else { return }
-        try? FileManager.default.createDirectory(at: Self.supportDir, withIntermediateDirectories: true)
-        try? d.write(to: Self.fileURL, options: .atomic)
+        if let d = try? enc.encode(StoreFile(first: firstDay.map { key($0) }, days: days)) { DiskWriter.write(d, to: Self.fileURL) }
+        if let d = try? enc.encode(StoreFile(first: nil, days: open)) { DiskWriter.write(d, to: Self.openURL) }
     }
 
     // MARK: Reading
@@ -191,6 +200,7 @@ final class EnergyStore: ObservableObject {
                 added += 1
             }
             curves[k] = c
+            unfinished.remove(k)
             flowCache[k] = nil
             ValueBook.forget(k)
         }
@@ -204,31 +214,37 @@ final class EnergyStore: ObservableObject {
 
     // MARK: Refresh
 
-    /// Fetches only what isn't on the phone yet: today, yesterday (may have been partial), any missing days, and
-    /// recent days saved coarser than 5-minute (upgraded while HA still has the detail).
-    func refresh(minAge: TimeInterval = 60) async {
+    /// Reads only what came after the last successful update. The first time (or `redownload`) reads all of
+    /// Home Assistant's history, a month at a time; an interrupted read carries on where it stopped.
+    func refresh(minAge: TimeInterval = 60, redownload: Bool = false) async {
         guard let ha = HAClient.configured() else {
             message = "Set up Home Assistant first: My Home → Settings → Connection."
             return
         }
-        if let lastRefresh, Date().timeIntervalSince(lastRefresh) < minAge { return }
+        if !redownload, let lastRefresh, Date().timeIntervalSince(lastRefresh) < minAge { return }
         guard !loading else { return }
         loading = true
         defer { loading = false }
 
+        if redownload {
+            SyncMark.set("energy", nil)
+            SyncMark.set("energy.redo", Date())
+        }
         await refreshLive(ha)
 
         do {
             let ws = try await HAWebSocket.connect(ha)
             defer { ws.close() }
 
-            if firstDay == nil {
+            let redo = SyncMark.get("energy.redo") != nil
+            if firstDay == nil || redo {
                 let monthly = try await ws.statistics([ImpactStat.solar, ImpactStat.imp], start: date(2024, 1, 1), end: Date(), period: "month")
                 guard let first = monthly.values.flatMap({ $0.map(\.start) }).min() else {
                     message = "No energy history in Home Assistant yet."
                     return
                 }
-                firstDay = cal.startOfDay(for: first)
+                let found = cal.startOfDay(for: first)
+                firstDay = min(found, firstDay ?? found)
             }
             guard let firstDay else { return }
 
@@ -236,34 +252,40 @@ final class EnergyStore: ObservableObject {
             let yesterday = cal.date(byAdding: .day, value: -1, to: today) ?? today
             let recent = max(firstDay, cal.date(byAdding: .day, value: -9, to: today) ?? today)
 
-            // Earliest day that needs (re)fetching.
-            var from = yesterday
-            var d = firstDay
-            while d < yesterday {
-                let c = curves[key(d)]
-                if c == nil || (d >= recent && c!.minutes > 5) { from = d; break }
-                d = cal.date(byAdding: .day, value: 1, to: d) ?? yesterday
+            let from: Date
+            if let mark = SyncMark.get("energy") {
+                // Half an hour back, for figures Home Assistant was still adding up.
+                let t = mark.addingTimeInterval(-1800)
+                from = max(firstDay, Date(timeIntervalSince1970: (t.timeIntervalSince1970 / 3600).rounded(.down) * 3600))
+            } else if redo {
+                from = firstDay
+            } else {
+                // First time on this build: the earliest day missing, unfinished or still available in finer steps.
+                var f = yesterday
+                var d = firstDay
+                while d < yesterday {
+                    let c = curves[key(d)]
+                    if c == nil || (d >= recent && c!.minutes > 5) { f = d; break }
+                    d = cal.date(byAdding: .day, value: 1, to: d) ?? yesterday
+                }
+                from = max(f, firstDay)
             }
-            from = max(from, firstDay)
 
-            var fresh: [String: DayCurve] = [:]
             var chunk = from
             while chunk < recent {   // older days: hourly, a month at a time
                 let next = min(cal.date(byAdding: .month, value: 1, to: chunk) ?? recent, recent)
-                for (k, c) in try await fetch(ws, chunk, next, period: "hour") { fresh[k] = c }
+                apply(try await fetch(ws, chunk, next, period: "hour"), from: chunk, to: next)
+                SyncMark.set("energy", next)
+                save()
                 chunk = next
             }
-            for (k, c) in try await fetch(ws, max(from, recent), Date(), period: "5minute") { fresh[k] = c }
-
-            var updated = curves   // changed in one go, so the pages redraw once
-            for (k, c) in fresh {
-                // Keep an existing day that has more detail than the new copy.
-                if let old = updated[k], old.minutes < c.minutes { continue }
-                updated[k] = c
-                flowCache[k] = nil
-                ValueBook.forget(k)
-            }
-            curves = updated
+            let start = max(from, recent)
+            let fresh = try await fetch(ws, start, Date(), period: "5minute")
+            apply(fresh, from: start, to: Date())
+            // The mark moves only as far as the data that actually arrived.
+            if let last = latestSlot(fresh) { SyncMark.set("energy", last) } else if SyncMark.get("energy") == nil { SyncMark.set("energy", start) }
+            SyncMark.set("energy.redo", nil)
+            SyncMark.set("energy.ok", Date())
             lastRefresh = Date()
             message = nil
             save()
@@ -272,6 +294,44 @@ final class EnergyStore: ObservableObject {
                 ? "Couldn't load energy history: \(error.localizedDescription)"
                 : "Showing saved data. Couldn't update: \(error.localizedDescription)"
         }
+    }
+
+    /// Start of the newest slot with energy in it.
+    private func latestSlot(_ fresh: [String: DayCurve]) -> Date? {
+        guard let k = fresh.keys.max(), let c = fresh[k], let day = Self.keyFormatter.date(from: k) else { return nil }
+        let i = (0..<c.count).last { c.solar[$0] + c.imp[$0] + c.exp[$0] + c.car[$0] > 0 } ?? 0
+        return day.addingTimeInterval(Double(i * c.minutes * 60))
+    }
+
+    /// Puts a read of [from, to) into the saved days. A day read from part-way keeps its earlier slots;
+    /// finer saved detail is never replaced by a coarser copy.
+    private func apply(_ fresh: [String: DayCurve], from: Date, to: Date) {
+        var updated = curves   // changed in one go, so the pages redraw once
+        for (k, c) in fresh {
+            guard let day = Self.keyFormatter.date(from: k) else { continue }
+            let partFrom = from.timeIntervalSince(day)   // > 0: the read began during this day
+            if let old = updated[k], partFrom > 0 {
+                if old.minutes < c.minutes, !unfinished.contains(k) { continue }
+                var merged = old.resampled(min(old.minutes, c.minutes))
+                let new = c.minutes > merged.minutes ? c.resampled(merged.minutes) : c
+                let i0 = min(merged.count, Int(partFrom) / (merged.minutes * 60))
+                for i in i0..<merged.count {
+                    merged.solar[i] = new.solar[i]; merged.imp[i] = new.imp[i]
+                    merged.exp[i] = new.exp[i]; merged.car[i] = new.car[i]
+                }
+                updated[k] = merged
+            } else {
+                if let old = updated[k], old.minutes < c.minutes, !unfinished.contains(k) { continue }
+                updated[k] = c
+            }
+            flowCache[k] = nil
+            ValueBook.forget(k)
+        }
+        // Days wholly behind this read are finished; the day it ends in is not.
+        let end = key(to)
+        for k in unfinished where k < end { unfinished.remove(k) }
+        if cal.startOfDay(for: to) != to { unfinished.insert(end) }
+        curves = updated
     }
 
     /// Statistics rows -> per-day curves in 5-minute or hourly slots.

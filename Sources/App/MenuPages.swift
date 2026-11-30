@@ -85,10 +85,12 @@ struct MenuRow<Icon: View>: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            icon()
-                .frame(width: 26, height: 26)
-                .scaleEffect(large ? 0.85 : product ? 0.83 : compact ? 0.77 : 1, anchor: large ? .center : .leading)
-                .frame(width: large ? 41.3 : 49, alignment: large ? .leading : .leading)
+            if Icon.self != EmptyView.self {
+                icon()
+                    .frame(width: 26, height: 26)
+                    .scaleEffect(large ? 0.85 : product ? 0.83 : compact ? 0.77 : 1, anchor: large ? .center : .leading)
+                    .frame(width: large ? 41.3 : 49, alignment: large ? .leading : .leading)
+            }
             VStack(alignment: .leading, spacing: large ? 4 : 3) {
                 Text(title).font(.app(size: large ? 15.2 : product ? 11.8 : compact ? 15 : 17, weight: product ? .medium : .semibold)).foregroundStyle(.white)
                 if let subtitle {
@@ -141,7 +143,7 @@ struct MenuPage: View {
                 NavigationLink { MyProductsPage(car: car, select: select) } label: {
                     MenuRow(title: "My Products", compact: true) { MenuSymbol(name: "car.fill") }
                 }.buttonStyle(.plain)
-                NavigationLink { ConnectionPage(car: car, home: home) } label: {
+                NavigationLink { ConnectionPage(car: car, home: home, energy: energy) } label: {
                     MenuRow(title: "Connection", compact: true) { ConnectionGlyph(size: 26, color: TeslaDark.rowIcon) }
                 }.buttonStyle(.plain)
                 NavigationLink { NotificationsPage() } label: {
@@ -494,6 +496,7 @@ struct EditNamePage: View {
 struct ConnectionPage: View {
     @ObservedObject var car: CarModel
     @ObservedObject var home: HomeModel
+    @ObservedObject var energy: EnergyStore
     @ObservedObject private var s3xy = S3XYLink.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var haRoute: String?
@@ -520,6 +523,11 @@ struct ConnectionPage: View {
                         MenuSymbol(name: "waveform.path.ecg", size: 19)
                     }
                 }.buttonStyle(.plain)
+                NavigationLink { RedownloadPage(energy: energy) } label: {
+                    MenuRow(title: "Re-download History", subtitle: RedownloadPage.lastText, large: true) {
+                        MenuSymbol(name: "arrow.clockwise", size: 19)
+                    }
+                }.buttonStyle(.plain)
             }
             .padding(.top, 12)
         }
@@ -539,6 +547,80 @@ struct ConnectionPage: View {
         let wifi = "Wi-Fi " + (UserDefaults.standard.string(forKey: S3XYLink.ssidKey).flatMap { $0.isEmpty ? nil : $0 } ?? "S3XY_OBD")
         if s3xy.state == .receiving, let r = s3xy.current { return "Connected · \(Int(r.mv.rounded())) mV now" }
         return s3xy.statusWord + " · " + wifi
+    }
+}
+
+// MARK: - Re-download History
+
+struct RedownloadPage: View {
+    @ObservedObject var energy: EnergyStore
+    @ObservedObject private var vehicle = VehicleHistory.shared
+    @ObservedObject private var log = ChargeLog.shared
+    @State private var asking: Source?
+
+    enum Source: String, CaseIterable, Identifiable {
+        case home = "Home Energy", vehicle = "Vehicle History", charges = "Charges and Distance", all = "All History"
+        var id: String { rawValue }
+        var from: String {
+            switch self {
+            case .home: return "From Home Assistant"
+            case .vehicle, .charges: return "From Tessie"
+            case .all: return "Home, vehicle and charges"
+            }
+        }
+    }
+
+    /// The oldest of the three sources' last successful updates.
+    static var lastText: String {
+        let marks = ["energy.ok", "vehicle.ok", "charges.ok"].map { SyncMark.get($0) }
+        guard !marks.contains(nil), let d = marks.compactMap({ $0 }).min() else { return "History not fully downloaded yet" }
+        let time = d.formatted(date: .omitted, time: .shortened)
+        if Calendar.current.isDateInToday(d) { return "Today \(time) · up to date" }
+        return "Last updated " + d.formatted(.dateTime.day().month(.abbreviated)) + " \(time)"
+    }
+
+    private var busy: Bool { energy.loading || vehicle.loading || log.loading }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(Source.allCases) { s in
+                    Button { asking = s } label: {
+                        MenuRow(title: s.rawValue, subtitle: status(s), large: true) { EmptyView() }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(busy)
+                    .opacity(busy ? 0.5 : 1)
+                }
+                TFootnote(text: "Saved data is replaced only after a successful download. Finer saved detail is never replaced by hourly data.")
+            }
+            .padding(.top, 12)
+        }
+        .teslaPage("Re-download History", black: true, drop: 13)
+        .alert("Re-download \(asking?.rawValue ?? "")?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+               presenting: asking) { s in
+            Button("Re-download") { start(s) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Keep Teslar open until it finishes.")
+        }
+    }
+
+    private func status(_ s: Source) -> String {
+        switch s {
+        case .home: return energy.loading ? "Downloading…" : (energy.message ?? s.from)
+        case .vehicle: return vehicle.loading ? "Downloading…" : (vehicle.message ?? s.from)
+        case .charges: return log.loading ? "Downloading…" : (log.message ?? s.from)
+        case .all: return busy ? "Downloading…" : s.from
+        }
+    }
+
+    private func start(_ s: Source) {
+        Task {
+            if s == .home || s == .all { await energy.refresh(redownload: true) }
+            if s == .charges || s == .all { await log.sync(redownload: true) }
+            if s == .vehicle || s == .all { await vehicle.sync(redownload: true) }
+        }
     }
 }
 

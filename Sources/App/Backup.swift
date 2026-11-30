@@ -47,6 +47,7 @@ struct BackupContents {
     var battery: Data? = nil              // battery-history.json
     var forecast: Data? = nil             // solar-forecast.json
     var vehicle: Data? = nil              // vehicle-history.plist (Charge Level and the car's use)
+    var charges: Data? = nil              // charges-history.json (charges and drives)
 }
 
 enum VoltArchive {
@@ -60,6 +61,7 @@ enum VoltArchive {
     /// Packs energy.plist and settings.plist into one compressed file at `out`.
     /// `includePhotos`: the car photo goes into iCloud backups only, not the daily copies on the iPhone (it rarely changes).
     static func make(at out: URL, includePhotos: Bool = true) throws {
+        DiskWriter.flush()
         let fm = FileManager.default
         let stage = fm.temporaryDirectory.appendingPathComponent("pack-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: stage, withIntermediateDirectories: true)
@@ -76,6 +78,9 @@ enum VoltArchive {
         }
         if fm.fileExists(atPath: VehicleHistory.file.path) {   // Charge Level and the car's use, per day
             try fm.copyItem(at: VehicleHistory.file, to: stage.appendingPathComponent("vehicle-history.plist"))
+        }
+        if fm.fileExists(atPath: ChargeLog.file.path) {
+            try fm.copyItem(at: ChargeLog.file, to: stage.appendingPathComponent("charges-history.json"))
         }
         for name in ["car.png", "car-charging.png", ProfileStore.photoName] where includePhotos {
             let src = CarArt.folder.appendingPathComponent(name)
@@ -131,8 +136,9 @@ enum VoltArchive {
         let battery = try? Data(contentsOf: dest.appendingPathComponent("battery-history.json"))
         let forecast = try? Data(contentsOf: dest.appendingPathComponent("solar-forecast.json"))
         let vehicle = try? Data(contentsOf: dest.appendingPathComponent("vehicle-history.plist"))
-        guard energy != nil || settings != nil || !photos.isEmpty || battery != nil || forecast != nil || vehicle != nil else { throw BadFile() }
-        return BackupContents(curves: energy ?? [:], settings: settings, carPhotos: photos, battery: battery, forecast: forecast, vehicle: vehicle)
+        let charges = try? Data(contentsOf: dest.appendingPathComponent("charges-history.json"))
+        guard energy != nil || settings != nil || !photos.isEmpty || battery != nil || forecast != nil || vehicle != nil || charges != nil else { throw BadFile() }
+        return BackupContents(curves: energy ?? [:], settings: settings, carPhotos: photos, battery: battery, forecast: forecast, vehicle: vehicle, charges: charges)
     }
 
     /// A VoltTime backup of either kind: .aar (build 30 on) or the older CSV.
@@ -606,6 +612,10 @@ struct BackupPage: View {
         if let v = p.contents.vehicle {
             let n = VehicleHistory.shared.merge(v)
             if n > 0 { parts.append("\(n) days of charge level back") }
+        }
+        if let c = p.contents.charges {
+            let n = ChargeLog.shared.merge(c)
+            if n > 0 { parts.append("\(n) charges back") }
         }
         note = "Restored: " + (parts.isEmpty ? "nothing new" : parts.joined(separator: ", "))
         snapshots = Snapshots.list()

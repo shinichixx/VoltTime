@@ -268,7 +268,6 @@ final class CarModel: ObservableObject {
     @Published var pendingLimit: Double?
     @Published var gateSent = false      // top-row gate icon shows radio waves for a few seconds
 
-    private var lastHealth: Date?
     private var liveUntil: Date?          // straight after a command: read the car itself, not Tessie's cache
     private var liveTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
@@ -342,9 +341,9 @@ final class CarModel: ObservableObject {
             car = c
             error = nil
             loaded = true
-            if lastHealth == nil || Date().timeIntervalSince(lastHealth!) > 3600, let h = try? await t.batteryHealth(vin) {
+            if !(SyncMark.get("health").map(Calendar.current.isDateInToday) ?? false), let h = try? await t.batteryHealth(vin) {
                 health = BatteryHealth(h)
-                lastHealth = Date()
+                SyncMark.set("health", Date())
                 BatteryHistory.shared.addHealth(health)   // one point a day for the health graph
             }
             save()

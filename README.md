@@ -23,8 +23,9 @@ Dark, Tesla-app style. Three pages, swiped left and right (no tab bar):
   - **Impact** – Tesla-style cards for Day / Week / Month / Year / Lifetime: Self-Powered, Model 3 on solar (+ km on
     sunshine), CO₂ avoided (0.740 kg/kWh, Peninsular 2024) and Solar Forecast (follows the period: today's curve, a past day's forecast and
     actual bars, longer periods actual bars with forecast marks; touch and hold to read one). Energy is kept on the phone in one
-    file (energy.plist, ~280 KB a year: one curve per day, 5-minute for recent days, 15-minute or hourly for older ones) shared with the
-    Energy page; each refresh only fetches today, yesterday and anything missing.
+    file (energy.plist: one curve per day, 5-minute, or hourly where Home Assistant no longer had more) shared with the
+    Energy page. Home energy, vehicle history, charges and drives are read once, kept for good and backed up; each update reads
+    only what came after the last successful one. Menu › Connection › Re-download History reads them again.
   - Energy and Impact always open on **Day / Today** from My Home. Tapping the house photo opens Energy too:
     car → Vehicle (only when the photo shows the car), solar roofs → Solar, windows → Home, grid wire → Grid.
   - **Settings** – *Utility Rate Plan* (Tesla-style Summary: schedules, buy / sell prices; Pricing › Edit opens Monthly AFA with Previous months; Rate Components is read-only)

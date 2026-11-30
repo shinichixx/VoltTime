@@ -176,9 +176,7 @@ final class S3XYLink: ObservableObject {
     private var heartbeat: Timer?
     private var started: Date?
     private var useAllMode = true
-    private var bricks: [Int: (v: Double, at: Date)] = [:]
-    private var minMax332: (max: Double, min: Double, at: Date)?
-    private var canGear: Int?                               // 1 P, 2 R, 3 N, 4 D
+    private nonisolated let decoder = S3XYDecoder()                     // fed in the background, read once a second
     private var lastSaved: Date?
     private var firstGood: Date?
 
@@ -273,6 +271,8 @@ final class S3XYLink: ObservableObject {
 
     private func tick() {
         hello()
+        let snap = decoder.snapshot()
+        if snap.frames != frames { frames = snap.frames; lastFrame = snap.lastFrame; problem = nil }
         if let l = lastFrame, Date().timeIntervalSince(l) < 6 { state = .receiving } else {
             state = .waiting
             firstGood = nil
@@ -290,51 +290,16 @@ final class S3XYLink: ObservableObject {
 
     private nonisolated func receive(on c: NWConnection) {
         c.receiveMessage { [weak self] data, _, _, error in
-            if let data, !data.isEmpty { Task { @MainActor in self?.parse(data) } }
+            if let data, !data.isEmpty { self?.decoder.parse(data) }
             if error == nil { self?.receive(on: c) }
-        }
-    }
-
-    private func parse(_ d: Data) {
-        let b = [UInt8](d)
-        var i = 0
-        let now = Date()
-        while i + 16 <= b.count {
-            let f1 = UInt32(b[i]) | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]) << 16 | UInt32(b[i + 3]) << 24
-            let f2 = UInt32(b[i + 4]) | UInt32(b[i + 5]) << 8 | UInt32(b[i + 6]) << 16 | UInt32(b[i + 7]) << 24
-            let id = Int(f1 >> 21)
-            let len = Int(f2 & 0x0F)
-            let p = Array(b[(i + 8)..<(i + 8 + min(len, 8))])
-            frame(id, p, now)
-            i += 16
-        }
-        if i > 0 { frames += i / 16; lastFrame = now; state = .receiving; problem = nil }
-    }
-
-    private func frame(_ id: Int, _ p: [UInt8], _ now: Date) {
-        switch id {
-        case 0x332 where p.count >= 4 && p[0] & 0x03 == 1:          // BattBrickMinMax, voltages (2 mV steps)
-            let maxRaw = (Int(p[0]) >> 2 | Int(p[1]) << 6) & 0xFFF
-            let minRaw = (Int(p[2]) | Int(p[3]) << 8) & 0xFFF
-            let mx = Double(maxRaw) * 0.002, mn = Double(minRaw) * 0.002
-            if (2.5...4.45).contains(mx), (2.5...4.45).contains(mn), mx >= mn { minMax332 = (mx, mn, now) }
-        case 0x401 where p.count == 8:                              // BrickVoltages: 3 bricks per frame, 0.1 mV
-            let base = Int(p[0]) * 3
-            for k in 0..<3 {
-                let raw = Int(p[2 + k * 2]) | Int(p[3 + k * 2]) << 8
-                let v = Double(raw) * 0.0001
-                if (2.5...4.45).contains(v), base + k < 120 { bricks[base + k] = (v, now) }
-            }
-        case 0x118 where p.count >= 3:                              // DI_systemStatus: gear at bit 21
-            let g = (Int(p[2]) >> 5) & 0x07
-            if (1...4).contains(g) { canGear = g }
-        default: break
         }
     }
 
     /// Builds a reading from the freshest data and saves it (parked: once a minute, the latest of the day wins).
     private func evaluate() {
         let now = Date()
+        let snap = decoder.snapshot()
+        let bricks = snap.bricks, minMax332 = snap.minMax332, canGear = snap.canGear
         var mx: Double?, mn: Double?
         let fresh = bricks.values.filter { now.timeIntervalSince($0.at) < 20 }
         if fresh.count >= 90 {
@@ -356,6 +321,59 @@ final class S3XYLink: ObservableObject {
             }
         } else {
             BatteryHistory.shared.addRoad(r)
+        }
+    }
+}
+
+/// Decodes the CAN frames on the network's own queue, so the screen isn't interrupted for every packet.
+final class S3XYDecoder: @unchecked Sendable {
+    struct Snapshot {
+        var frames = 0
+        var lastFrame: Date?
+        var bricks: [Int: (v: Double, at: Date)] = [:]
+        var minMax332: (max: Double, min: Double, at: Date)?
+        var canGear: Int?                                   // 1 P, 2 R, 3 N, 4 D
+    }
+    private let lock = NSLock()
+    private var s = Snapshot()
+
+    func snapshot() -> Snapshot { lock.lock(); defer { lock.unlock() }; return s }
+
+    func parse(_ d: Data) {
+        let b = [UInt8](d)
+        var i = 0
+        let now = Date()
+        lock.lock(); defer { lock.unlock() }
+        while i + 16 <= b.count {
+            let f1 = UInt32(b[i]) | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]) << 16 | UInt32(b[i + 3]) << 24
+            let f2 = UInt32(b[i + 4]) | UInt32(b[i + 5]) << 8 | UInt32(b[i + 6]) << 16 | UInt32(b[i + 7]) << 24
+            let id = Int(f1 >> 21)
+            let len = Int(f2 & 0x0F)
+            let p = Array(b[(i + 8)..<(i + 8 + min(len, 8))])
+            frame(id, p, now)
+            i += 16
+        }
+        if i > 0 { s.frames += i / 16; s.lastFrame = now }
+    }
+
+    private func frame(_ id: Int, _ p: [UInt8], _ now: Date) {
+        switch id {
+        case 0x332 where p.count >= 4 && p[0] & 0x03 == 1:          // BattBrickMinMax, voltages (2 mV steps)
+            let maxRaw = (Int(p[0]) >> 2 | Int(p[1]) << 6) & 0xFFF
+            let minRaw = (Int(p[2]) | Int(p[3]) << 8) & 0xFFF
+            let mx = Double(maxRaw) * 0.002, mn = Double(minRaw) * 0.002
+            if (2.5...4.45).contains(mx), (2.5...4.45).contains(mn), mx >= mn { s.minMax332 = (mx, mn, now) }
+        case 0x401 where p.count == 8:                              // BrickVoltages: 3 bricks per frame, 0.1 mV
+            let base = Int(p[0]) * 3
+            for k in 0..<3 {
+                let raw = Int(p[2 + k * 2]) | Int(p[3 + k * 2]) << 8
+                let v = Double(raw) * 0.0001
+                if (2.5...4.45).contains(v), base + k < 120 { s.bricks[base + k] = (v, now) }
+            }
+        case 0x118 where p.count >= 3:                              // DI_systemStatus: gear at bit 21
+            let g = (Int(p[2]) >> 5) & 0x07
+            if (1...4).contains(g) { s.canGear = g }
+        default: break
         }
     }
 }

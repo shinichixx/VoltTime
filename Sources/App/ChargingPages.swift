@@ -43,77 +43,124 @@ enum SolarInstalment {
     }
 }
 
-/// Charge sessions by month. Kept in Caches (Tessie can send them again).
+/// Charge sessions and drives, read once and kept in Application Support (and in backups).
 @MainActor
 final class ChargeLog: ObservableObject {
     static let shared = ChargeLog()
-    @Published private(set) var months: [String: [ChargeSession]] = [:]
+    @Published private(set) var saved = Saved()
     @Published private(set) var loading = false
-    /// Km driven in each month (Tessie's drives).
-    @Published private(set) var distances: [String: Double] = UserDefaults.standard.dictionary(forKey: "car.monthKm") as? [String: Double] ?? [:]
-    private var distanceRead: [String: Date] = [:]
     @Published var message: String?
     /// The month shown on the cost pages (0 = this one).
     @Published var costOffset = 0
-    private var fetched: [String: Date] = [:]
-    private static var file: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("charges.json")
+    private var syncedAt: Date?
+    private var task: Task<Void, Never>?
+
+    struct Saved: Codable {
+        var sessions: [ChargeSession] = []
+        var drives: [String: Double] = [:]    // start time -> km
     }
 
+    nonisolated static var file: URL { AppData.support.appendingPathComponent("charges-history.json") }
+
     private init() {
-        if let d = try? Data(contentsOf: Self.file), let m = try? JSONDecoder().decode([String: [ChargeSession]].self, from: d) { months = m }
+        if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) { saved = s }
     }
 
     static func month(_ offset: Int) -> PeriodRange { PeriodRange.make(.month, offset: offset, firstDay: nil) }
-    private func key(_ r: PeriodRange) -> String { String(SolarInstalment.index(r.start)) }
-    func sessions(_ r: PeriodRange) -> [ChargeSession]? { months[key(r)] }
 
-    func distance(_ r: PeriodRange) -> Double? { distances[key(r)] }
-
-    func loadDistance(_ r: PeriodRange, vin: String?) async {
-        let k = key(r)
-        if let t = distanceRead[k], Date().timeIntervalSince(t) < 60 { return }
-        guard let t = TessieClient.configured(), let vin = vin ?? UserDefaults.standard.string(forKey: TessieClient.vinKey),
-              let km = try? await t.drivenKm(vin, from: r.start, to: r.end.addingTimeInterval(-1)) else { return }
-        distances[k] = km
-        distanceRead[k] = Date()
-        UserDefaults.standard.set(distances, forKey: "car.monthKm")
+    /// The first charge or drive on record.
+    var firstRecord: Date? {
+        (saved.sessions.map(\.start) + saved.drives.keys.compactMap(Double.init)).min().map { Date(timeIntervalSince1970: $0) }
     }
 
-    func load(_ r: PeriodRange, vin: String?) async {
-        let k = key(r)
-        if let t = fetched[k], Date().timeIntervalSince(t) < 60 { return }
-        guard let t = TessieClient.configured(), let vin = vin ?? UserDefaults.standard.string(forKey: TessieClient.vinKey) else {
+    /// nil until the history has been read once.
+    func sessions(_ r: PeriodRange) -> [ChargeSession]? {
+        let list = saved.sessions.filter { $0.date >= r.start && $0.date < r.end }.sorted { $0.start > $1.start }
+        return list.isEmpty && SyncMark.get("charges") == nil ? nil : list
+    }
+
+    /// Km driven in a period.
+    func distance(_ r: PeriodRange) -> Double? {
+        guard SyncMark.get("charges") != nil else { return nil }
+        let a = r.start.timeIntervalSince1970, b = r.end.timeIntervalSince1970
+        return saved.drives.reduce(0) { sum, e in
+            guard let t = Double(e.key), t >= a, t < b else { return sum }
+            return sum + e.value
+        }
+    }
+
+    /// Reads what came since the last successful update (everything the first time, or on `redownload`).
+    func sync(redownload: Bool = false) async {
+        if let task { await task.value; if !redownload { return } }
+        if !redownload, let s = syncedAt, Date().timeIntervalSince(s) < 60 { return }
+        guard let t = TessieClient.configured(),
+              let vin = UserDefaults.standard.string(forKey: TessieClient.vinKey), !vin.isEmpty else {
             message = "Add your Tessie token in the menu › Connection."
             return
         }
-        loading = true
-        defer { loading = false }
-        do {
-            let rows = try await t.charges(vin, from: r.start, to: r.end.addingTimeInterval(-1))
-            months[k] = rows.filter { $0.date >= r.start && $0.date < r.end }.sorted { $0.start > $1.start }
-            fetched[k] = Date()
-            message = nil
-            if let d = try? JSONEncoder().encode(months) { try? d.write(to: Self.file, options: .atomic) }
-        } catch {
-            if !Task.isCancelled { message = "Couldn't update from Tessie: \(error.localizedDescription)" }
+        let run = Task { @MainActor in
+            loading = true
+            defer { loading = false }
+            let now = Date()
+            // A day and a half back: a charge or drive that was still running at the last update.
+            let from = redownload ? nil : SyncMark.get("charges")?.addingTimeInterval(-36 * 3600)
+            do {
+                let charges = try await t.charges(vin, from: from, to: now)
+                let drives = try await t.drives(vin, from: from, to: now)
+                var s = redownload && !charges.isEmpty ? Saved() : saved
+                var byStart = Dictionary(s.sessions.map { ($0.start, $0) }, uniquingKeysWith: { _, b in b })
+                for c in charges { byStart[c.start] = c }
+                s.sessions = byStart.values.sorted { $0.start < $1.start }
+                if redownload && s.drives.isEmpty && drives.isEmpty { s.drives = saved.drives }
+                for d in drives { s.drives[String(Int(d.start))] = d.km }
+                saved = s
+                write()
+                SyncMark.set("charges", now)
+                SyncMark.set("charges.ok", now)
+                syncedAt = now
+                message = nil
+            } catch {
+                if !Task.isCancelled { message = "Couldn't update from Tessie: \(error.localizedDescription)" }
+            }
         }
+        task = run
+        await run.value
+        task = nil
+    }
+
+    private func write() {
+        if let d = try? JSONEncoder().encode(saved) { DiskWriter.write(d, to: Self.file) }
+    }
+
+    /// Restore: adds charges and drives the phone doesn't have.
+    func merge(_ data: Data) -> Int {
+        guard let s = try? JSONDecoder().decode(Saved.self, from: data) else { return 0 }
+        let have = Set(saved.sessions.map(\.start))
+        let new = s.sessions.filter { !have.contains($0.start) }
+        saved.sessions = (saved.sessions + new).sorted { $0.start < $1.start }
+        saved.drives.merge(s.drives) { old, _ in old }
+        write()
+        return new.count
     }
 }
 
 extension TessieClient {
-    /// Total length of the drives in a timeframe, km.
-    func drivenKm(_ vin: String, from: Date, to: Date) async throws -> Double {
-        let list = try await driveRows(vin, query: [
-            "from": "\(Int(from.timeIntervalSince1970))", "to": "\(Int(to.timeIntervalSince1970))",
-            "distance_format": "km", "timezone": TimeZone.current.identifier])
-        return list.reduce(0) { $0 + (($1["odometer_distance"] as? NSNumber)?.doubleValue ?? 0) }
+    private func span(_ from: Date?, _ to: Date) -> [String: String] {
+        var q = ["distance_format": "km", "timezone": TimeZone.current.identifier]
+        if let from { q["from"] = "\(Int(from.timeIntervalSince1970))"; q["to"] = "\(Int(to.timeIntervalSince1970))" }
+        return q
     }
 
-    func charges(_ vin: String, from: Date, to: Date) async throws -> [ChargeSession] {
-        let list = try await chargeRows(vin, query: [
-            "from": "\(Int(from.timeIntervalSince1970))", "to": "\(Int(to.timeIntervalSince1970))",
-            "distance_format": "km", "timezone": TimeZone.current.identifier])
+    /// Drives (all of them when `from` is nil): start time and length.
+    func drives(_ vin: String, from: Date?, to: Date) async throws -> [(start: Double, km: Double)] {
+        try await driveRows(vin, query: span(from, to)).compactMap { r in
+            guard let s = (r["started_at"] as? NSNumber)?.doubleValue else { return nil }
+            return (s, (r["odometer_distance"] as? NSNumber)?.doubleValue ?? 0)
+        }
+    }
+
+    func charges(_ vin: String, from: Date?, to: Date) async throws -> [ChargeSession] {
+        let list = try await chargeRows(vin, query: span(from, to))
         return list.compactMap { r in
             func n(_ k: String) -> Double? { (r[k] as? NSNumber)?.doubleValue }
             guard let s = n("started_at") else { return nil }
@@ -310,7 +357,7 @@ struct ChargingMenuPage: View {
 @MainActor
 private func loadCost(_ r: PeriodRange, energy: EnergyStore, car: CarModel) async {
     if let z = await car.loadZone() { HomePlace.remember([z.lat, z.lon, z.radius]) }
-    await ChargeLog.shared.load(r, vin: car.vin)
+    await ChargeLog.shared.sync()
     await energy.refresh()
 }
 
@@ -370,7 +417,7 @@ struct ChargeHistoryPage: View {
         ), tesla: true)
         .task(id: offset) {
             if let z = await car.loadZone() { HomePlace.remember([z.lat, z.lon, z.radius]) }
-            await log.load(ChargeLog.month(offset), vin: car.vin)
+            await log.sync()
             await energy.refresh()
         }
         .sheet(item: $export) { f in ChargeShareSheet(url: f.url).presentationDetents([.medium, .large]) }
@@ -485,7 +532,7 @@ struct ChargeCostPage: View {
         .task(id: log.costOffset) {
             let month = ChargeLog.month(log.costOffset)
             await loadCost(month, energy: energy, car: car)
-            if kind == .total { await log.loadDistance(month, vin: car.vin) }
+            if kind == .total { await log.sync() }
         }
         .sheet(isPresented: $editing) {
             InstalmentSheet(amount: $amount, last: $last)
