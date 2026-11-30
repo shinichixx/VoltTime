@@ -161,7 +161,6 @@ final class ScrollSheetController: UIViewController, UIScrollViewDelegate {
         top.constant = travel
         windowHeight.constant = highest
         scroll.sheetTop = travel
-        scroll.bounces = heights.count > 2
         if resized { placed = false }
         view.setNeedsLayout()
         if moved && placed && !scroll.isTracking {
@@ -195,8 +194,6 @@ final class ScrollSheetController: UIViewController, UIScrollViewDelegate {
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        // A swipe down stops hard at the lowest height, so nothing blank shows behind the window.
-        if placed && scrollView.contentOffset.y < 0 { scrollView.contentOffset.y = 0 }
         pin()
     }
 

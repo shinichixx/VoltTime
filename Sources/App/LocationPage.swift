@@ -184,18 +184,22 @@ struct CarLocationPage: View {
             let heights: [SheetLevel: CGFloat] = trip == nil
                 ? [.low: 217, .middle: 327, .high: full - 1]
                 : [.middle: 390, .high: full + 5]
-            // The map reaches down to the window's lowest height, so a swipe never shows a blank;
-            // its centre stays above wherever the window rests, so a centred pin stays in view.
-            let lowest = heights.values.min() ?? 217
-            let behind = map
-                .safeAreaPadding(.bottom, level == .low ? 0 : (heights[.middle] ?? lowest) - lowest)
-                .padding(.bottom, lowest - 20)
-                .ignoresSafeArea()
+            // The map fills the screen, so a bounce never shows a blank; its centre stays above
+            // wherever the window rests, so a centred pin stays in view. The buttons sit under the window.
+            let resting = heights[level == .low ? .low : .middle] ?? 327
+            let behind = ZStack(alignment: .top) {
+                map
+                    .safeAreaPadding(.bottom, resting - 20)
+                    .ignoresSafeArea()
+                topButtons
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
             ZStack(alignment: .top) {
                 Group {
                     if let trip {
                         ScrollSheet(level: $level, heights: heights, back: behind,
-                                    header: tripSheet(trip), content: Color.clear.frame(height: 0), footer: tripButtons(trip))
+                                    header: tripSheet(trip), content: Color.clear.frame(height: 0),
+                                    footer: tripButtons(trip).background(TSurface.page))
                     } else {
                         ScrollSheet(level: $level, heights: heights, back: behind,
                                     header: searchHeader, content: places, footer: EmptyView())
@@ -203,7 +207,6 @@ struct CarLocationPage: View {
                 }
                 .id(trip != nil)
                 .ignoresSafeArea()
-                topButtons
             }
         }
         .background(TSurface.page.ignoresSafeArea())
