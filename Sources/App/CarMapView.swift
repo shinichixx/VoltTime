@@ -17,7 +17,7 @@ struct MapAim: Equatable {
 struct SitePin {
     enum Kind: Equatable {
         case car(heading: Double)
-        case charger(dc: Bool, tesla: Bool, plugs: Int)
+        case charger(dc: Bool, tesla: Bool, plugs: Int, picked: Bool)
         case stop
         case destination
     }
@@ -158,8 +158,11 @@ struct CarMapView: UIViewRepresentable {
                 v.centerOffset = .zero
                 v.zPriority = .max
                 v.accessibilityLabel = "Copy the vehicle's coordinates"
-            case .charger(let dc, let tesla, let plugs):
-                let img = image("pin\(dc)\(tesla)\(plugs)") { ChargerPin(dc: dc, tesla: tesla, plugs: plugs, onMap: true).padding(8) }
+            case .charger(let dc, let tesla, let plugs, let picked):
+                let img = image("pin\(dc)\(tesla)\(plugs)\(picked)") {
+                    ChargerPin(dc: dc, tesla: tesla, plugs: plugs, onMap: true, picked: picked).padding(8)
+                }
+                v.zPriority = picked ? .defaultSelected : .defaultUnselected
                 v.image = img
                 v.centerOffset = CGPoint(x: 0, y: 8 - (img?.size.height ?? 0) / 2)   // the tip sits on the site
                 v.accessibilityLabel = p.title

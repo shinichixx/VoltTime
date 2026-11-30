@@ -201,9 +201,11 @@ struct ChargerPin: View {
     let tesla: Bool
     let plugs: Int
     var onMap = false           // on the map: dark with a white edge, to stand out
+    var picked = false          // the site whose window is open: blue
     var body: some View {
         let red = Color(red: 1.0, green: 0.23, blue: 0.23)
-        let colour = tesla ? red : (onMap ? TSurface.page : Color(white: 0.51))
+        let blue = Color(red: 62 / 255, green: 106 / 255, blue: 225 / 255)
+        let colour = picked ? blue : tesla ? red : (onMap ? TSurface.page : Color(white: 0.51))
         let label = HStack(spacing: 3) {
             Image(systemName: dc ? "bolt.fill" : "powerplug.fill").font(.system(size: onMap ? 12 : 11, weight: .bold))
             if plugs > 1 { Text("\(plugs)").font(.app(size: onMap ? 12.5 : 11.5, weight: .semibold)) }
@@ -375,7 +377,10 @@ struct CarLocationPage: View {
     @State private var chargerNote: String?
     @State private var asking: MapPlace?
     @State private var typing = false
-    // Trip page (a Recent, charger or search result was picked)
+    // A charger picked from the list or the map: its window, and the drive to it from the vehicle.
+    @State private var picked: NearbyCharger?
+    @State private var drive: (id: String, text: String)?
+    // Trip page (a Recent or search result was picked, or Navigate on a charger)
     @State private var trip: MapPlace?
     @State private var route: MKRoute?
     @State private var routeNote: String?
@@ -410,7 +415,9 @@ struct CarLocationPage: View {
         GeometryReader { g in
             let bottom = g.safeAreaInsets.bottom
             let full = g.size.height + bottom
-            let heights: [SheetLevel: CGFloat] = trip == nil
+            let heights: [SheetLevel: CGFloat] = picked != nil && trip == nil
+                ? [.middle: 378]
+                : trip == nil
                 ? [.low: 217, .middle: 327, .high: full - 1]
                 : [.middle: plan?.stops.isEmpty == false ? 460 : 390, .high: full + 5]
             // The map fills the screen, so a bounce never shows a blank; its centre stays above
@@ -429,12 +436,16 @@ struct CarLocationPage: View {
                         ScrollSheet(level: $level, heights: heights, back: behind,
                                     header: tripTop, content: tripSheet(trip),
                                     footer: tripButtons(trip).background(TSurface.page))
+                    } else if let picked {
+                        ScrollSheet(level: $level, heights: heights, back: behind,
+                                    header: pickedWindow(picked), content: EmptyView(),
+                                    footer: pickedButtons(picked).background(TSurface.page))
                     } else {
                         ScrollSheet(level: $level, heights: heights, back: behind,
                                     header: searchHeader, content: places, footer: EmptyView())
                     }
                 }
-                .id(trip != nil)
+                .id(trip != nil ? 2 : picked != nil ? 1 : 0)
                 .ignoresSafeArea()
                 if settingEnergy {
                     SetEnergyPanel(what: "departure", initial: departSoc ?? c.soc ?? 0, live: c.soc, shown: $settingEnergy) { v in
@@ -466,7 +477,9 @@ struct CarLocationPage: View {
         }
         .task { await recents.sync() }
         .task(id: tab == .charging ? here.map { String(format: "%.2f,%.2f", $0.latitude, $0.longitude) } ?? "" : "") { await loadChargers() }
+        .task(id: picked?.id) { await loadDrive() }
         .onChange(of: tab) { _, t in
+            picked = nil
             guard trip == nil else { return }
             if t == .charging, let co = here {
                 look(co, metres: 10_000, duration: 0.25)
@@ -511,8 +524,8 @@ struct CarLocationPage: View {
             for s in shownChargers {
                 guard let g = group(s) else { continue }
                 out.append(SitePin(id: "site\(s.id)", title: s.place.name, coordinate: s.place.coordinate,
-                                  kind: .charger(dc: speed != .ac && s.dc != nil, tesla: s.tesla, plugs: g.plugs),
-                                  tap: { openTrip(s.place) }))
+                                  kind: .charger(dc: speed != .ac && s.dc != nil, tesla: s.tesla, plugs: g.plugs, picked: picked?.id == s.id),
+                                  tap: { pick(s) }))
             }
         }
         if trip != nil, let plan {
@@ -528,14 +541,13 @@ struct CarLocationPage: View {
 
     private var topButtons: some View {
         HStack(alignment: .top, spacing: 0) {
-            square("chevron.left", "Back") { if trip == nil { dismiss() } else { closeTrip() } }
+            square("chevron.left", "Back") { if trip != nil { closeTrip() } else if picked != nil { unpick() } else { dismiss() } }
             Spacer(minLength: 8)
-            if trip != nil {
+            if trip != nil || picked != nil {
                 Text(street).font(.app(size: 15, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
                     .padding(.horizontal, 14).frame(minWidth: 161, minHeight: 40)
                     .background(RoundedRectangle(cornerRadius: 6).fill(TSurface.page))
                 Spacer(minLength: 8)
-                Color.clear.frame(width: 40, height: 40)
             } else {
             Button { Task { await model.refresh() } } label: {
                 HStack(spacing: 10) {
@@ -550,6 +562,10 @@ struct CarLocationPage: View {
             }
             .buttonStyle(.plain)
             Spacer(minLength: 8)
+            }
+            if trip != nil {
+                Color.clear.frame(width: 40, height: 40)
+            } else {
             VStack(spacing: 10) {
                 square("arrowshape.turn.up.right.circle.fill", "Navigate to the vehicle in Waze", tint: Color(white: 0.55)) { openWaze() }
                     .disabled(coord == nil)
@@ -623,6 +639,7 @@ struct CarLocationPage: View {
     private func openTrip(_ p: MapPlace) {
         typing = false; query = ""
         route = nil; climb = nil; settingEnergy = false; settingArrival = false; arriveTarget = 10; onRoute = nil; onRouteKey = ""; planNote = nil; planFailed = false; routeNote = nil; when = nil; byArrival = false; departSoc = nil
+        picked = nil
         trip = p; level = .middle
         look(p.coordinate)
     }
@@ -630,6 +647,94 @@ struct CarLocationPage: View {
     private func closeTrip() {
         trip = nil; route = nil; climb = nil; settingEnergy = false; settingArrival = false; onRoute = nil; onRouteKey = ""; planNote = nil; planFailed = false; level = .middle
         if let co = coord { look(co) }
+    }
+
+    // MARK: Picked charger
+
+    private func pick(_ s: NearbyCharger) {
+        typing = false; query = ""
+        picked = s; level = .middle
+        look(s.place.coordinate, metres: 1_000, duration: 0.6)
+    }
+
+    /// Back to the 5 km view and the list.
+    private func unpick() {
+        picked = nil; level = .middle
+        if let co = here { look(co, metres: 10_000, duration: 0.6) }
+    }
+
+    /// Time and distance by road from the vehicle.
+    private func loadDrive() async {
+        guard let s = picked, let co = coord else { return }
+        let req = MKDirections.Request()
+        req.source = MKMapItem(placemark: MKPlacemark(coordinate: co))
+        req.destination = MKMapItem(placemark: MKPlacemark(coordinate: s.place.coordinate))
+        req.transportType = .automobile
+        guard let r = try? await MKDirections(request: req).calculate().routes.first, !Task.isCancelled else { return }
+        let km = r.distance / 1000
+        drive = (s.id, "\(Self.shortTime(r.expectedTravelTime).replacingOccurrences(of: "m", with: " min")) · "
+                 + String(format: km < 10 ? "%.1f km" : "%.0f km", km))
+    }
+
+    private func pickedWindow(_ s: NearbyCharger) -> some View {
+        let g = group(s)
+        let dc = speed != .ac && s.dc != nil
+        let grey = Color(white: 0.55)
+        return VStack(alignment: .leading, spacing: 0) {
+            Capsule().fill(Color(white: 0.24)).frame(width: 100, height: 4).padding(.top, 10)
+                .frame(maxWidth: .infinity)
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Image(systemName: dc ? "bolt.fill" : "powerplug.fill").font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(s.tesla ? Color(red: 1.0, green: 0.23, blue: 0.23) : grey)
+                        Text(s.tesla ? (dc ? "Tesla Supercharger" : "Destination Charger") : (g?.types ?? "Charger"))
+                    }
+                    .font(.app(size: 12.5, weight: .medium)).foregroundStyle(grey)
+                    Text(s.place.name).font(.app(size: 16, weight: .semibold)).foregroundStyle(.white).lineLimit(2)
+                    if !s.place.detail.isEmpty {
+                        Text(s.place.detail).font(.app(size: 12.5, weight: .medium)).foregroundStyle(grey).lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 12)
+                Button { unpick() } label: {
+                    Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 34, height: 34).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+            }
+            .padding(.top, 18)
+            if let g {
+                Text("\(g.plugs) plug\(g.plugs == 1 ? "" : "s") · " + String(format: s.km < 10 ? "%.1f km" : "%.0f km", s.km))
+                    .font(.app(size: 12.5, weight: .semibold)).foregroundStyle(.white).padding(.top, 20)
+                if g.kW > 0 {
+                    Text("\(Int(g.kW.rounded())) kW max").font(.app(size: 12.5, weight: .medium)).foregroundStyle(grey).padding(.top, 5)
+                }
+            }
+        }
+        .padding(.horizontal, 28)
+    }
+
+    private func pickedButtons(_ s: NearbyCharger) -> some View {
+        let edge = Color(white: 0.18)
+        return VStack(spacing: 10) {
+            Button { openTrip(s.place) } label: {
+                Text("Navigate").font(.app(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).frame(height: 45)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(edge))
+            }
+            Button { send(s.place); unpick() } label: {
+                (Text("Send to Car")
+                 + Text(drive.flatMap { $0.id == s.id ? " · " + $0.text : nil } ?? "").foregroundColor(Color(white: 0.55)))
+                    .font(.app(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity).frame(height: 43)
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(edge, lineWidth: 2))
+                    .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 28).padding(.bottom, 40)
     }
 
     private func loadRoute() async {
@@ -986,7 +1091,7 @@ struct CarLocationPage: View {
             let grey = Color(white: 0.55)
             VStack(spacing: 0) {
                 HStack(alignment: .top, spacing: 12) {
-                    Button { openTrip(s.place) } label: {
+                    Button { pick(s) } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(s.place.name).font(.app(size: 13, weight: .semibold)).foregroundStyle(.white)
                             if !s.place.detail.isEmpty { Text(s.place.detail) }
