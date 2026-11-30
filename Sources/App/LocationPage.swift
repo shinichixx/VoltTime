@@ -149,8 +149,7 @@ struct CarLocationPage: View {
     @State private var satellite = true
     @State private var onPhone = false
     @State private var tab = Tab.recents
-    @State private var level = Level.middle
-    @State private var showSheet = false
+    @State private var level = SheetLevel.middle
     @State private var query = ""
     @State private var results: [MapPlace] = []
     @State private var searching = false
@@ -158,7 +157,7 @@ struct CarLocationPage: View {
     @State private var chargersFor = ""
     @State private var chargerNote: String?
     @State private var asking: MapPlace?
-    @FocusState private var typing: Bool
+    @State private var typing = false
     // Trip page (a Recent, charger or search result was picked)
     @State private var trip: MapPlace?
     @State private var route: MKRoute?
@@ -172,7 +171,6 @@ struct CarLocationPage: View {
     private var c: CarSnapshot { model.car }
 
     private enum Tab { case recents, charging }
-    private enum Level { case low, middle, high }
 
     private var coord: CLLocationCoordinate2D? {
         guard let la = c.lat, let lo = c.lon else { return nil }
@@ -182,28 +180,33 @@ struct CarLocationPage: View {
     var body: some View {
         GeometryReader { g in
             let bottom = g.safeAreaInsets.bottom
-            // Heights above the bottom safe area, as the system sheet counts them.
-            let heights: [Level: CGFloat] = trip == nil
-                ? [.low: 217 - bottom, .middle: 327 - bottom, .high: g.size.height - 1]
-                : [.middle: 390 - bottom, .high: g.size.height + 5]
-            ZStack(alignment: .bottom) {
-                // The map ends under the sheet's top, so a centred pin stays in view.
-                map
-                    .padding(.bottom, (heights[level == .low ? .low : .middle] ?? heights[.middle]!) + bottom - 20)
-                    .ignoresSafeArea()
+            let full = g.size.height + bottom
+            let heights: [SheetLevel: CGFloat] = trip == nil
+                ? [.low: 217, .middle: 327, .high: full - 1]
+                : [.middle: 390, .high: full + 5]
+            // The map ends under the window's top, so a centred pin stays in view.
+            let behind = map
+                .padding(.bottom, heights[level == .low ? .low : .middle, default: 327] - 20)
+                .ignoresSafeArea()
+            ZStack(alignment: .top) {
+                Group {
+                    if let trip {
+                        ScrollSheet(level: $level, heights: heights, back: behind,
+                                    header: tripSheet(trip), content: Color.clear.frame(height: 0), footer: tripButtons(trip))
+                    } else {
+                        ScrollSheet(level: $level, heights: heights, back: behind,
+                                    header: searchHeader, content: places, footer: EmptyView())
+                    }
+                }
+                .id(trip != nil)
+                .ignoresSafeArea()
                 topButtons
-                    .frame(maxHeight: .infinity, alignment: .top)
             }
-            .sheet(isPresented: $showSheet) { bottomSheet(heights) }
         }
         .background(TSurface.page.ignoresSafeArea())
         .ignoresSafeArea(.keyboard)
         .onAppear { phone.start(); if let co = coord { camera = region(co) } }
-        .onDisappear { phone.stop(); showSheet = false }
-        .task {
-            try? await Task.sleep(for: .milliseconds(350))   // let the page finish sliding in
-            if !Task.isCancelled { showSheet = true }
-        }
+        .onDisappear { phone.stop() }
         .onChange(of: "\(c.lat ?? 0),\(c.lon ?? 0)") { _, _ in
             if trip == nil && !onPhone, let co = coord { camera = region(co) }
         }
@@ -211,30 +214,8 @@ struct CarLocationPage: View {
         .task(id: tab == .charging ? String(format: "%.2f,%.2f", c.lat ?? 0, c.lon ?? 0) : "") { await loadChargers() }
         .task(id: query) { await search() }
         .task(id: "\(trip?.id ?? "")|\(when?.timeIntervalSince1970 ?? 0)|\(byArrival)") { await loadRoute() }
-    }
-
-    // MARK: Bottom sheet
-
-    /// Apple's own bottom sheet: native swiping and snapping, with the map still usable behind it.
-    private func bottomSheet(_ heights: [Level: CGFloat]) -> some View {
-        let detent = { (l: Level) in PresentationDetent.height(heights[l] ?? heights[.middle]!) }
-        let selection = Binding<PresentationDetent>(
-            get: { detent(level) },
-            set: { d in
-                level = heights.keys.first { detent($0) == d } ?? .middle
-                if level == .low { typing = false }
-            })
-        return Group {
-            if let trip { tripSheet(trip) } else { sheet }
-        }
-        .ignoresSafeArea(.container, edges: .bottom)
-        .presentationDetents(Set(heights.keys.map(detent)), selection: selection)
-        .presentationDragIndicator(.hidden)
-        .presentationBackgroundInteraction(.enabled)
-        .presentationBackground(TSurface.page)
-        .presentationCornerRadius(20)
-        .interactiveDismissDisabled()
-        .preferredColorScheme(.dark)
+        .onChange(of: typing) { _, on in if on { level = .high } }
+        .onChange(of: level) { _, l in if l == .low { typing = false } }
         .fullScreenCover(isPresented: $scheduling) {
             SchedulePage(when: $when, byArrival: $byArrival, travel: route?.expectedTravelTime ?? 0)
                 .preferredColorScheme(.dark)
@@ -246,12 +227,13 @@ struct CarLocationPage: View {
         }
         .alert("Send to \(ProductNames.car(c.name))?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
                presenting: asking) { p in
-            Button("Send") { level = .middle; typing = false; send(p) }   // leaves room for the banner
+            Button("Send") { send(p) }
             Button("Cancel", role: .cancel) {}
         } message: { p in
             Text(p.name)
         }
     }
+
 
     // MARK: Map
 
@@ -295,7 +277,7 @@ struct CarLocationPage: View {
 
     private var topButtons: some View {
         HStack(alignment: .top, spacing: 0) {
-            square("chevron.left", "Back") { if trip == nil { showSheet = false; dismiss() } else { closeTrip() } }
+            square("chevron.left", "Back") { if trip == nil { dismiss() } else { closeTrip() } }
             Spacer(minLength: 8)
             if trip != nil {
                 Text(street).font(.app(size: 15, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
@@ -506,7 +488,12 @@ struct CarLocationPage: View {
             }
             .padding(.horizontal, 30).padding(.top, 30)
             if let routeNote { note(routeNote) }
-            Spacer(minLength: 0)
+        }
+        .padding(.bottom, 12)
+    }
+
+    private func tripButtons(_ p: MapPlace) -> some View {
+        VStack(spacing: 0) {
             Button { send(p); closeTrip() } label: {
                 Text(sendTitle).font(.app(size: 12.5, weight: .semibold)).foregroundStyle(.white)
                     .frame(maxWidth: .infinity).frame(height: 45)
@@ -521,8 +508,6 @@ struct CarLocationPage: View {
             .buttonStyle(.plain)
             .padding(.top, 14).padding(.bottom, 45)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
     }
 
     private func tripCard<Icon: View, Line: View>(@ViewBuilder _ icon: () -> Icon, note: () -> String? = { nil }, title: () -> String,
@@ -550,29 +535,11 @@ struct CarLocationPage: View {
 
     // MARK: Sheet
 
-    private var sheet: some View {
+    private var searchHeader: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 0) {
-                Capsule().fill(Color(white: 0.28)).frame(width: 100, height: 4).padding(.top, 10)
-                HStack(spacing: 12) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .semibold))
-                    TextField("", text: $query, prompt: Text("Navigate").foregroundColor(Color(white: 0.55)))
-                        .font(.app(size: 14, weight: .semibold)).foregroundStyle(.white)
-                        .focused($typing).submitLabel(.search).autocorrectionDisabled()
-                    if !query.isEmpty {
-                        Button { query = ""; typing = false } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.plain)
-                    }
-                }
-                .foregroundStyle(Color(white: 0.55))
-                .padding(.horizontal, 16).frame(height: 41)
-                .background(RoundedRectangle(cornerRadius: 6).fill(TSurface.field))
-                .padding(.horizontal, 25).padding(.top, 24)
-            }
-            .padding(.bottom, 16)
-            .contentShape(Rectangle())
-            .onChange(of: typing) { _, on in if on { level = .high } }
-
+            Capsule().fill(Color(white: 0.28)).frame(width: 100, height: 4).padding(.top, 10)
+            NavigateField(query: $query, typing: $typing)
+                .padding(.horizontal, 25).padding(.top, 24).padding(.bottom, 16)
             if query.isEmpty {
                 HStack(spacing: 0) {
                     tabButton("Recents", .recents)
@@ -581,14 +548,12 @@ struct CarLocationPage: View {
                 }
                 .padding(.bottom, 8)
             }
-            ScrollView {
-                LazyVStack(spacing: 0) { list }
-                    .padding(.bottom, 40)
-            }
-            .scrollDismissesKeyboard(.immediately)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .clipped()
+    }
+
+    private var places: some View {
+        VStack(spacing: 0) { list }
+            .padding(.bottom, typing || !query.isEmpty ? 360 : 40)   // room above the keyboard
     }
 
     private func tabButton(_ title: String, _ t: Tab) -> some View {
@@ -737,6 +702,31 @@ struct CarLocationPage: View {
                 model.show(.failed(error))
             }
         }
+    }
+}
+
+/// The search box, with its own focus so it works inside the scrolling window.
+private struct NavigateField: View {
+    @Binding var query: String
+    @Binding var typing: Bool
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .semibold))
+            TextField("", text: $query, prompt: Text("Navigate").foregroundColor(Color(white: 0.55)))
+                .font(.app(size: 14, weight: .semibold)).foregroundStyle(.white)
+                .focused($focused).submitLabel(.search).autocorrectionDisabled()
+            if !query.isEmpty {
+                Button { query = ""; typing = false; focused = false } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain)
+            }
+        }
+        .foregroundStyle(Color(white: 0.55))
+        .padding(.horizontal, 16).frame(height: 41)
+        .background(RoundedRectangle(cornerRadius: 6).fill(TSurface.field))
+        .onChange(of: focused) { _, on in typing = on }
+        .onChange(of: typing) { _, on in if focused != on { focused = on } }
     }
 }
 
