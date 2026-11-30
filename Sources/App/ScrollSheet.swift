@@ -90,14 +90,14 @@ final class ScrollSheetController: UIViewController, UIScrollViewDelegate {
         scroll.contentInsetAdjustmentBehavior = .never
         scroll.keyboardDismissMode = .onDrag
         scroll.delaysContentTouches = false
-        scroll.layer.cornerRadius = 20
+        scroll.layer.cornerRadius = 10
         scroll.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         scroll.clipsToBounds = true
         scroll.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scroll)
 
         fill.backgroundColor = surface
-        fill.layer.cornerRadius = 20
+        fill.layer.cornerRadius = 10
         fill.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         scroll.addSubview(fill)
 
@@ -108,7 +108,7 @@ final class ScrollSheetController: UIViewController, UIScrollViewDelegate {
             host.view.translatesAutoresizingMaskIntoConstraints = false
         }
         header.view.backgroundColor = surface
-        header.view.layer.cornerRadius = 20
+        header.view.layer.cornerRadius = 10
         header.view.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
 
         add(footer, to: view)

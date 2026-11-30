@@ -20,7 +20,9 @@ struct MapPlace: Identifiable, Codable, Equatable {
 @MainActor
 final class RecentPlaces: ObservableObject {
     static let shared = RecentPlaces()
-    private struct Saved: Codable { var places: [MapPlace] = []; var readTo: Double = 0 }
+    /// `drives`: start time -> [end time, km, kWh], the last 90 days, for the arrival estimate.
+    private struct Saved: Codable { var places: [MapPlace] = []; var readTo: Double = 0; var drives: [String: [Double]]? = nil }
+    private static let window: Double = 90 * 86400
     @Published private(set) var places: [MapPlace] = []
     @Published private(set) var loading = false
     @Published private(set) var message: String?
@@ -37,6 +39,16 @@ final class RecentPlaces: ObservableObject {
         }
     }
 
+    /// Average Wh/km of the last 90 days; trips over 50 km only look at drives over 30 km.
+    /// nil with less than 100 km of suitable driving.
+    func whPerKm(tripKm: Double) -> Double? {
+        let since = Date().timeIntervalSince1970 - Self.window
+        let list = (saved.drives ?? [:]).values.filter { $0.count == 3 && $0[0] >= since && (tripKm <= 50 || $0[1] > 30) }
+        let km = list.reduce(0) { $0 + $1[1] }
+        guard km >= 100 else { return nil }
+        return list.reduce(0) { $0 + $1[2] } * 1000 / km
+    }
+
     func sync(redownload: Bool = false) async {
         guard !loading, let t = TessieClient.configured(),
               let vin = UserDefaults.standard.string(forKey: TessieClient.vinKey), !vin.isEmpty else { return }
@@ -45,7 +57,9 @@ final class RecentPlaces: ObservableObject {
         let now = Date().timeIntervalSince1970
         var q = ["distance_format": "km", "timezone": TimeZone.current.identifier]
         if !redownload && saved.readTo > 0 {
-            q["from"] = "\(Int(saved.readTo - 86400))"; q["to"] = "\(Int(now))"
+            // Once after updating: 90 days back for the energy history; afterwards only what's new.
+            let from = saved.drives == nil ? now - Self.window : saved.readTo - 86400
+            q["from"] = "\(Int(from))"; q["to"] = "\(Int(now))"
         }
         do {
             let rows = try await t.driveRows(vin, query: q)
@@ -63,6 +77,14 @@ final class RecentPlaces: ObservableObject {
             var seen = Set<String>()
             let all = (new + (redownload && !new.isEmpty ? [] : saved.places)).sorted { ($0.when ?? 0) > ($1.when ?? 0) }
             saved.places = Array(all.filter { seen.insert(String(format: "%.3f,%.3f", $0.lat, $0.lon)).inserted }.prefix(100))
+            var drives = redownload && !rows.isEmpty ? [:] : (saved.drives ?? [:])
+            for r in rows {
+                func n(_ k: String) -> Double? { (r[k] as? NSNumber)?.doubleValue }
+                guard let s = n("started_at"), let e = n("ended_at"), let km = n("odometer_distance"), let kWh = n("energy_used"),
+                      km > 0.5, kWh > 0, (60...500).contains(kWh * 1000 / km) else { continue }
+                drives["\(Int(s))"] = [e, km, kWh]
+            }
+            saved.drives = drives.filter { $0.value.first ?? 0 >= now - Self.window }
             saved.readTo = now
             places = saved.places
             message = nil
@@ -127,6 +149,43 @@ enum ChargerSearch {
     }
 }
 
+// MARK: - Elevation (Open-Meteo, one request per new destination)
+
+enum Elevation {
+    struct Climb: Codable { var up: Double; var down: Double }      // metres
+    private static var url: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("elevation.json")
+    }
+
+    /// Extra energy for the hills: 1,900 kg, 65% of the descent recovered.
+    static func extraKWh(_ c: Climb) -> Double { 1900 * 9.81 * (c.up - 0.65 * c.down) / 3_600_000 }
+
+    static func climb(_ line: MKPolyline, key: String) async -> Climb? {
+        var cache = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([String: Climb].self, from: $0) } ?? [:]
+        if let c = cache[key] { return c }
+        let n = line.pointCount
+        guard n > 1 else { return nil }
+        let count = min(n, 100)
+        let points = line.points()
+        let at = (0..<count).map { points[$0 * (n - 1) / (count - 1)].coordinate }
+        var c = URLComponents(string: "https://api.open-meteo.com/v1/elevation")!
+        c.queryItems = [URLQueryItem(name: "latitude", value: at.map { String(format: "%.5f", $0.latitude) }.joined(separator: ",")),
+                        URLQueryItem(name: "longitude", value: at.map { String(format: "%.5f", $0.longitude) }.joined(separator: ","))]
+        guard let u = c.url, let (data, resp) = try? await URLSession.shared.data(for: URLRequest(url: u, timeoutInterval: 15)),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let heights = (obj["elevation"] as? [NSNumber])?.map(\.doubleValue), heights.count == count else { return nil }
+        var out = Climb(up: 0, down: 0)
+        for (a, b) in zip(heights, heights.dropFirst()) {
+            if b > a { out.up += b - a } else { out.down += a - b }
+        }
+        if cache.count > 200 { cache = [:] }
+        cache[key] = out
+        if let d = try? JSONEncoder().encode(cache) { try? d.write(to: url, options: .atomic) }
+        return out
+    }
+}
+
 // MARK: - The phone's position
 
 private final class PhonePosition: NSObject, ObservableObject, CLLocationManagerDelegate {
@@ -162,6 +221,7 @@ struct CarLocationPage: View {
     @State private var trip: MapPlace?
     @State private var route: MKRoute?
     @State private var routeNote: String?
+    @State private var climb: Elevation.Climb?
     @State private var when: Date?            // nil = leave now
     @State private var byArrival = false      // `when` is the arrival time
     @State private var departSoc: Double?     // nil = the car's charge now
@@ -207,7 +267,13 @@ struct CarLocationPage: View {
                 }
                 .id(trip != nil)
                 .ignoresSafeArea()
+                if settingEnergy {
+                    SetEnergyPanel(soc: $departSoc, now: c.soc, shown: $settingEnergy)
+                        .ignoresSafeArea()
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
             }
+            .animation(.easeOut(duration: 0.25), value: settingEnergy)
         }
         .background(TSurface.page.ignoresSafeArea())
         .ignoresSafeArea(.keyboard)
@@ -222,13 +288,9 @@ struct CarLocationPage: View {
         .task(id: "\(trip?.id ?? "")|\(when?.timeIntervalSince1970 ?? 0)|\(byArrival)") { await loadRoute() }
         .onChange(of: typing) { _, on in if on { level = .high } }
         .onChange(of: level) { _, l in if l == .low { typing = false } }
+        .task(id: climbKey) { await loadClimb() }
         .fullScreenCover(isPresented: $scheduling) {
             SchedulePage(when: $when, byArrival: $byArrival, travel: route?.expectedTravelTime ?? 0)
-                .preferredColorScheme(.dark)
-        }
-        .sheet(isPresented: $settingEnergy) {
-            DepartEnergySheet(soc: $departSoc, now: c.soc ?? 0)
-                .presentationDetents([.height(330)])
                 .preferredColorScheme(.dark)
         }
         .alert("Send to \(ProductNames.car(c.name))?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
@@ -377,13 +439,13 @@ struct CarLocationPage: View {
 
     private func openTrip(_ p: MapPlace) {
         typing = false; query = ""
-        route = nil; routeNote = nil; when = nil; byArrival = false; departSoc = nil
+        route = nil; climb = nil; settingEnergy = false; routeNote = nil; when = nil; byArrival = false; departSoc = nil
         trip = p; level = .middle
         withAnimation { camera = region(p.coordinate) }
     }
 
     private func closeTrip() {
-        trip = nil; route = nil; level = .middle
+        trip = nil; route = nil; climb = nil; settingEnergy = false; level = .middle
         if let co = coord { withAnimation { camera = region(co) } }
     }
 
@@ -411,10 +473,36 @@ struct CarLocationPage: View {
 
     private var startSoc: Double? { departSoc ?? c.soc }
 
-    /// Charge left on arrival, from the car's rated range.
+    /// Which route the elevation belongs to: destination and starting point (about 1 km).
+    private var climbKey: String {
+        guard let p = trip, let route, let co = coord else { return "" }
+        return String(format: "%.2f,%.2f>%.4f,%.4f|%.0f", co.latitude, co.longitude, p.lat, p.lon, route.distance / 5000)
+    }
+
+    private func loadClimb() async {
+        climb = nil
+        let key = climbKey
+        guard !key.isEmpty, let line = route?.polyline else { return }
+        let found = await Elevation.climb(line, key: key)
+        if !Task.isCancelled && key == climbKey { climb = found }
+    }
+
+    /// Charge left on arrival: the car's real Wh/km from past drives (its rated range until there's enough
+    /// history), adjusted for the hills once the elevation is in.
     private var arrivalSoc: Double? {
-        guard let route, let start = startSoc, let soc = c.soc, soc > 0, let range = c.rangeKm, range > 0 else { return nil }
-        return max(0, start - route.distance / 1000 / (range / soc))
+        guard let route, let start = startSoc else { return nil }
+        let km = route.distance / 1000
+        let capacity = (model.health.capacityKWh ?? model.health.originalCapacityKWh).flatMap { $0 > 0 ? $0 : nil }
+        let hills = climb.map(Elevation.extraKWh) ?? 0
+        var used: Double
+        if let capacity, let wh = recents.whPerKm(tripKm: km) {
+            used = (km * wh / 1000 + hills) / capacity * 100
+        } else if let soc = c.soc, soc > 0, let range = c.rangeKm, range > 0 {
+            used = km / (range / soc) + (capacity.map { hills / $0 * 100 } ?? 0)
+        } else {
+            return nil
+        }
+        return min(100, max(0, start - used))
     }
 
     private var sendTitle: String {
@@ -503,7 +591,7 @@ struct CarLocationPage: View {
             Button { send(p); closeTrip() } label: {
                 Text(sendTitle).font(.app(size: 12.5, weight: .semibold)).foregroundStyle(.white)
                     .frame(maxWidth: .infinity).frame(height: 45)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Color(red: 0.20, green: 0.41, blue: 1.0)))
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Color(red: 0.20, green: 0.41, blue: 1.0)))
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 30)
@@ -512,7 +600,7 @@ struct CarLocationPage: View {
                     .frame(maxWidth: .infinity).frame(height: 40).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.top, 14).padding(.bottom, 45)
+            .padding(.top, 14).padding(.bottom, 46)
         }
     }
 
@@ -762,6 +850,20 @@ struct OpenChargeMapPage: View {
     }
 }
 
+// MARK: - Menu › Connection › Open-Meteo
+
+struct OpenMeteoPage: View {
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                TCaption(text: "Elevation")
+                TFootnote(text: "Adds the hills to the arrival estimate on My Car › Location. One request per new destination, then kept on the iPhone. No key needed.\n\nElevation data: Open-Meteo.com, CC BY 4.0.")
+            }
+        }
+        .teslaPage("Open-Meteo", black: true)
+    }
+}
+
 // MARK: - Trip page pop-ups
 
 private struct SchedulePage: View {
@@ -907,21 +1009,93 @@ private struct QuarterWheel: UIViewRepresentable {
     }
 }
 
-private struct DepartEnergySheet: View {
+/// "Set Energy", as in the Tesla app: a panel over the dimmed trip page.
+private struct SetEnergyPanel: View {
     @Binding var soc: Double?
-    let now: Double
-    @Environment(\.dismiss) private var dismiss
+    let now: Double?
+    @Binding var shown: Bool
     @State private var value = 0.0
 
+    private var live: Double { (now ?? 0).rounded() }
+
     var body: some View {
-        VStack(spacing: 18) {
-            Text("Departure Energy").font(.app(size: 15, weight: .semibold))
-            Text("\(Int(value))%").font(.app(size: 44, weight: .light))
-            Slider(value: $value, in: 0...100, step: 1)
-            Button("Set") { soc = value; dismiss() }.buttonStyle(.borderedProminent)
-            Button("Use current \(Int(now))%") { soc = nil; dismiss() }
+        VStack(spacing: 0) {
+            Color.black.opacity(0.6).contentShape(Rectangle()).onTapGesture { shown = false }
+            VStack(spacing: 0) {
+                ZStack {
+                    Text("Set Energy").font(.app(size: 13.5, weight: .semibold))
+                    HStack {
+                        Button { shown = false } label: {
+                            Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Color(white: 0.4))
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("Back")
+                        Spacer()
+                    }
+                    .padding(.leading, 10)
+                }
+                .frame(height: 59)
+                Rectangle().fill(Color(white: 0.2)).frame(height: 1)
+                HStack(spacing: 10) {
+                    Text("Set target energy at departure (\(Int(value))%)").font(.app(size: 13, weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                    if now != nil && value != live {
+                        Button { value = live } label: {
+                            Text("Use LIVE").font(.app(size: 11, weight: .semibold)).foregroundStyle(TSurface.green)
+                                .padding(.horizontal, 10).frame(height: 24)
+                                .background(Capsule().fill(TSurface.green.opacity(0.18)))
+                                .fixedSize()
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .frame(height: 24)
+                .padding(.horizontal, 30).padding(.top, 27)
+                EnergySlider(value: $value)
+                    .padding(.horizontal, 12)
+                    .frame(height: 50)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Color(white: 0.27)))
+                    .padding(.horizontal, 30).padding(.top, 16)
+                Button { soc = now != nil && value == live ? nil : value; shown = false } label: {
+                    Text("Save").font(.app(size: 12.5, weight: .semibold))
+                        .frame(maxWidth: .infinity).frame(height: 45)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Color(red: 0.20, green: 0.41, blue: 1.0)))
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 30).padding(.top, 20)
+                .padding(.bottom, 44)
+            }
+            .background(TSurface.page)
         }
-        .padding(24)
-        .onAppear { value = (soc ?? now).rounded() }
+        .foregroundStyle(.white)
+        .onAppear { value = (soc ?? now ?? 0).rounded() }
+    }
+}
+
+private struct EnergySlider: View {
+    @Binding var value: Double
+
+    var body: some View {
+        GeometryReader { g in
+            let knob: CGFloat = 21
+            let x = knob / 2 + (g.size.width - knob) * CGFloat(value / 100)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color(white: 0.36)).frame(height: 6)
+                Capsule().fill(.white).frame(width: x, height: 6)
+                Circle().fill(Color(white: 0.86)).overlay(Circle().stroke(.white, lineWidth: 2.5))
+                    .frame(width: knob, height: knob).offset(x: x - knob / 2)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { d in
+                value = (Double(min(max((d.location.x - knob / 2) / (g.size.width - knob), 0), 1)) * 100).rounded()
+            })
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Departure energy")
+        .accessibilityValue("\(Int(value)) percent")
+        .accessibilityAdjustableAction { value = min(100, max(0, value + ($0 == .increment ? 1 : -1))) }
     }
 }

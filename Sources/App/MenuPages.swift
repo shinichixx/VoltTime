@@ -529,6 +529,11 @@ struct ConnectionPage: View {
                         MenuSymbol(name: "ev.charger.fill", size: 19)
                     }
                 }.buttonStyle(.plain)
+                NavigationLink { OpenMeteoPage() } label: {
+                    MenuRow(title: "Open-Meteo", subtitle: "Elevation · no key needed", dot: TSurface.green, large: true) {
+                        MenuSymbol(name: "mountain.2.fill", size: 17)
+                    }
+                }.buttonStyle(.plain)
                 NavigationLink { RedownloadPage(energy: energy) } label: {
                     MenuRow(title: "Re-download History", subtitle: RedownloadPage.lastText, large: true) {
                         MenuSymbol(name: "arrow.clockwise", size: 19)
