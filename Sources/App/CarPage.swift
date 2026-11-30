@@ -738,7 +738,7 @@ private struct CarDetailBar: ViewModifier {
     let detail: CarDetail
     let model: CarModel
     @ViewBuilder func body(content: Content) -> some View {
-        if detail == .climate {
+        if detail == .climate || detail == .location {
             content.background(TSurface.page.ignoresSafeArea())
                 .navigationTitle(title)
                 .toolbar(.hidden, for: .navigationBar)

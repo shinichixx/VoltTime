@@ -50,6 +50,10 @@ Dark, Tesla-app style. Three pages, swiped left and right (no tab bar):
 - **Simulation** – *Home charging* (when to start for any % by any time) and *Public charging* (Supercharger / DC
   time and cost). Nothing is sent to the car or Home Assistant.
 
+**My Car › Location** is a full-screen map (as in the Tesla app) with a pull-up sheet: Navigate search,
+Recents (where past drives ended, from Tessie, kept on the phone) and Charging (nearby chargers from Open Charge Map;
+API key in Menu › Connection › Open Charge Map). The pin box sends a place to the vehicle's navigation.
+
 **My Car › Security** shows the car from above with each door, trunk and the lock on it, Sentry / Valet / Guest /
 Keyless below the fold, and Flash / Honk / Boombox pinned at the bottom.
 

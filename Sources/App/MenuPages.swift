@@ -523,6 +523,12 @@ struct ConnectionPage: View {
                         MenuSymbol(name: "waveform.path.ecg", size: 19)
                     }
                 }.buttonStyle(.plain)
+                NavigationLink { OpenChargeMapPage() } label: {
+                    MenuRow(title: "Open Charge Map", subtitle: ChargerSearch.key == nil ? "Not set up · add your API key" : "API key saved",
+                            dot: ChargerSearch.key == nil ? Color(white: 0.55) : TSurface.green, large: true) {
+                        MenuSymbol(name: "ev.charger.fill", size: 19)
+                    }
+                }.buttonStyle(.plain)
                 NavigationLink { RedownloadPage(energy: energy) } label: {
                     MenuRow(title: "Re-download History", subtitle: RedownloadPage.lastText, large: true) {
                         MenuSymbol(name: "arrow.clockwise", size: 19)
@@ -618,7 +624,7 @@ struct RedownloadPage: View {
     private func start(_ s: Source) {
         Task {
             if s == .home || s == .all { await energy.refresh(redownload: true) }
-            if s == .charges || s == .all { await log.sync(redownload: true) }
+            if s == .charges || s == .all { await log.sync(redownload: true); await RecentPlaces.shared.sync(redownload: true) }
             if s == .vehicle || s == .all { await vehicle.sync(redownload: true) }
         }
     }

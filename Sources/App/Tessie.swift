@@ -104,6 +104,24 @@ struct TessieClient {
         }
     }
 
+    /// Sends a destination ("lat,lon" or an address) to the vehicle's navigation.
+    func share(_ vin: String, _ value: String) async throws {
+        var c = URLComponents(string: Self.base + "/\(vin)/command/share")!
+        c.queryItems = [URLQueryItem(name: "value", value: value), URLQueryItem(name: "locale", value: "en-US"),
+                        URLQueryItem(name: "wait_for_completion", value: "true")]
+        var req = URLRequest(url: c.url!, timeoutInterval: 90)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw APIError(message: "Tessie couldn't send the destination")
+        }
+        let obj = json(data)
+        if let ok = obj["result"] as? Bool, !ok {
+            throw APIError(message: (obj["reason"] as? String).map { "Vehicle said: \($0)" } ?? "The vehicle didn't get it")
+        }
+    }
+
     func wake(_ vin: String) async throws { _ = try await get("/\(vin)/wake", timeout: 90) }
 
 }
