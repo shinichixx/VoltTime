@@ -106,6 +106,20 @@ enum ChargerSearch {
 
     static let radiusKm = 5.0
 
+    /// "Nearby" only changes after moving about 1 km.
+    static func spot(_ co: CLLocationCoordinate2D) -> String { String(format: "%.2f,%.2f", co.latitude, co.longitude) }
+
+    @MainActor private static var last: (spot: String, at: Date, list: [NearbyCharger])?
+
+    /// The list shared by the map and the Charging settings row, reused for 30 minutes.
+    @MainActor static func cached(_ co: CLLocationCoordinate2D, key: String) async throws -> [NearbyCharger] {
+        let s = spot(co)
+        if let l = last, l.spot == s, Date().timeIntervalSince(l.at) < 1800 { return l.list }
+        let list = try await nearby(co, key: key)
+        last = (s, Date(), list)
+        return list
+    }
+
     static func nearby(_ co: CLLocationCoordinate2D, key: String) async throws -> [NearbyCharger] {
         var c = URLComponents(string: "https://api.openchargemap.io/v3/poi/")!
         c.queryItems = ["output": "json", "latitude": "\(co.latitude)", "longitude": "\(co.longitude)", "distance": "\(radiusKm)",
@@ -213,6 +227,54 @@ private struct PinTail: Shape {
     }
 }
 
+/// My Car › Charging: how many charger sites are within 5 km, looked up behind the page.
+struct ChargerSitesRow: View {
+    let car: CarModel
+    let action: () -> Void
+    @StateObject private var phone = PhonePosition()
+    @State private var text = "Looking for charger sites within 5 km…"
+
+    private var here: CLLocationCoordinate2D? {
+        if let p = phone.coordinate { return p }
+        guard let la = car.car.lat, let lo = car.car.lon else { return nil }
+        return CLLocationCoordinate2D(latitude: la, longitude: lo)
+    }
+
+    var body: some View {
+        SettingsRow(title: "Chargers Location", icon: AnyView(ChargerSiteGlyph()), subtitle: text, action: action)
+            .onAppear { phone.start() }
+            .onDisappear { phone.stop() }
+            .task(id: here.map(ChargerSearch.spot) ?? "") { await load() }
+    }
+
+    private func load() async {
+        guard let key = ChargerSearch.key else { text = "Add your Open Charge Map key in Connection"; return }
+        guard let co = here else { return }
+        do {
+            let n = try await ChargerSearch.cached(co, key: key).count
+            if Task.isCancelled { return }
+            text = n == 0 ? "No charger sites within 5 km" : "\(n) charger site\(n == 1 ? "" : "s") within 5 km"
+        } catch {
+            if !Task.isCancelled { text = "Couldn't load charger sites" }
+        }
+    }
+}
+
+/// A map pin with a zap cut out of it.
+private struct ChargerSiteGlyph: View {
+    var body: some View {
+        ZStack(alignment: .top) {
+            Circle().frame(width: 23, height: 23)
+            PinTail().frame(width: 19, height: 12).padding(.top, 17)
+            Image(systemName: "bolt.fill").font(.system(size: 13, weight: .bold))
+                .frame(width: 23, height: 23).blendMode(.destinationOut)
+        }
+        .foregroundStyle(SettingsRow.grey)
+        .compositingGroup()
+        .frame(height: 29, alignment: .top)
+    }
+}
+
 // MARK: - Elevation (Open-Meteo, one request per new destination)
 
 enum Elevation {
@@ -252,11 +314,15 @@ enum Elevation {
 
 // MARK: - The phone's position
 
-private final class PhonePosition: NSObject, ObservableObject, CLLocationManagerDelegate {
+final class PhonePosition: NSObject, ObservableObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     @Published var coordinate: CLLocationCoordinate2D?
     override init() { super.init(); manager.delegate = self }
-    func start() { manager.requestWhenInUseAuthorization(); manager.startUpdatingLocation() }
+    func start() {
+        manager.requestWhenInUseAuthorization()
+        if coordinate == nil { coordinate = manager.location?.coordinate }
+        manager.startUpdatingLocation()
+    }
     func stop() { manager.stopUpdatingLocation() }
     func locationManager(_ m: CLLocationManager, didUpdateLocations l: [CLLocation]) { coordinate = l.last?.coordinate }
 }
@@ -271,7 +337,7 @@ struct CarLocationPage: View {
     @State private var camera: MapCameraPosition = .automatic
     @State private var satellite = true
     @State private var onPhone = false
-    @State private var tab = Tab.recents
+    @State private var tab: Tab
     @State private var level = SheetLevel.middle
     @State private var query = ""
     @State private var results: [MapPlace] = []
@@ -304,6 +370,20 @@ struct CarLocationPage: View {
     private var c: CarSnapshot { model.car }
 
     private enum Tab { case recents, charging }
+
+    /// A quick camera move; the map ignores a plain animation across this big a zoom.
+    private struct Flight: Equatable { var id = 0; var lat = 0.0; var lon = 0.0; var distance = 1000.0 }
+    @State private var flight = Flight()
+    @State private var perMetre = 4.0         // camera distance per metre of map width
+
+    init(model: CarModel, showChargers: Bool = false) {
+        self.model = model
+        _tab = State(initialValue: showChargers ? .charging : .recents)
+    }
+
+    private func fly(to co: CLLocationCoordinate2D, metres: Double) {
+        flight = Flight(id: flight.id + 1, lat: co.latitude, lon: co.longitude, distance: metres * perMetre)
+    }
 
     private var coord: CLLocationCoordinate2D? {
         guard let la = c.lat, let lo = c.lon else { return nil }
@@ -358,7 +438,11 @@ struct CarLocationPage: View {
         }
         .background(TSurface.page.ignoresSafeArea())
         .ignoresSafeArea(.keyboard)
-        .onAppear { phone.start(); if let co = coord { camera = region(co) } }
+        .onAppear {
+            phone.start()
+            if tab == .charging, let co = here { camera = chargerRegion(co) }
+            else if let co = coord { camera = region(co) }
+        }
         .onDisappear { phone.stop() }
         .onChange(of: "\(c.lat ?? 0),\(c.lon ?? 0)") { _, _ in
             if trip == nil && tab == .recents && !onPhone, let co = coord { camera = region(co) }
@@ -368,9 +452,9 @@ struct CarLocationPage: View {
         .onChange(of: tab) { _, t in
             guard trip == nil else { return }
             if t == .charging, let co = here {
-                withAnimation { camera = .region(MKCoordinateRegion(center: co, latitudinalMeters: 10_000, longitudinalMeters: 10_000)) }
+                fly(to: co, metres: 10_000)
             } else if let co = coord {
-                withAnimation { camera = region(co) }
+                fly(to: co, metres: 350)
             }
         }
         .task(id: query) { await search() }
@@ -399,6 +483,10 @@ struct CarLocationPage: View {
         .region(MKCoordinateRegion(center: co, latitudinalMeters: 350, longitudinalMeters: 350))
     }
 
+    private func chargerRegion(_ co: CLLocationCoordinate2D) -> MapCameraPosition {
+        .region(MKCoordinateRegion(center: co, latitudinalMeters: 10_000, longitudinalMeters: 10_000))
+    }
+
     private var map: some View {
         Map(position: $camera) {
             UserAnnotation()
@@ -424,6 +512,8 @@ struct CarLocationPage: View {
                     if let g = group(s) {
                         Annotation("", coordinate: s.place.coordinate, anchor: .bottom) {
                             ChargerPin(dc: speed != .ac && s.dc != nil, tesla: s.tesla, plugs: g.plugs)
+                                .compositingGroup()
+                                .shadow(color: .white.opacity(0.7), radius: 4)
                                 .onTapGesture { openTrip(s.place) }
                                 .accessibilityLabel(s.place.name)
                         }
@@ -439,6 +529,18 @@ struct CarLocationPage: View {
         }
         .mapStyle(satellite ? .hybrid(elevation: .flat) : .standard(elevation: .flat))
         .mapControls { }
+        .onMapCameraChange(frequency: .onEnd) { c in
+            let width = c.region.span.longitudeDelta * 111_320 * cos(c.region.center.latitude * .pi / 180)
+            if width > 50 { perMetre = min(8, max(1, c.camera.distance / width)) }
+        }
+        .mapCameraKeyframeAnimator(trigger: flight) { from in
+            KeyframeTrack(\MapCamera.centerCoordinate) {
+                LinearKeyframe(CLLocationCoordinate2D(latitude: flight.lat, longitude: flight.lon), duration: 0.25)
+            }
+            KeyframeTrack(\MapCamera.distance) {
+                CubicKeyframe(flight.distance, duration: 0.25)
+            }
+        }
         .environment(\.colorScheme, .dark)
     }
 
@@ -1064,7 +1166,7 @@ struct CarLocationPage: View {
         if at == chargersFor && !chargers.isEmpty { chargerNote = nil; return }
         chargerNote = chargers.isEmpty ? "Finding chargers…" : nil
         do {
-            let found = try await ChargerSearch.nearby(co, key: key)
+            let found = try await ChargerSearch.cached(co, key: key)
             if Task.isCancelled { return }
             chargers = found
             chargersFor = at

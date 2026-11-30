@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Pages pushed from My Home.
 enum Route: Hashable {
-    case charging, chargeHistory, chargeCost
+    case charging, chargeHistory, chargeCost, chargerMap
     case costDetail(CostKind)
     case energy, settings, vehicleCharging, ratePlan, chargeDetails, homeAssistant, charge, impact, energyGraph
     case menu, carDetail(CarDetail), energyView(EnergyComponent)

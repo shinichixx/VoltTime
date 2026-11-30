@@ -337,6 +337,7 @@ struct ChargingMenuPage: View {
                     .padding(.top, 38.7)
                 SettingsRow(title: "Vehicle Charging", icon: AnyView(VehicleFrontGlyph()), subtitle: myHome.mode.map { "\($0)" }) { path.append(.vehicleCharging) }
                     .padding(.top, 11.3)
+                ChargerSitesRow(car: car) { path.append(.chargerMap) }
                 SettingsRow(title: "Charge History", icon: symbol("clock.arrow.circlepath"), subtitle: split) { path.append(.chargeHistory) }
                 SettingsRow(title: "Charge Cost", icon: ringgitGlyph,
                             subtitle: c.hasHome || c.publicKnown ? "\(rm(c.total))\(rate(c.total, c.totalKWh))" : nil) {
