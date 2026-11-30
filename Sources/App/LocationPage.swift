@@ -200,19 +200,42 @@ struct ChargerPin: View {
     let dc: Bool
     let tesla: Bool
     let plugs: Int
+    var onMap = false           // on the map: dark with a white edge, to stand out
     var body: some View {
-        let colour = tesla ? Color(red: 1.0, green: 0.23, blue: 0.23) : Color(white: 0.51)
-        VStack(spacing: 0) {
-            HStack(spacing: 3) {
-                Image(systemName: dc ? "bolt.fill" : "powerplug.fill").font(.system(size: 11, weight: .bold))
-                if plugs > 1 { Text("\(plugs)").font(.app(size: 11.5, weight: .semibold)) }
+        let red = Color(red: 1.0, green: 0.23, blue: 0.23)
+        let colour = tesla ? red : (onMap ? TSurface.page : Color(white: 0.51))
+        let label = HStack(spacing: 3) {
+            Image(systemName: dc ? "bolt.fill" : "powerplug.fill").font(.system(size: onMap ? 12 : 11, weight: .bold))
+            if plugs > 1 { Text("\(plugs)").font(.app(size: onMap ? 12.5 : 11.5, weight: .semibold)) }
+        }
+        .foregroundStyle(.white)
+        Group {
+            if onMap {
+                label.padding(.horizontal, 7).frame(minWidth: 24, minHeight: 23)
+                    .padding(.bottom, 7)
+                    .background(ZStack {
+                        PinBubble(tail: 7).stroke(.white, style: StrokeStyle(lineWidth: 3.4, lineJoin: .round))
+                        PinBubble(tail: 7).fill(colour)
+                    }.compositingGroup().shadow(color: .black.opacity(0.75), radius: 3, y: 1))
+            } else {
+                VStack(spacing: 0) {
+                    label.padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20)
+                        .background(Capsule().fill(colour))
+                    PinTail().fill(colour).frame(width: 14, height: 7).padding(.top, -2)
+                }
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20)
-            .background(Capsule().fill(colour))
-            PinTail().fill(colour).frame(width: 14, height: 7).padding(.top, -2)
         }
         .fixedSize()
+    }
+}
+
+/// The capsule and its pointer as one outline.
+private struct PinBubble: Shape {
+    let tail: CGFloat
+    func path(in r: CGRect) -> Path {
+        let body = CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height - tail)
+        let point = PinTail().path(in: CGRect(x: r.midX - 7, y: body.maxY - 2, width: 14, height: tail + 2))
+        return Capsule().path(in: body).union(point)
     }
 }
 
@@ -334,7 +357,8 @@ struct CarLocationPage: View {
     @ObservedObject private var recents = RecentPlaces.shared
     @StateObject private var phone = PhonePosition()
     @Environment(\.dismiss) private var dismiss
-    @State private var camera: MapCameraPosition = .automatic
+    @State private var aim: MapAim?
+    @State private var centred: CLLocationCoordinate2D?   // nil once the map is dragged
     @State private var satellite = true
     @State private var onPhone = false
     @State private var tab: Tab
@@ -371,19 +395,11 @@ struct CarLocationPage: View {
 
     private enum Tab { case recents, charging }
 
-    /// A quick camera move; the map ignores a plain animation across this big a zoom.
-    private struct Flight: Equatable { var id = 0; var lat = 0.0; var lon = 0.0; var distance = 1000.0 }
-    @State private var flight = Flight()
-    @State private var perMetre = 4.0         // camera distance per metre of map width
-
     init(model: CarModel, showChargers: Bool = false) {
         self.model = model
         _tab = State(initialValue: showChargers ? .charging : .recents)
     }
 
-    private func fly(to co: CLLocationCoordinate2D, metres: Double) {
-        flight = Flight(id: flight.id + 1, lat: co.latitude, lon: co.longitude, distance: metres * perMetre)
-    }
 
     private var coord: CLLocationCoordinate2D? {
         guard let la = c.lat, let lo = c.lon else { return nil }
@@ -401,8 +417,8 @@ struct CarLocationPage: View {
             // wherever the window rests, so a centred pin stays in view. The buttons sit under the window.
             let resting = heights[level == .low ? .low : .middle] ?? 327
             let behind = ZStack(alignment: .top) {
-                map
-                    .safeAreaPadding(.bottom, resting - 20)
+                CarMapView(aim: aim, satellite: satellite, bottom: max(0, resting - 20), pins: pins,
+                           route: route?.polyline, userMoved: { centred = nil })
                     .ignoresSafeArea()
                 topButtons
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -440,21 +456,22 @@ struct CarLocationPage: View {
         .ignoresSafeArea(.keyboard)
         .onAppear {
             phone.start()
-            if tab == .charging, let co = here { camera = chargerRegion(co) }
-            else if let co = coord { camera = region(co) }
+            if aim != nil { return }
+            if tab == .charging, let co = here { look(co, metres: 10_000) }
+            else if let co = coord { look(co) }
         }
         .onDisappear { phone.stop() }
         .onChange(of: "\(c.lat ?? 0),\(c.lon ?? 0)") { _, _ in
-            if trip == nil && tab == .recents && !onPhone, let co = coord { camera = region(co) }
+            if trip == nil && tab == .recents && !onPhone, let co = coord { look(co) }
         }
         .task { await recents.sync() }
         .task(id: tab == .charging ? here.map { String(format: "%.2f,%.2f", $0.latitude, $0.longitude) } ?? "" : "") { await loadChargers() }
         .onChange(of: tab) { _, t in
             guard trip == nil else { return }
             if t == .charging, let co = here {
-                fly(to: co, metres: 10_000)
+                look(co, metres: 10_000, duration: 0.25)
             } else if let co = coord {
-                fly(to: co, metres: 350)
+                look(co, duration: 0.25)
             }
         }
         .task(id: query) { await search() }
@@ -479,69 +496,32 @@ struct CarLocationPage: View {
 
     // MARK: Map
 
-    private func region(_ co: CLLocationCoordinate2D) -> MapCameraPosition {
-        .region(MKCoordinateRegion(center: co, latitudinalMeters: 350, longitudinalMeters: 350))
+    private func look(_ co: CLLocationCoordinate2D, metres: Double = 350, duration: Double = 0.35) {
+        centred = co
+        aim = MapAim(centre: co, metres: metres, duration: duration)
     }
 
-    private func chargerRegion(_ co: CLLocationCoordinate2D) -> MapCameraPosition {
-        .region(MKCoordinateRegion(center: co, latitudinalMeters: 10_000, longitudinalMeters: 10_000))
-    }
-
-    private var map: some View {
-        Map(position: $camera) {
-            UserAnnotation()
-            if let co = coord {
-                Annotation("", coordinate: co, anchor: .center) {
-                    ZStack {
-                        Circle().fill(CarColors.red).frame(width: 30, height: 30)
-                            .overlay(Circle().stroke(.white, lineWidth: 2.5))
-                            .shadow(color: .black.opacity(0.5), radius: 4)
-                        Image(systemName: "location.north.fill")
-                            .font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
-                            .rotationEffect(.degrees(c.heading ?? 0))   // points the way the car faces
-                    }
-                    .padding(7)
-                    .contentShape(Circle())
-                    .onTapGesture { copyPosition(co) }
-                    .accessibilityLabel("Copy the vehicle's coordinates")
-                }
-            }
-            if let route { MapPolyline(route.polyline).stroke(Color(red: 0.07, green: 0.33, blue: 0.75), lineWidth: 7) }
-            if tab == .charging && trip == nil {
-                ForEach(shownChargers) { s in
-                    if let g = group(s) {
-                        Annotation("", coordinate: s.place.coordinate, anchor: .bottom) {
-                            ChargerPin(dc: speed != .ac && s.dc != nil, tesla: s.tesla, plugs: g.plugs)
-                                .compositingGroup()
-                                .shadow(color: .white.opacity(0.7), radius: 4)
-                                .onTapGesture { openTrip(s.place) }
-                                .accessibilityLabel(s.place.name)
-                        }
-                    }
-                }
-            }
-            if trip != nil, let plan {
-                ForEach(plan.stops) { s in
-                    Marker(s.charger.name, systemImage: "bolt.fill", coordinate: s.charger.coordinate).tint(.red)
-                }
-            }
-            if let p = trip { Marker(p.name, coordinate: p.coordinate).tint(Color(white: 0.55)) }
+    private var pins: [SitePin] {
+        var out: [SitePin] = []
+        if let co = coord {
+            out.append(SitePin(id: "car", title: "", coordinate: co, kind: .car(heading: c.heading ?? 0),   // points the way the car faces
+                              tap: { copyPosition(co) }))
         }
-        .mapStyle(satellite ? .hybrid(elevation: .flat) : .standard(elevation: .flat))
-        .mapControls { }
-        .onMapCameraChange(frequency: .onEnd) { c in
-            let width = c.region.span.longitudeDelta * 111_320 * cos(c.region.center.latitude * .pi / 180)
-            if width > 50 { perMetre = min(8, max(1, c.camera.distance / width)) }
-        }
-        .mapCameraKeyframeAnimator(trigger: flight) { from in
-            KeyframeTrack(\MapCamera.centerCoordinate) {
-                LinearKeyframe(CLLocationCoordinate2D(latitude: flight.lat, longitude: flight.lon), duration: 0.25)
-            }
-            KeyframeTrack(\MapCamera.distance) {
-                CubicKeyframe(flight.distance, duration: 0.25)
+        if tab == .charging && trip == nil {
+            for s in shownChargers {
+                guard let g = group(s) else { continue }
+                out.append(SitePin(id: "site\(s.id)", title: s.place.name, coordinate: s.place.coordinate,
+                                  kind: .charger(dc: speed != .ac && s.dc != nil, tesla: s.tesla, plugs: g.plugs),
+                                  tap: { openTrip(s.place) }))
             }
         }
-        .environment(\.colorScheme, .dark)
+        if trip != nil, let plan {
+            for s in plan.stops {
+                out.append(SitePin(id: "stop\(s.id)", title: s.charger.name, coordinate: s.charger.coordinate, kind: .stop))
+            }
+        }
+        if let p = trip { out.append(SitePin(id: "to\(p.id)", title: p.name, coordinate: p.coordinate, kind: .destination)) }
+        return out
     }
 
     // MARK: Top buttons
@@ -602,12 +582,12 @@ struct CarLocationPage: View {
 
     /// Centres on the car; a second tap goes to the phone.
     private func recentre() {
-        if !onPhone, let co = coord, camera.region?.center.latitude == co.latitude, let me = phone.coordinate {
+        if !onPhone, let co = coord, centred?.latitude == co.latitude, let me = phone.coordinate {
             onPhone = true
-            withAnimation { camera = region(me) }
+            look(me)
         } else if let co = coord {
             onPhone = false
-            withAnimation { camera = region(co) }
+            look(co)
         }
     }
 
@@ -644,12 +624,12 @@ struct CarLocationPage: View {
         typing = false; query = ""
         route = nil; climb = nil; settingEnergy = false; settingArrival = false; arriveTarget = 10; onRoute = nil; onRouteKey = ""; planNote = nil; planFailed = false; routeNote = nil; when = nil; byArrival = false; departSoc = nil
         trip = p; level = .middle
-        withAnimation { camera = region(p.coordinate) }
+        look(p.coordinate)
     }
 
     private func closeTrip() {
         trip = nil; route = nil; climb = nil; settingEnergy = false; settingArrival = false; onRoute = nil; onRouteKey = ""; planNote = nil; planFailed = false; level = .middle
-        if let co = coord { withAnimation { camera = region(co) } }
+        if let co = coord { look(co) }
     }
 
     private func loadRoute() async {
@@ -667,7 +647,8 @@ struct CarLocationPage: View {
             if Task.isCancelled || trip != p { return }
             route = found; routeNote = nil
             if let r = found?.polyline.boundingMapRect {
-                withAnimation { camera = .rect(r.insetBy(dx: -max(r.width * 0.2, 500), dy: -max(r.height * 0.25, 500))) }
+                centred = nil
+                aim = MapAim(rect: r.insetBy(dx: -max(r.width * 0.2, 500), dy: -max(r.height * 0.25, 500)))
             }
         } catch {
             if !Task.isCancelled { routeNote = "No driving route found" }
