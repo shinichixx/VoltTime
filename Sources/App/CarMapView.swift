@@ -9,7 +9,6 @@ struct MapAim: Equatable {
     var centre: CLLocationCoordinate2D? = nil
     var metres: Double = 350
     var rect: MKMapRect? = nil
-    var duration: Double = 0.35
     static func == (a: MapAim, b: MapAim) -> Bool { a.id == b.id }
 }
 
@@ -35,6 +34,7 @@ struct CarMapView: UIViewRepresentable {
     let pins: [SitePin]
     let route: MKPolyline?
     let userMoved: () -> Void
+    let settled: (CLLocationCoordinate2D) -> Void     // the map's centre, 0.5 s after you stop moving it
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -54,6 +54,7 @@ struct CarMapView: UIViewRepresentable {
     func updateUIView(_ map: LayoutMapView, context: Context) {
         let co = context.coordinator
         co.userMoved = userMoved
+        co.settled = settled
         if co.satellite != satellite {
             co.satellite = satellite
             map.preferredConfiguration = satellite ? MKHybridMapConfiguration(elevationStyle: .flat)
@@ -88,6 +89,9 @@ struct CarMapView: UIViewRepresentable {
         var satellite: Bool?
         var route: MKPolyline?
         var userMoved: () -> Void = {}
+        var settled: (CLLocationCoordinate2D) -> Void = { _ in }
+        private var byHand = false
+        private var pause: DispatchWorkItem?
         private var shown: [String: PinAnnotation] = [:]
         private var images: [String: UIImage] = [:]
 
@@ -95,18 +99,13 @@ struct CarMapView: UIViewRepresentable {
             guard let aim, aim.id != done, map.bounds.height > 100 else { return }
             let animated = done != nil && map.window != nil
             done = aim.id
-            let before = map.camera.copy() as! MKMapCamera
-            // Let MapKit work out the exact end camera, then animate to it at our speed.
+            byHand = false
+            pause?.cancel()
+            // Apple's own map animation.
             if let rect = aim.rect {
-                map.setVisibleMapRect(rect, edgePadding: .zero, animated: false)
+                map.setVisibleMapRect(rect, edgePadding: .zero, animated: animated)
             } else if let c = aim.centre {
-                map.setRegion(MKCoordinateRegion(center: c, latitudinalMeters: aim.metres, longitudinalMeters: aim.metres), animated: false)
-            }
-            guard animated else { return }
-            let end = map.camera.copy() as! MKMapCamera
-            map.camera = before
-            UIView.animate(withDuration: aim.duration, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
-                map.camera = end
+                map.setRegion(MKCoordinateRegion(center: c, latitudinalMeters: aim.metres, longitudinalMeters: aim.metres), animated: animated)
             }
         }
 
@@ -198,7 +197,21 @@ struct CarMapView: UIViewRepresentable {
 
         func mapView(_ map: MKMapView, regionWillChangeAnimated animated: Bool) {
             let touching = map.subviews.first?.gestureRecognizers?.contains { $0.state == .began || $0.state == .changed } ?? false
-            if touching { DispatchQueue.main.async { self.userMoved() } }
+            if touching {
+                byHand = true
+                DispatchQueue.main.async { self.userMoved() }
+            }
+        }
+
+        /// Called all through a drag, zoom and glide: each call restarts the half-second wait.
+        func mapViewDidChangeVisibleRegion(_ map: MKMapView) {
+            guard byHand else { return }
+            pause?.cancel()
+            let work = DispatchWorkItem { [weak self, weak map] in
+                if let self, let map { self.settled(map.centerCoordinate) }
+            }
+            pause = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
         }
     }
 }

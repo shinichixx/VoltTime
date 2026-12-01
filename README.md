@@ -53,7 +53,7 @@ Dark, Tesla-app style. Three pages, swiped left and right (no tab bar):
 
 **My Car › Location** is a full-screen map (as in the Tesla app) with a pull-up sheet: Navigate search,
 Recents (where past drives ended, from Tessie, kept on the phone) and Charging (also opened from My Car › Charging › Chargers Location; chargers within 5 km of the phone, DC / AC filter, from Open Charge Map;
-API key in Menu › Connection › Open Charge Map). Picking a charger turns its pin blue, zooms to it and opens its window (Navigate, Send to Car with time and distance); ✕ returns to the 5 km view. Tapping a place (or Navigate) opens the trip page (route, time, arrival charge, Send to Car; Leave Now opens Schedule for a departure or arrival time); the pin box sends it
+API key in Menu › Connection › Open Charge Map). Picking a charger turns its pin blue, zooms to it and opens its window (Navigate, Send to Car with time and distance); ✕ returns to the 5 km view. Move the map and, 0.5 s after you stop, the sites within 5 km of its centre load (the Chargers button returns to the ones around you). Tapping a place (or Navigate) opens the trip page (route, time, arrival charge, Send to Car; Leave Now opens Schedule for a departure or arrival time); the pin box sends it
 straight away. The top-right arrow opens Waze to the vehicle; tapping the vehicle copies its coordinates.
 The arrival charge uses the car's average Wh/km from the last 90 days of Tessie drives (rated range until there is 100 km of history) plus the hills from Open-Meteo (elevation data: Open-Meteo.com, CC BY 4.0).
 If the arrival would be below the target (Set Arrival Energy, 10% by default), DC CCS2 charging stops from Open Charge Map

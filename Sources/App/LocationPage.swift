@@ -374,6 +374,7 @@ struct CarLocationPage: View {
     @State private var planFailed = false
     @State private var attempt = 0
     @State private var chargersFor = ""
+    @State private var area: CLLocationCoordinate2D?     // where the map was moved to; nil = around you
     @State private var chargerNote: String?
     @State private var asking: MapPlace?
     @State private var typing = false
@@ -425,28 +426,17 @@ struct CarLocationPage: View {
             let resting = heights[level == .low ? .low : .middle] ?? 327
             let behind = ZStack(alignment: .top) {
                 CarMapView(aim: aim, satellite: satellite, bottom: max(0, resting - 20), pins: pins,
-                           route: route?.polyline, userMoved: { centred = nil })
+                           route: route?.polyline, userMoved: { centred = nil },
+                           settled: { co in if tab == .charging && trip == nil && picked == nil { area = co } })
                     .ignoresSafeArea()
                 topButtons
                     .frame(maxHeight: .infinity, alignment: .top)
             }
             ZStack(alignment: .top) {
-                Group {
-                    if let trip {
-                        ScrollSheet(level: $level, heights: heights, back: behind,
-                                    header: tripTop, content: tripSheet(trip),
-                                    footer: tripButtons(trip).background(TSurface.page))
-                    } else if let picked {
-                        ScrollSheet(level: $level, heights: heights, back: behind,
-                                    header: pickedWindow(picked), content: EmptyView(),
-                                    footer: pickedButtons(picked).background(TSurface.page))
-                    } else {
-                        ScrollSheet(level: $level, heights: heights, back: behind,
-                                    header: searchHeader, content: places, footer: EmptyView())
-                    }
-                }
-                .id(trip != nil ? 2 : picked != nil ? 1 : 0)
-                .ignoresSafeArea()
+                // One window for every state, so the map is never rebuilt and its moves animate.
+                ScrollSheet(level: $level, heights: heights, back: behind,
+                            header: windowHeader, content: windowContent, footer: windowFooter)
+                    .ignoresSafeArea()
                 if settingEnergy {
                     SetEnergyPanel(what: "departure", initial: departSoc ?? c.soc ?? 0, live: c.soc, shown: $settingEnergy) { v in
                         departSoc = c.soc.map { $0.rounded() } == v ? nil : v
@@ -476,15 +466,15 @@ struct CarLocationPage: View {
             if trip == nil && tab == .recents && !onPhone, let co = coord { look(co) }
         }
         .task { await recents.sync() }
-        .task(id: tab == .charging ? here.map { String(format: "%.2f,%.2f", $0.latitude, $0.longitude) } ?? "" : "") { await loadChargers() }
+        .task(id: tab == .charging ? (area ?? here).map(ChargerSearch.spot) ?? "" : "") { await loadChargers() }
         .task(id: picked?.id) { await loadDrive() }
         .onChange(of: tab) { _, t in
-            picked = nil
+            picked = nil; area = nil
             guard trip == nil else { return }
             if t == .charging, let co = here {
-                look(co, metres: 10_000, duration: 0.25)
+                look(co, metres: 10_000)
             } else if let co = coord {
-                look(co, duration: 0.25)
+                look(co)
             }
         }
         .task(id: query) { await search() }
@@ -507,11 +497,26 @@ struct CarLocationPage: View {
     }
 
 
+    // MARK: Window
+
+    @ViewBuilder private var windowHeader: some View {
+        if trip != nil { tripTop } else if let picked { pickedWindow(picked) } else { searchHeader }
+    }
+
+    @ViewBuilder private var windowContent: some View {
+        if let trip { tripSheet(trip) } else if picked == nil { places }
+    }
+
+    @ViewBuilder private var windowFooter: some View {
+        if let trip { tripButtons(trip).background(TSurface.page) }
+        else if let picked { pickedButtons(picked).background(TSurface.page) }
+    }
+
     // MARK: Map
 
-    private func look(_ co: CLLocationCoordinate2D, metres: Double = 350, duration: Double = 0.35) {
+    private func look(_ co: CLLocationCoordinate2D, metres: Double = 350) {
         centred = co
-        aim = MapAim(centre: co, metres: metres, duration: duration)
+        aim = MapAim(centre: co, metres: metres)
     }
 
     private var pins: [SitePin] {
@@ -573,6 +578,11 @@ struct CarLocationPage: View {
                 square("globe.asia.australia.fill", "Map style") { satellite.toggle() }
                 square("bolt.circle.fill", "Chargers", tint: tab == .charging ? .white : Color(white: 0.55)) {
                     typing = false; query = ""
+                    if tab == .charging && area != nil {          // back to the sites around you
+                        area = nil; picked = nil; level = .middle
+                        if let co = here { look(co, metres: 10_000) }
+                        return
+                    }
                     tab = tab == .charging ? .recents : .charging
                     level = .middle
                 }
@@ -654,13 +664,13 @@ struct CarLocationPage: View {
     private func pick(_ s: NearbyCharger) {
         typing = false; query = ""
         picked = s; level = .middle
-        look(s.place.coordinate, metres: 1_000, duration: 0.6)
+        look(s.place.coordinate, metres: 1_000)
     }
 
-    /// Back to the 5 km view and the list.
+    /// Back to the 5 km view it came from, and the list.
     private func unpick() {
         picked = nil; level = .middle
-        if let co = here { look(co, metres: 10_000, duration: 0.6) }
+        if let co = area ?? here { look(co, metres: 10_000) }
     }
 
     /// Time and distance by road from the vehicle.
@@ -1247,12 +1257,25 @@ struct CarLocationPage: View {
         guard let key = ChargerSearch.key else {
             chargers = []; chargerNote = "Add your Open Charge Map API key: ☰ › Connection › Open Charge Map"; return
         }
-        guard let co = here else { chargerNote = "No position yet"; return }
-        let at = String(format: "%.2f,%.2f", co.latitude, co.longitude)
+        guard let co = area ?? here else { chargerNote = "No position yet"; return }
+        let at = ChargerSearch.spot(co)
         if at == chargersFor && !chargers.isEmpty { chargerNote = nil; return }
         chargerNote = chargers.isEmpty ? "Finding chargers…" : nil
         do {
-            let found = try await ChargerSearch.cached(co, key: key)
+            var found: [NearbyCharger]
+            if area == nil {
+                found = try await ChargerSearch.cached(co, key: key)
+            } else {
+                // Sites around the middle of the map; distances still from you.
+                found = try await ChargerSearch.nearby(co, key: key)
+                if let me = here {
+                    let from = CLLocation(latitude: me.latitude, longitude: me.longitude)
+                    for i in found.indices {
+                        found[i].km = from.distance(from: CLLocation(latitude: found[i].place.lat, longitude: found[i].place.lon)) / 1000
+                    }
+                    found.sort { $0.km < $1.km }
+                }
+            }
             if Task.isCancelled { return }
             chargers = found
             chargersFor = at
