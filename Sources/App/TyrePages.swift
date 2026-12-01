@@ -1,7 +1,7 @@
 import SwiftUI
 
-// My Car › Tyres: the car and its pressures, then (below the fold) the last air top-up, the last low readings
-// and the colour ranges.
+// My Car › Tyres: the car and its pressures over a bottom window with Highest / Lowest / Difference; swiped up
+// it shows the last air top-up, the last low readings and the colour ranges.
 
 struct TyresPage: View {
     @ObservedObject var model: CarModel
@@ -15,31 +15,32 @@ struct TyresPage: View {
         let _ = rangesRev   // redraw when the ranges change
         GeometryReader { g in
             let k = g.size.width / 393
-            ScrollView {
-                VStack(spacing: 0) {
-                    // Fills the first screen, so nothing below shows until you swipe up.
+            ZStack(alignment: .top) {
+                car(k)
+                // Closed, only the handle and Highest / Lowest / Difference show; swipe up for the rest.
+                SwipeSheet(low: g.size.height - 107 * k, high: 8 * k, height: g.size.height, unit: g.size.width / 1179) {
                     VStack(spacing: 0) {
-                        car(k)
-                        summary.padding(.top, 21)
+                        Capsule().fill(Color(white: 0.29)).frame(width: 100 * k, height: 4 * k)
+                            .padding(.top, 12 * k)
+                        summary.padding(.top, 8 * k).padding(.bottom, 16 * k)
+                        topUp
+                        lastReadings
+                        settings
                     }
-                    .frame(maxWidth: .infinity, minHeight: g.size.height + g.safeAreaInsets.bottom, alignment: .top)
-                    topUp
-                    lastReadings
-                    settings
-                    Spacer(minLength: 40)
+                    .frame(width: g.size.width)
                 }
+            }
+            .frame(width: g.size.width, height: g.size.height, alignment: .top)
+        }
+        .ignoresSafeArea(edges: .bottom)
+        // Stays put under the title.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Text("Recommended Cold Pressure: \(fmt(CarModel.recommendedBar)) \(unit)")
+                .font(.app(size: 10.4, weight: .semibold)).foregroundStyle(TeslaDark.rowLabel)
+                .frame(height: 14)
                 .frame(maxWidth: .infinity)
-            }
-            .fadeUnderBar()
-            // Stays put under the title while the page scrolls.
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Text("Recommended Cold Pressure: \(fmt(CarModel.recommendedBar)) \(unit)")
-                    .font(.app(size: 10.4, weight: .semibold)).foregroundStyle(TeslaDark.rowLabel)
-                    .frame(height: 14 * k)
-                    .frame(maxWidth: .infinity)
-                    .offset(y: -1 * k)
-                    .background(TSurface.page)
-            }
+                .offset(y: -1)
+                .background(TSurface.page)
         }
         .task { await log.refresh(model) }
     }
@@ -109,7 +110,7 @@ struct TyresPage: View {
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: Below the fold
+    // MARK: In the window
 
     private var topUp: some View {
         section("Air Top-Up", edit: { TyreTopUpPage(model: model) }) {
@@ -187,7 +188,7 @@ struct TyresPage: View {
             .padding(.top, 8)
             rows
         }
-        .padding(.bottom, 14)
+        .padding(.bottom, 8)
     }
 
     private func range(_ a: Double, _ b: Double) -> String { fmt(a) + " – " + fmt(b) + " " + unit }

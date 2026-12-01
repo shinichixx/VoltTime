@@ -65,7 +65,7 @@ The arrival charge uses the car's average Wh/km from the last 90 days of Tessie 
 If the arrival would be below the target (Set Arrival Energy, 10% by default), DC CCS2 charging stops from Open Charge Map
 are added, timed with the Public charging curve plus 2 minutes each; Send Charger to Car sends the first stop.
 
-**My Car › Tyres** shows each pressure beside its wheel; swipe up for the last air top-up (a cold reading 0.2 bar
+**My Car › Tyres** shows each pressure beside its wheel over a bottom window (Highest / Lowest / Difference); swipe it up for the last air top-up (a cold reading 0.2 bar
 or more above the previous one, from Tessie's tyre history, or your own entry), the last low and very low readings,
 the editable colour ranges and the unit.
 
