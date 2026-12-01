@@ -165,7 +165,10 @@ struct ContentView: View {
                     }
                     DispatchQueue.main.async { path.removeAll() }
                 }
-                case .carDetail(let d): CarDetailPage(model: car, detail: d, myHome: myHome)
+                case .carDetail(let d):
+                    CarDetailPage(model: car, detail: d, myHome: myHome, back: CarTransition.animates(d) ? {
+                        CarTransition.shared.leave(d) { if path.last == .carDetail(d) { path.removeLast() } }
+                    } : nil)
                 }
             }
         }
@@ -176,6 +179,7 @@ struct ContentView: View {
                     .transition(.opacity)
             }
         }
+        .overlay { CarTransitionOverlay() }   // the Tesla turn between My Car and its car pages
         // One banner for the whole app, laid out inside the safe area so the status bar and
         // Dynamic Island never cover it (car pages draw edge to edge underneath).
         .banner(car.toast ?? home.toast) {

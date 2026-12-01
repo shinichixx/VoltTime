@@ -50,6 +50,8 @@ Dark, Tesla-app style. Three pages, swiped left and right (no tab bar):
     lifetime energy ÷ capacity), location, odometer, version and release date.
   - *View 2* – list style like the rest of VoltTime: charging panel (limit slider, amps, start/stop, charge port),
     5 buttons, rows for Controls, Climate, Tyres, Battery, Security, Location, Charging plan and Odometer.
+    Controls, Climate, Tyres and Security open and close with the Tesla app's turn of the car (frames recorded
+    from the Tesla app, Sources/CarArt/Transition, about 0.8 MB).
   Settings → Car: Tessie token (Keychain) and car, Layout, Car photo (your photo with the background lifted on the
   iPhone, edge fade, brightness, size, optional plate blur; included in iCloud backups), Quick controls (every Tessie
   command that makes sense as a button, ask-first per button), Autogate (one RF pulse on

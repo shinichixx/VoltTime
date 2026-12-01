@@ -311,6 +311,8 @@ struct ChargeZap: View {
 /// the A/C is on, and a panel that swipes up. Placed in pixels of a 1179 × 2556 screen and scaled to the phone.
 struct ClimateControlsPage: View {
     @ObservedObject var model: CarModel
+    var back: (() -> Void)? = nil
+    @State private var panelDrop: CGFloat = 0   // the panel rises after the Tesla turn (build 223)
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var temp: Double?
@@ -338,7 +340,7 @@ struct ClimateControlsPage: View {
                     seatButton(seat, u).position(x: left + (seat == 0 ? Self.seatRight : Self.seatLeft).x * u,
                                                  y: Self.seatLeft.y * u)
                 }
-                Button { dismiss() } label: {
+                Button { if let back { back() } else { dismiss() } } label: {
                     BackChevron().stroke(.white, style: StrokeStyle(lineWidth: 8 * u, lineCap: .round, lineJoin: .round))
                         .frame(width: 20 * u, height: 42 * u)
                         .frame(width: 108 * u, height: 108 * u)
@@ -353,6 +355,16 @@ struct ClimateControlsPage: View {
                     panel(u)
                         .frame(width: 1179 * u, height: g.size.height, alignment: .top)
                         .frame(width: g.size.width)
+                }
+                .offset(y: panelDrop)
+            }
+            .onAppear {
+                // Opened with the turn: the panel starts below the screen and rises as the frames fade.
+                guard let r = CarTransition.shared.run, r.forward, r.detail == .climate else { return }
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { panelDrop = g.size.height - 1746 * u + 20 }
+                DispatchQueue.main.async {
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.92)) { panelDrop = 0 }
                 }
             }
         }
