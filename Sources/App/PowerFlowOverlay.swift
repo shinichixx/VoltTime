@@ -16,8 +16,8 @@ struct PowerFlowOverlay: View {
     // Wire routes in photo pixels (scenario photos are 1179 px wide), listed in the direction of flow.
     private static let solarWire: [CGPoint] = [.init(x: 630, y: 955), .init(x: 648, y: 990), .init(x: 648, y: 1062)]
     private static let inverterToBox: [CGPoint] = [.init(x: 683.8, y: 1084.6), .init(x: 781.5, y: 1056.7)]
-    private static let boxToHouse: [CGPoint] = [.init(x: 816, y: 1048.3), .init(x: 934, y: 1017)]
-    private static let gridToBox: [CGPoint] = [.init(x: 935, y: 1211), .init(x: 800, y: 1161.5), .init(x: 796, y: 1151.5), .init(x: 796, y: 1095)]
+    private static let boxToHouse: [CGPoint] = [.init(x: 816, y: 1048.3), .init(x: 921, y: 1020.4)]
+    private static let gridToBox: [CGPoint] = [.init(x: 1012, y: 1239.2), .init(x: 800, y: 1161.5), .init(x: 796, y: 1151.5), .init(x: 796, y: 1095)]
     private static let carCable: [CGPoint] = [
         .init(x: 325, y: 1012), .init(x: 326, y: 1050), .init(x: 330, y: 1072), .init(x: 337, y: 1092),
         .init(x: 346, y: 1102), .init(x: 352, y: 1096), .init(x: 355, y: 1082), .init(x: 358, y: 1070),
@@ -91,6 +91,11 @@ struct PowerFlowOverlay: View {
         s.lineWidth = 5 * k
         ctx.stroke(line(screen(Self.solarLane)), with: .color(Self.pipe), style: s)
         ctx.stroke(line(screen(Self.gridLane)), with: .color(Self.pipe), style: s)
+        // Hide the lit wire baked into the photo between the conduit end and the window frame.
+        s.lineWidth = 11 * k; s.lineCap = .butt
+        ctx.stroke(line(screen([.init(x: 927, y: 1018.8), .init(x: 937, y: 1016.1)])),
+                   with: .color(Color(red: 26 / 255, green: 22 / 255, blue: 19 / 255)), style: s)
+        s.lineCap = .round
         if Self.litCable.contains(model.scenario) {
             s.lineWidth = 7.5 * k
             ctx.stroke(line(screen(Self.carCable)), with: .color(Self.cable), style: s)
@@ -109,8 +114,8 @@ struct PowerFlowOverlay: View {
         let carSolar = min(c, max(s - house, 0))
         let carGrid = max(c - carSolar, 0)
         let th = 50.0
-        func line(_ id: String, _ watts: Double, _ colors: [Color], _ pieces: [[CGPoint]]) -> FlowLine {
-            FlowLine(id: id, watts: watts, colors: watts > th ? colors : [], pieces: pieces.map { screen($0) })
+        func line(_ id: String, _ watts: Double, _ colors: [Color], _ pieces: [[CGPoint]], fade: FlowLine.Fade = .none) -> FlowLine {
+            FlowLine(id: id, watts: watts, colors: watts > th ? colors : [], pieces: pieces.map { screen($0) }, fade: fade)
         }
         var carColors: [Color] = []
         if carSolar > th { carColors.append(Self.green) }
@@ -121,7 +126,7 @@ struct PowerFlowOverlay: View {
             line("houseSolar", houseSolar, [Self.green], [Self.solarLane]),
             line("houseGrid", houseGrid, [Self.yellow], [Self.gridLane]),
             line("grid", abs(g), [exporting ? Self.green : Self.yellow],
-                 [exporting ? Array(Self.gridToBox.reversed()) : Self.gridToBox]),
+                 [exporting ? Array(Self.gridToBox.reversed()) : Self.gridToBox], fade: exporting ? .out : .in),
             line("car", c, carColors, [Self.carCable]),
         ]
     }
@@ -154,10 +159,11 @@ struct PowerFlowOverlay: View {
                     let i = seg(a)
                     let b = min(d1, cum[i + 1])
                     if b <= a { break }
-                    if k.path.drawn[i] {
+                    let f = k.fade.factor((a + b) / 2, total)
+                    if k.path.drawn[i], f > 0.001 {
                         var p = Path()
                         p.move(to: at(a)); p.addLine(to: at(b))
-                        layer.stroke(p, with: .color(k.color.opacity(opacity(1 - Double(j) / Double(steps)))),
+                        layer.stroke(p, with: .color(k.color.opacity(f * opacity(1 - Double(j) / Double(steps)))),
                                      style: StrokeStyle(lineWidth: w * unit, lineCap: .round))
                     }
                     a = b + 1e-6
@@ -178,6 +184,20 @@ struct FlowLine {
     let watts: Double
     let colors: [Color]   // empty: no new streak
     let pieces: [[CGPoint]]
+    var fade: Fade = .none
+
+    /// Grid line: export fades out towards the far end, import fades in from it.
+    enum Fade {
+        case none, out, `in`
+        func factor(_ d: Double, _ total: Double) -> Double {
+            let span = 0.4 * total
+            switch self {
+            case .none: return 1
+            case .out: return min(max((total - d) / span, 0), 1)
+            case .in: return min(max(d / span, 0), 1)
+            }
+        }
+    }
 }
 
 /// The streaks on every line. They move on by speed × elapsed time, so a new power reading changes the
@@ -210,6 +230,7 @@ final class FlowStreaks {
         var head: Double
         let color: Color
         let path: Wire
+        var fade: FlowLine.Fade = .none
     }
 
     private struct State {
@@ -236,7 +257,7 @@ final class FlowStreaks {
                     // With two sources the colours take turns.
                     let color = line.colors.first { $0 != s.lastColor } ?? line.colors[0]
                     let over = newest.map { $0.head - $0.path.total } ?? 0
-                    s.streaks.append(Streak(head: min(over, path.total * 0.1), color: color, path: path))
+                    s.streaks.append(Streak(head: min(over, path.total * 0.1), color: color, path: path, fade: line.fade))
                     s.lastColor = color
                 }
             }

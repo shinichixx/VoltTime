@@ -540,15 +540,15 @@ struct CarView2: View {
         let tyres = c.tyres.map { $0.map { String(format: "%.1f", $0) } ?? "–" }.joined(separator: " · ") + " bar"
         let street = c.address?.split(separator: ",").first.map { String($0).trimmingCharacters(in: .whitespaces) }
         return VStack(spacing: 0) {
-            row("car.side", "Controls", nil) { CarTransition.shared.enter(.controls) { path.append(.carDetail(.controls)) } }
-            row(c.climateOn ? "fanblades.fill" : "fanblades", "Climate", climateSub) { CarTransition.shared.enter(.climate) { path.append(.carDetail(.climate)) } }
+            row("car.side", "Controls", nil) { path.append(.carDetail(.controls)) }
+            row(c.climateOn ? "fanblades.fill" : "fanblades", "Climate", climateSub) { path.append(.carDetail(.climate)) }
             row(c.charging ? "bolt.fill" : "bolt", "Charging",
                 drivingNow ? drivingChargers.line(lat: c.lat, lon: c.lon) : chargingSub, rich: drivingNow ? nil : chargingNow,
                 iconColor: c.charging ? TSurface.green : nil) { path.append(.charging) }
             row("minus.plus.batteryblock", "Battery", health.isEmpty ? "—" : health.joined(separator: " · "), rich: batteryLine) { path.append(.carDetail(.battery)) }
-            row("circle.circle", "Tyres", tyres, rich: tyreLine) { CarTransition.shared.enter(.tyres) { path.append(.carDetail(.tyres)) } }
+            row("circle.circle", "Tyres", tyres, rich: tyreLine) { path.append(.carDetail(.tyres)) }
             row("lock.shield", "Security", [c.locked == true ? "Locked" : "Unlocked", c.anyWindowOpen ? "Window open" : "Windows closed",
-                                            "Sentry \(c.sentry ? "on" : "off")"].joined(separator: " · ")) { CarTransition.shared.enter(.security) { path.append(.carDetail(.security)) } }
+                                            "Sentry \(c.sentry ? "on" : "off")"].joined(separator: " · ")) { path.append(.carDetail(.security)) }
             row("location.north.fill", "Location", locationLine(street)) { path.append(.carDetail(.location)) }
         }
     }
@@ -755,7 +755,6 @@ private struct CarDetailBar: ViewModifier {
     let title: String
     let detail: CarDetail
     let model: CarModel
-    var back: (() -> Void)? = nil
     @ViewBuilder func body(content: Content) -> some View {
         if detail == .climate || detail == .location {
             content.background(TSurface.page.ignoresSafeArea())
@@ -763,7 +762,7 @@ private struct CarDetailBar: ViewModifier {
                 .toolbar(.hidden, for: .navigationBar)
         } else {
             content.teslaPage(title, black: true, trailing: detail == .controls ? AnyView(ControlsTopButtons(model: model)) : nil, tesla: true,
-                              car: detail == .controls || detail == .tyres || detail == .security, back: back)
+                              car: detail == .controls || detail == .tyres || detail == .security)
         }
     }
 }
@@ -774,8 +773,6 @@ struct CarDetailPage: View {
     @ObservedObject var model: CarModel
     let detail: CarDetail
     let myHome: MyHomeModel
-    /// Back with the Tesla turn (Controls, Climate, Tyres, Security); nil is the plain slide.
-    var back: (() -> Void)? = nil
     @ObservedObject private var history = BatteryHistory.shared
     @State private var healthRange = 2
     @State private var cellRange = 2
@@ -785,7 +782,7 @@ struct CarDetailPage: View {
         Group {
             switch detail {
             case .controls: ControlsPage(model: model, myHome: myHome)
-            case .climate: ClimateControlsPage(model: model, back: back)
+            case .climate: ClimateControlsPage(model: model)
             case .tyres: TyresPage(model: model)
             case .security: CarSecurityPage(model: model)
             case .location: CarLocationPage(model: model)
@@ -805,7 +802,7 @@ struct CarDetailPage: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) { if detail == .battery { batteryButtons } }
             }
         }
-        .modifier(CarDetailBar(title: title, detail: detail, model: model, back: back))
+        .modifier(CarDetailBar(title: title, detail: detail, model: model))
         .modifier(CarConfirm(model: model))
     }
 
