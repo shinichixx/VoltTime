@@ -590,6 +590,7 @@ struct SwipeSheet<Content: View>: View {
     let high: CGFloat         // and where it is when swiped up
     let height: CGFloat       // of the screen
     let unit: CGFloat
+    var clearsShade = false   // the shadow above the panel fades away as it reaches the top
     @ViewBuilder let content: Content
     @State private var spot = Spot()
 
@@ -607,6 +608,11 @@ struct SwipeSheet<Content: View>: View {
                         .overlay(alignment: .top) {
                             LinearGradient(colors: [.clear, .black.opacity(0.28)], startPoint: .top, endPoint: .bottom)
                                 .frame(height: 100 * unit)
+                                .visualEffect { [clearsShade, high] shade, g in
+                                    // The shadow's lower edge is the panel's top.
+                                    let gap = g.frame(in: .named("swipeSheet")).maxY - high
+                                    return shade.opacity(clearsShade ? Double(min(1, max(0, gap / 80))) : 1)
+                                }
                                 .offset(y: -100 * unit)
                                 .allowsHitTesting(false)
                         }
@@ -632,6 +638,7 @@ struct SwipeSheet<Content: View>: View {
             .padding(.top, high)
         }
         .frame(height: height, alignment: .top)
+        .coordinateSpace(.named("swipeSheet"))
     }
 
     private func toggle(_ proxy: ScrollViewProxy) {
