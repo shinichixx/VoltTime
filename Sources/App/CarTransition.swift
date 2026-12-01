@@ -131,7 +131,7 @@ struct CarTransitionOverlay: View {
         return t > 0 ? t : 59
     }
 
-    private func frame(_ s: (index: Int, opacity: Double, lower: Double), _ run: Run, _ size: CGSize) -> some View {
+    private func frame(_ s: (index: Int, opacity: Double, lower: Double), _ run: CarTransition.Run, _ size: CGSize) -> some View {
         let k = min(size.width / 393, size.height / 852)
         let left = (size.width - 393 * k) / 2
         let n = tr.frames.count
