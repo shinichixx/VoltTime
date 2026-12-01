@@ -64,18 +64,18 @@ struct ControlsPage: View {
                         if c.trunkOpen { Task { await model.run(.trunk) } } else { model.tap(.trunk) }
                     }
                     .accessibilityLabel("Rear trunk")
-                    .position(x: left + 196.5 * k, y: 593.3 * k)
+                    .position(x: left + 196.5 * k, y: 605.3 * k)
 
                     if c.cableConnected {
                         zapButton(k).position(x: left + 57.4 * k, y: 622.2 * k)
-                        textButton("Unlock") { askUnlock = true }
+                        textButton("Unlock", size: 15.4) { askUnlock = true }
                             .position(x: left + 57 * k, y: 682.7 * k)
                     } else {
-                        textButton("Open") {
+                        textButton("Open", size: 15.4) {
                             Task { await model.send("open_charge_port", done: "Charge port open") { $0.portOpen = true } }
                         }
                         .accessibilityLabel("Open charge port")
-                        .position(x: left + 76.7 * k, y: 661.7 * k)
+                        .position(x: left + 64.7 * k, y: 661.7 * k)
                     }
                 }
 
@@ -121,7 +121,7 @@ struct ControlsPage: View {
         textButton("Open", size: 15.4, glow: glow, a)
     }
 
-    private func textButton(_ t: String, size: CGFloat = 14, glow: Bool = false, _ a: @escaping () -> Void) -> some View {
+    private func textButton(_ t: String, size: CGFloat, glow: Bool = false, _ a: @escaping () -> Void) -> some View {
         Button(action: a) {
             Text(t).font(.app(size: size, weight: .semibold))
                 .foregroundStyle(glow ? CarColors.orange : Color(white: 0.92))

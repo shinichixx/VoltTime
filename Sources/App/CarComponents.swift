@@ -19,6 +19,14 @@ enum CarArt {
     /// The road photo is showing (D / R / N).
     static func isDriving(_ c: CarSnapshot) -> Bool { ["D", "R", "N"].contains(c.gear) }
 
+    /// Parked and asleep: the running light is out. A patch for just the lamp, laid over the photo.
+    static func lampOff(for c: CarSnapshot) -> UIImage? {
+        guard c.state == "asleep", !isDriving(c) else { return nil }
+        return UIImage(named: c.cableConnected ? "car_plugged_lamp_off.png" : "car_parked_lamp_off.png")
+    }
+    /// Where that patch sits (fractions of the 1179 × 544 photos).
+    static let lampRect = CGRect(x: 224.0 / 1179, y: 244.0 / 544, width: 236.0 / 1179, height: 110.0 / 544)
+
     /// Green energy flow along the cable while charging.
     static func showsFlow(for c: CarSnapshot) -> Bool { c.charging && c.cableConnected }
 
@@ -49,6 +57,14 @@ struct CarScene: View {
             if let img {
                 let photo = Image(uiImage: img).resizable().scaledToFit()
                 if CarArt.isDriving(car) { DrivingMotion(moving: moving) { photo } } else { photo }
+            }
+            if let lamp = CarArt.lampOff(for: car) {
+                GeometryReader { g in
+                    let r = CarArt.lampRect
+                    Image(uiImage: lamp).resizable()
+                        .frame(width: r.width * g.size.width, height: r.height * g.size.height)
+                        .offset(x: r.minX * g.size.width, y: r.minY * g.size.height)
+                }
             }
             if CarArt.showsFlow(for: car) {
                 ChargeFlow(watts: meterW ?? (car.chargerPowerKW ?? 7) * 1000, solid: car.fastCharger == true)
