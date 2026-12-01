@@ -16,7 +16,7 @@ struct PowerFlowOverlay: View {
     // Wire routes in photo pixels (scenario photos are 1179 px wide), listed in the direction of flow.
     private static let solarWire: [CGPoint] = [.init(x: 627, y: 946), .init(x: 630, y: 955), .init(x: 648, y: 990), .init(x: 648, y: 1062)]
     private static let inverterToBox: [CGPoint] = [.init(x: 679, y: 1086), .init(x: 777, y: 1058)]
-    private static let boxToHouse: [CGPoint] = [.init(x: 802, y: 1052), .init(x: 934, y: 1017)]
+    private static let boxToHouse: [CGPoint] = [.init(x: 814, y: 1048.8), .init(x: 934, y: 1017)]
     private static let gridToBox: [CGPoint] = [.init(x: 935, y: 1211), .init(x: 796, y: 1160), .init(x: 792, y: 1150), .init(x: 792, y: 1095)]
     private static let carCable: [CGPoint] = [
         .init(x: 325, y: 1012), .init(x: 326, y: 1050), .init(x: 330, y: 1072), .init(x: 337, y: 1092),
