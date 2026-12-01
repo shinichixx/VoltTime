@@ -1,17 +1,17 @@
 import SwiftUI
 
-/// Power flow on the My Home photo, like the Tesla app: the wires are plain dark conduits, and a long streak
-/// (bright head, fading tail) runs along them in the direction power flows, one at a time per route.
-/// A streak keeps going through the meter box: solar from the roof through the inverter and the box into the
-/// house, grid from the street through the box into the house. Into the house there are two lanes:
-/// green = the solar share, yellow = the grid share. Each wire section moves at the speed of the power it carries
-/// (FlowSpeed), so a streak changes pace as it passes the box.
+/// Power flow on the My Home photo, like the Tesla app: the wires are plain dark conduits, and streaks
+/// (bright head, fading tail) run along them in the direction power flows. There are four separate lines,
+/// each with its own speed from the power it carries (FlowSpeed): solar panel → inverter → DB, DB → house
+/// (two lanes: green = solar share, yellow = grid share), DB ↔ grid, and charger → car (green and yellow
+/// streaks take turns when both sources feed it). On every line the next streak starts as the one before
+/// reaches the end, and a streak keeps its colour and direction until it has gone.
 struct PowerFlowOverlay: View {
     @ObservedObject var model: MyHomeModel
     let width: CGFloat
     @Environment(\.scenePhase) private var phase
     @State private var visible = false
-    @State private var clock = FlowClock()
+    @State private var flow = FlowStreaks()
 
     // Wire routes in photo pixels (scenario photos are 1179 px wide), listed in the direction of flow.
     private static let solarWire: [CGPoint] = [.init(x: 630, y: 955), .init(x: 648, y: 990), .init(x: 648, y: 1062)]
@@ -35,15 +35,6 @@ struct PowerFlowOverlay: View {
     private static let pipeEdge = Color(red: 52 / 255, green: 53 / 255, blue: 57 / 255)
     private static let cable = Color(white: 0.05)   // plain black cable; the flow is drawn green on top
 
-    /// One streak route: wire pieces joined end to end; the hop between pieces (inside the box) isn't drawn.
-    private struct Route {
-        let id: String
-        let pieces: [[CGPoint]]   // screen points
-        let watts: [Double]       // the power each piece carries (sets its speed)
-        let color: Color
-        var width: CGFloat = 1.5  // core line, points
-    }
-
     var body: some View {
         ZStack {
             // The conduits, drawn once over the colours baked into the photo.
@@ -51,7 +42,7 @@ struct PowerFlowOverlay: View {
             TimelineView(.animation(minimumInterval: nil, paused: !visible || phase != .active)) { tl in
                 Canvas { ctx, _ in
                     let t = tl.date.timeIntervalSinceReferenceDate
-                    for r in routes { draw(r, t, &ctx) }
+                    for k in flow.advance(lines, to: t, unit: Double(width / 393)) { draw(k, &ctx) }
                 }
             }
         }
@@ -106,118 +97,153 @@ struct PowerFlowOverlay: View {
         }
     }
 
-    /// The live routes, the same split as the rest of the app: solar serves the house first, then the car,
-    /// then the grid.
-    private var routes: [Route] {
+    /// The live lines, the same split as the rest of the app: solar serves the house first, then the car,
+    /// then the grid. A line with nothing to carry gets no new streak (the one on it still finishes).
+    private var lines: [FlowLine] {
         let s = max(model.solarW ?? 0, 0)
         let g = model.gridW ?? 0
         let c = model.connected ? max(model.carW ?? 0, 0) : 0
         let house = max(s + g - c, 0)
         let houseSolar = min(house, s)
         let houseGrid = max(house - houseSolar, 0)
+        let carSolar = min(c, max(s - house, 0))
+        let carGrid = max(c - carSolar, 0)
         let th = 50.0
-        let solarIn = [screen(Self.solarWire), screen(Self.inverterToBox)]
-        var out: [Route] = []
-        var solarUsed = false
-        if s > th, houseSolar > th {
-            out.append(Route(id: "solarHome", pieces: solarIn + [screen(Self.solarLane)], watts: [s, s, houseSolar], color: Self.green))
-            solarUsed = true
+        func line(_ id: String, _ watts: Double, _ colors: [Color], _ pieces: [[CGPoint]]) -> FlowLine {
+            FlowLine(id: id, watts: watts, colors: watts > th ? colors : [], pieces: pieces.map { screen($0) })
         }
-        if g < -th {   // exporting: solar runs on out to the street
-            out.append(Route(id: "export", pieces: solarIn + [screen(Array(Self.gridToBox.reversed()))], watts: [s, s, -g], color: Self.green))
-            solarUsed = true
-        }
-        if s > th, !solarUsed {   // solar going only to the car
-            out.append(Route(id: "solarCar", pieces: solarIn, watts: [s, s], color: Self.green))
-        }
-        if g > th {
-            out.append(Route(id: "import", pieces: [screen(Self.gridToBox), screen(Self.gridLane)],   // always on through the box into the house
-                             watts: [g, houseGrid > th ? houseGrid : g], color: Self.yellow))
-        }
-        if c > th {
-            out.append(Route(id: "car", pieces: [screen(Self.carCable)], watts: [c], color: Self.green))
-        }
-        return out
+        var carColors: [Color] = []
+        if carSolar > th { carColors.append(Self.green) }
+        if carGrid > th || carColors.isEmpty { carColors.append(Self.yellow) }
+        let exporting = g < 0
+        return [
+            line("solar", s, [Self.green], [Self.solarWire, Self.inverterToBox]),
+            line("houseSolar", houseSolar, [Self.green], [Self.solarLane]),
+            line("houseGrid", houseGrid, [Self.yellow], [Self.gridLane]),
+            line("grid", abs(g), [exporting ? Self.green : Self.yellow],
+                 [exporting ? Array(Self.gridToBox.reversed()) : Self.gridToBox]),
+            line("car", c, carColors, [Self.carCable]),
+        ]
     }
 
-    private func draw(_ r: Route, _ t: Double, _ ctx: inout GraphicsContext) {
-        // Join the pieces; the hop from one piece to the next is counted (so the streak takes its time
-        // crossing the box) but not drawn.
-        var pts: [CGPoint] = []
-        var drawn: [Bool] = []   // per segment
-        var speeds: [Double] = []   // per segment, points per second
-        for (n, piece) in r.pieces.enumerated() where piece.count > 1 {
-            let v = FlowSpeed.pointsPerSecond(watts: r.watts[n]) * Double(width / 393)
-            speeds += Array(repeating: v, count: piece.count - (pts.isEmpty ? 1 : 0))
-            if !pts.isEmpty { drawn.append(false) }   // the hop from the last piece
-            pts.append(piece[0])
-            for q in piece.dropFirst() { pts.append(q); drawn.append(true) }
-        }
-        guard pts.count > 1 else { return }
-        var cum: [Double] = [0]
-        for i in 1..<pts.count { cum.append(cum[i - 1] + Double(hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y))) }
-        let total = cum[cum.count - 1]
-        guard total > 1 else { return }
+    private func draw(_ k: FlowStreaks.Streak, _ ctx: inout GraphicsContext) {
+        let pts = k.path.points, cum = k.path.lengths, total = k.path.total
         func seg(_ d: Double) -> Int {
-            var lo = 0, hi = cum.count - 1
-            while hi - lo > 1 { let m = (lo + hi) / 2; if cum[m] <= d { lo = m } else { hi = m } }
-            return lo
+            var i = 0
+            while i < cum.count - 2, cum[i + 1] <= d { i += 1 }
+            return i
         }
         func at(_ d: Double) -> CGPoint {
             let d = min(max(d, 0), total)
             let i = seg(d), l = cum[i + 1] - cum[i], q = l > 0 ? (d - cum[i]) / l : 0
             return CGPoint(x: pts[i].x + (pts[i + 1].x - pts[i].x) * q, y: pts[i].y + (pts[i + 1].y - pts[i].y) * q)
         }
-
         let unit = Double(width / 393)
-        let tail = total * 0.45
-        // Distance ⇄ travel time, so every part of the streak moves at the speed of the wire it is on.
-        var times: [Double] = [0]
-        for i in 1..<cum.count { times.append(times[i - 1] + (cum[i] - cum[i - 1]) / speeds[i - 1]) }
-        let first = speeds[0], last = speeds[speeds.count - 1], end = times[times.count - 1]
-        func time(_ d: Double) -> Double {
-            if d >= total { return end + (d - total) / last }
-            let i = seg(max(d, 0))
-            return times[i] + (d - cum[i]) / speeds[i]
-        }
-        func distance(_ s: Double) -> Double {
-            if s <= 0 { return s * first }
-            if s >= end { return total + (s - end) * last }
-            var i = 0
-            while i < times.count - 2, times[i + 1] <= s { i += 1 }
-            return cum[i] + (s - times[i]) * speeds[i]
-        }
-        // The position is kept as a distance, so new readings change the speed without a jump.
-        // The next streak starts once this one has gone.
-        let head = clock.advance(r.id, to: t) { x, dt in
-            let next = distance(time(x) + dt)
-            return distance(time(next) - tail / ((first + last) / 2)) >= total ? 0 : next
-        }
-        let headTime = time(head)
-        let tailTime = tail / ((first + last) / 2)
+        let tail = total * FlowStreaks.tail
         let steps = 48
-        var glow = ctx
-        glow.addFilter(.blur(radius: 1.6 * unit))
-        for j in 0..<steps {
-            let d1 = min(distance(headTime - tailTime * Double(j) / Double(steps)), total)
-            let d0 = max(distance(headTime - tailTime * Double(j + 1) / Double(steps)), 0)
-            if d1 <= 0 { break }
-            if d0 >= total { continue }
-            // Split at segment ends so a hop (inside the box) is skipped cleanly.
-            var a = d0
-            while a < d1 {
-                let i = min(seg(a), drawn.count - 1)
-                let b = min(d1, cum[i + 1])
-                if drawn[i], b > a {
-                    let f = 1 - Double(j) / Double(steps)
-                    var p = Path()
-                    p.move(to: at(a)); p.addLine(to: at(b))
-                    glow.stroke(p, with: .color(r.color.opacity(0.5 * f * f)), style: StrokeStyle(lineWidth: (r.width + 1.6) * unit, lineCap: .round))
-                    ctx.stroke(p, with: .color(r.color.opacity(pow(f, 1.6))), style: StrokeStyle(lineWidth: r.width * unit, lineCap: .round))
+        // Drawn from the faint end to the head, each step replacing what it overlaps, so no beads show.
+        func strokes(_ layer: inout GraphicsContext, _ w: Double, _ opacity: (Double) -> Double) {
+            layer.blendMode = .copy
+            for j in stride(from: steps - 1, through: 0, by: -1) {
+                let d1 = min(k.head - tail * Double(j) / Double(steps), total)
+                let d0 = max(k.head - tail * Double(j + 1) / Double(steps), 0)
+                if d1 <= d0 { continue }
+                // Split at segment ends so a hop (inside the inverter) is skipped cleanly.
+                var a = d0
+                while a < d1 {
+                    let i = seg(a)
+                    let b = min(d1, cum[i + 1])
+                    if b <= a { break }
+                    if k.path.drawn[i] {
+                        var p = Path()
+                        p.move(to: at(a)); p.addLine(to: at(b))
+                        layer.stroke(p, with: .color(k.color.opacity(opacity(1 - Double(j) / Double(steps)))),
+                                     style: StrokeStyle(lineWidth: w * unit, lineCap: .round))
+                    }
+                    a = b + 1e-6
                 }
-                if b <= a { break }
-                a = b + 1e-6
             }
         }
+        var glow = ctx
+        glow.addFilter(.blur(radius: 1.6 * unit))
+        glow.drawLayer { l in strokes(&l, 3.1) { 0.5 * $0 * $0 } }
+        ctx.drawLayer { l in strokes(&l, 1.5) { pow($0, 1.6) } }
+    }
+}
+
+/// One wire the flow runs on: what it carries now, the colours its streaks take in turn, and its route
+/// (screen points, listed in the direction of flow).
+struct FlowLine {
+    let id: String
+    let watts: Double
+    let colors: [Color]   // empty: no new streak
+    let pieces: [[CGPoint]]
+}
+
+/// The streaks on every line. They move on by speed × elapsed time, so a new power reading changes the
+/// speed without a jump, and each keeps the colour and route it started with.
+final class FlowStreaks {
+    /// A streak's tail, as a share of its line's length.
+    static let tail = 0.55
+
+    /// A route's pieces joined end to end; the hop between pieces is counted but not drawn.
+    struct Wire {
+        var points: [CGPoint] = []
+        var drawn: [Bool] = []       // per segment
+        var lengths: [Double] = [0]  // distance to each point
+        var total: Double { lengths[lengths.count - 1] }
+
+        init(_ pieces: [[CGPoint]]) {
+            for piece in pieces where piece.count > 1 {
+                for (n, q) in piece.enumerated() {
+                    if let last = points.last {
+                        drawn.append(n > 0)
+                        lengths.append(total + Double(hypot(q.x - last.x, q.y - last.y)))
+                    }
+                    points.append(q)
+                }
+            }
+        }
+    }
+
+    struct Streak {
+        var head: Double
+        let color: Color
+        let path: Wire
+    }
+
+    private struct State {
+        var streaks: [Streak] = []
+        var speed = 0.0
+        var lastColor: Color?
+    }
+
+    private var states: [String: State] = [:]
+    private var last: Double?
+
+    func advance(_ lines: [FlowLine], to t: Double, unit: Double) -> [Streak] {
+        let dt = min(max(t - (last ?? t), 0), 0.1)
+        last = t
+        var out: [Streak] = []
+        for line in lines {
+            var s = states[line.id] ?? State()
+            if !line.colors.isEmpty { s.speed = FlowSpeed.pointsPerSecond(watts: line.watts) * unit }
+            for i in s.streaks.indices { s.streaks[i].head += s.speed * dt }
+            let newest = s.streaks.last
+            if !line.colors.isEmpty, newest.map({ $0.head >= $0.path.total }) ?? true {
+                let path = Wire(line.pieces)
+                if path.points.count > 1 {
+                    // With two sources the colours take turns.
+                    let color = line.colors.first { $0 != s.lastColor } ?? line.colors[0]
+                    let over = newest.map { $0.head - $0.path.total } ?? 0
+                    s.streaks.append(Streak(head: min(over, path.total * 0.1), color: color, path: path))
+                    s.lastColor = color
+                }
+            }
+            s.streaks.removeAll { $0.head - $0.path.total * Self.tail >= $0.path.total }
+            states[line.id] = s
+            out += s.streaks
+        }
+        return out
     }
 }
