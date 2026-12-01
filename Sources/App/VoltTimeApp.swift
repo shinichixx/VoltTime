@@ -67,7 +67,8 @@ struct ContentView: View {
             TeslaDark.bg.ignoresSafeArea()
             GeometryReader { g in
                 let w = g.size.width
-                CarScene(car: car.car, meterW: car.isHome ? myHome.liveCarW : nil)
+                CarScene(car: car.car, meterW: car.isHome ? myHome.liveCarW : nil,
+                         moving: page == 0 && path.isEmpty)
                     .frame(width: w * 1.095)
                     .frame(width: w, height: 215)
                     .clipped()

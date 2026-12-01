@@ -36,6 +36,8 @@ Dark, Tesla-app style. Three pages, swiped left and right (no tab bar):
     safety buffer, start %, cost, charger and battery parameters), and the Home Assistant connection
     (home Wi-Fi address first, Tailscale when it does not answer; Menu › Connection shows which one is in use).
   The 9 scenario photos are built in (`Sources/Photos`, JPEG at iPhone width, ~1 MB total).
+- In D / R / N the My Car photo moves: wheels spin, its wind and dust flow back and the road line runs at the
+  tyres’ speed (one Metal shader, resting when My Car is not in front).
 - While driving, My Car’s *Charging* row shows the charger sites within 5 km of the vehicle, counted on the phone
   from a saved 25 km Open Charge Map area centred 10 km ahead (new area at 15 km from its centre or after 24 hours,
   at most one request a minute).

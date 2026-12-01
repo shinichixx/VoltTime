@@ -12,9 +12,12 @@ enum CarArt {
 
     /// On the road in D / R / N, with the cable when plugged in, otherwise parked.
     static func image(for c: CarSnapshot) -> UIImage? {
-        if ["D", "R", "N"].contains(c.gear) { return UIImage(named: "car_driving.jpg") }
+        if isDriving(c) { return UIImage(named: "car_driving.jpg") }
         return UIImage(named: c.cableConnected ? "car_plugged.jpg" : "car_parked.jpg")
     }
+
+    /// The road photo is showing (D / R / N).
+    static func isDriving(_ c: CarSnapshot) -> Bool { ["D", "R", "N"].contains(c.gear) }
 
     /// Green energy flow along the cable while charging.
     static func showsFlow(for c: CarSnapshot) -> Bool { c.charging && c.cableConnected }
@@ -37,11 +40,16 @@ struct CarScene: View {
     let car: CarSnapshot
     /// The home Wall Connector's reading while the car is at home; nil elsewhere (Tessie's figure is used).
     var meterW: Double? = nil
+    /// False while another page is in front: the driving motion rests.
+    var moving = true
     var body: some View {
         let img = CarArt.image(for: car)
         let aspect = img.map { $0.size.width / max($0.size.height, 1) } ?? 2.17
         ZStack {
-            if let img { Image(uiImage: img).resizable().scaledToFit() }
+            if let img {
+                let photo = Image(uiImage: img).resizable().scaledToFit()
+                if CarArt.isDriving(car) { DrivingMotion(moving: moving) { photo } } else { photo }
+            }
             if CarArt.showsFlow(for: car) {
                 ChargeFlow(watts: meterW ?? (car.chargerPowerKW ?? 7) * 1000, solid: car.fastCharger == true)
             }
@@ -60,6 +68,24 @@ struct CarScene: View {
         func ease(_ t: Double) -> Double { t * t * t * (t * (t * 6 - 15) + 10) }
         return steps.map { Gradient.Stop(color: .black.opacity(ease($0)), location: a + (b - a) * $0) }
             + steps.map { Gradient.Stop(color: .black.opacity(ease(1 - $0)), location: c + (d - c) * $0) }
+    }
+}
+
+/// Spinning wheels, drifting wind and dust and a moving road line on the driving photo (Driving.metal).
+struct DrivingMotion<Photo: View>: View {
+    var moving: Bool
+    @ViewBuilder var photo: () -> Photo
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: nil, paused: !moving || phase != .active)) { tl in
+            let loop = 1.44   // seconds
+            let p = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: loop) / loop
+            photo().visualEffect { content, geo in
+                content.layerEffect(ShaderLibrary.drivingMotion(.float(geo.size.width), .float(p)),
+                                    maxSampleOffset: CGSize(width: 40, height: 12))
+            }
+        }
     }
 }
 

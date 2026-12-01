@@ -25,6 +25,9 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks | grep -i iphoneos
 
+      - name: Metal compiler (for the driving shader)
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+
       - name: Read build number
         id: ver
         run: |
