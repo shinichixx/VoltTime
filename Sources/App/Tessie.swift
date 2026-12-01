@@ -84,6 +84,17 @@ struct TessieClient {
         return out
     }
 
+    /// Tyre pressures (bar) over a timeframe, one entry per reading.
+    func tyreHistory(_ vin: String, from: Date, to: Date) async throws -> [[String: Any]] {
+        let obj = json(try await get("/\(vin)/tire_pressure", query: [
+            "pressure_format": "bar",
+            "from": "\(Int(from.timeIntervalSince1970))",
+            "to": "\(Int(to.timeIntervalSince1970))",
+        ], timeout: 60))
+        if let list = obj["results"] as? [[String: Any]] { return list }
+        return obj["timestamp"] != nil ? [obj] : []
+    }
+
     func chargeRows(_ vin: String, query: [String: String]) async throws -> [[String: Any]] {
         json(try await get("/\(vin)/charges", query: query, timeout: 60))["results"] as? [[String: Any]] ?? []
     }

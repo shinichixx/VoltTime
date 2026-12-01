@@ -180,6 +180,7 @@ struct CarView2: View {
     @AppStorage(ProductNames.carKey) private var carName = ""
     @State private var onScreen = true       // live copy of `active` for the delayed scroll reset
     @ObservedObject private var history = BatteryHistory.shared
+    @AppStorage(TyreRanges.revKey) private var tyreRangesRev = 0
     private var c: CarSnapshot { model.car }
     typealias K = TeslaApp
 
@@ -652,6 +653,7 @@ struct CarView2: View {
 
     /// Each tyre in its own colour: grey normal, orange low or high, red very low.
     private var tyreLine: Text {
+        _ = tyreRangesRev   // redraw when the colour ranges change
         var t = Text("")
         for i in 0..<4 {
             let v = c.tyres[i]

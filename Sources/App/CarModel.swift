@@ -276,14 +276,15 @@ final class CarModel: ObservableObject {
     static let recommendedBar = 2.9
     static let unitKey = "car.tyre.unit"
 
-    /// Tyre pressure bands (bar, read to one decimal): 2.9–3.3 normal, 2.0–2.8 low, 1.9 and below very low, 3.4 and above high.
+    /// Tyre pressure bands (bar, read to one decimal), as set in Tyres › Settings.
     enum TyreLevel { case ok, low, flat, high }
     static func tyreLevel(_ bar: Double?) -> TyreLevel {
         guard let b = bar else { return .ok }
         let v = (b * 10).rounded() / 10
-        if v <= 1.9 { return .flat }
-        if v <= 2.8 { return .low }
-        if v <= 3.3 { return .ok }
+        let r = TyreRanges.current
+        if v <= r.veryLow + 0.001 { return .flat }
+        if v < r.from - 0.001 { return .low }
+        if v <= r.to + 0.001 { return .ok }
         return .high
     }
     /// Colour for a reading; `normal` is what an OK tyre uses (grey on My Car, white on the Tyres page).

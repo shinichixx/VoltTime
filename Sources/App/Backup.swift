@@ -595,6 +595,7 @@ struct BackupPage: View {
         if let s = p.contents.settings, AppData.applySettings(s) > 0 {
             Tariff.reload()
             home.reloadSettings()
+            TyreLog.shared.reload()
             parts.append("settings back")
         }
         if !p.contents.carPhotos.isEmpty {
