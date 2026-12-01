@@ -180,6 +180,7 @@ struct CarView2: View {
     @AppStorage(ProductNames.carKey) private var carName = ""
     @State private var onScreen = true       // live copy of `active` for the delayed scroll reset
     @ObservedObject private var history = BatteryHistory.shared
+    @ObservedObject private var drivingChargers = DrivingChargers.shared
     @AppStorage(TyreRanges.revKey) private var tyreRangesRev = 0
     private var c: CarSnapshot { model.car }
     typealias K = TeslaApp
@@ -201,6 +202,15 @@ struct CarView2: View {
                         while !Task.isCancelled {
                             await myHome.refresh()   // every 5 s, like My Home
                             try? await Task.sleep(nanoseconds: 5_000_000_000)
+                        }
+                    }
+                Color.clear
+                    .task(id: chargersLive) {
+                        // The loop only looks at the saved position; Open Charge Map is read when a new area is due.
+                        while chargersLive, !Task.isCancelled {
+                            let car = model.car
+                            await drivingChargers.update(lat: car.lat, lon: car.lon, heading: car.heading)
+                            try? await Task.sleep(for: .seconds(5))
                         }
                     }
                 // Background and car photo are drawn behind the pager (ContentView), so the swipe never cuts the car.
@@ -532,7 +542,8 @@ struct CarView2: View {
         return VStack(spacing: 0) {
             row("car.side", "Controls", nil) { path.append(.carDetail(.controls)) }
             row(c.climateOn ? "fanblades.fill" : "fanblades", "Climate", climateSub) { path.append(.carDetail(.climate)) }
-            row(c.charging ? "bolt.fill" : "bolt", "Charging", chargingSub, rich: chargingNow,
+            row(c.charging ? "bolt.fill" : "bolt", "Charging",
+                drivingNow ? drivingChargers.line(lat: c.lat, lon: c.lon) : chargingSub, rich: drivingNow ? nil : chargingNow,
                 iconColor: c.charging ? TSurface.green : nil) { path.append(.charging) }
             row("minus.plus.batteryblock", "Battery", health.isEmpty ? "—" : health.joined(separator: " · "), rich: batteryLine) { path.append(.carDetail(.battery)) }
             row("circle.circle", "Tyres", tyres, rich: tyreLine) { path.append(.carDetail(.tyres)) }
@@ -598,6 +609,11 @@ struct CarView2: View {
     /// Under "Charging": the Home Assistant charging mode; Routine shows tonight's start and ready time.
     /// Keeps the meter reading live while this page shows a charge at home.
     private var meterLive: Bool { active && phase == .active && c.charging && model.isHome }
+
+    private var drivingNow: Bool { model.statusWord == "Driving" }
+
+    /// Driving, with My Car in front.
+    private var chargersLive: Bool { drivingNow && active && path.isEmpty && phase == .active }
 
     /// While charging: "7.2 kW · 62% solar · +18 kWh this session" (solar share only at home, from Home Assistant).
     private var chargingNow: Text? {

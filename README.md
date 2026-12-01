@@ -36,6 +36,9 @@ Dark, Tesla-app style. Three pages, swiped left and right (no tab bar):
     safety buffer, start %, cost, charger and battery parameters), and the Home Assistant connection
     (home Wi-Fi address first, Tailscale when it does not answer; Menu › Connection shows which one is in use).
   The 9 scenario photos are built in (`Sources/Photos`, JPEG at iPhone width, ~1 MB total).
+- While driving, My Car’s *Charging* row shows the charger sites within 5 km of the vehicle, counted on the phone
+  from a saved 25 km Open Charge Map area centred 10 km ahead (new area at 15 km from its centre or after 24 hours,
+  at most one request a minute).
 - **Ultra Rouge** (the car, straight from Tessie – not through Home Assistant) – two layouts, switched in
   Settings → Car → Layout:
   - *View 1* – script title, car photo pinned behind the page (dims to 18% as you scroll), 100-tick battery ring with a

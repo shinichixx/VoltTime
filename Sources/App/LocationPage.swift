@@ -121,9 +121,15 @@ enum ChargerSearch {
     }
 
     static func nearby(_ co: CLLocationCoordinate2D, key: String) async throws -> [NearbyCharger] {
+        try await fetch(co, radius: radiusKm, max: 200, key: key).sites
+    }
+
+    /// `covered`: the radius the answer is complete for (smaller than asked when the result limit was reached).
+    static func fetch(_ co: CLLocationCoordinate2D, radius: Double, max limit: Int,
+                      key: String) async throws -> (sites: [NearbyCharger], covered: Double) {
         var c = URLComponents(string: "https://api.openchargemap.io/v3/poi/")!
-        c.queryItems = ["output": "json", "latitude": "\(co.latitude)", "longitude": "\(co.longitude)", "distance": "\(radiusKm)",
-                        "distanceunit": "KM", "maxresults": "200", "compact": "false", "verbose": "false"]
+        c.queryItems = ["output": "json", "latitude": "\(co.latitude)", "longitude": "\(co.longitude)", "distance": "\(radius)",
+                        "distanceunit": "KM", "maxresults": "\(limit)", "compact": "false", "verbose": "false"]
             .map { URLQueryItem(name: $0.key, value: $0.value) }
         var req = URLRequest(url: c.url!, timeoutInterval: 30)
         req.setValue(key, forHTTPHeaderField: "X-API-Key")
@@ -135,9 +141,11 @@ enum ChargerSearch {
             throw APIError(message: "Open Charge Map didn't answer (\(status))")
         }
         let here = CLLocation(latitude: co.latitude, longitude: co.longitude)
-        return list.compactMap { poi -> NearbyCharger? in
+        var farthest = 0.0
+        let sites = list.compactMap { poi -> NearbyCharger? in
             func n(_ o: [String: Any], _ k: String) -> Double? { (o[k] as? NSNumber)?.doubleValue }
             guard let a = poi["AddressInfo"] as? [String: Any], let la = n(a, "Latitude"), let lo = n(a, "Longitude") else { return nil }
+            farthest = Swift.max(farthest, here.distance(from: CLLocation(latitude: la, longitude: lo)) / 1000)
             if [100, 150, 200, 210].contains(Int(n(poi, "StatusTypeID") ?? 0)) { return nil }   // not there (any more)
             let all = poi["Connections"] as? [[String: Any]] ?? []
             let isDC: ([String: Any]) -> Bool = { n($0, "CurrentTypeID") == 30 || n($0, "LevelID") == 3 }
@@ -153,8 +161,9 @@ enum ChargerSearch {
                                  tesla: name.localizedCaseInsensitiveContains("tesla") || operatorName.localizedCaseInsensitiveContains("tesla"),
                                  dc: dc, ac: ac)
         }
-        .filter { $0.km <= radiusKm + 0.05 }
+        .filter { $0.km <= radius + 0.05 }
         .sorted { $0.km < $1.km }
+        return (sites, list.count >= limit ? Swift.min(farthest, radius) : radius)
     }
 
     /// The plugs of one current type at a site.
@@ -297,6 +306,88 @@ private struct ChargerSiteGlyph: View {
         .foregroundStyle(SettingsRow.grey)
         .compositingGroup()
         .frame(height: 29, alignment: .top)
+    }
+}
+
+// MARK: - Chargers while driving
+
+/// The count within 5 km of the moving vehicle, worked out on the phone from a saved 25 km area centred
+/// 10 km ahead. A new area is read only once the vehicle is 15 km from that centre, or after 24 hours.
+@MainActor final class DrivingChargers: ObservableObject {
+    static let shared = DrivingChargers()
+
+    private struct Area: Codable {
+        struct Point: Codable { var lat: Double; var lon: Double }
+        var lat: Double, lon: Double, covered: Double
+        var date: Date
+        var sites: [Point]
+    }
+
+    private static let fetchKm = 25.0, aheadKm = 10.0
+    private static var url: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("drivingChargers.json")
+    }
+
+    @Published private var area: Area? = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(Area.self, from: $0) }
+    @Published private var problem: String?
+    private var lastTry = Date.distantPast
+    private var fetching = false
+    private var shown: Int?
+
+    private static func km(_ a: Double, _ b: Double, _ c: Double, _ d: Double) -> Double {
+        CLLocation(latitude: a, longitude: b).distance(from: CLLocation(latitude: c, longitude: d)) / 1000
+    }
+
+    /// Past the saved area (no signal), the last count stays until a new one arrives.
+    func line(lat: Double?, lon: Double?) -> String {
+        if let a = area, let la = lat, let lo = lon {
+            if Self.km(la, lo, a.lat, a.lon) + ChargerSearch.radiusKm <= a.covered + 0.05 {
+                let n = a.sites.filter { Self.km(la, lo, $0.lat, $0.lon) <= ChargerSearch.radiusKm }.count
+                shown = n
+                return Self.text(n)
+            }
+            if let n = shown { return Self.text(n) }
+        }
+        if ChargerSearch.key == nil { return "Add your Open Charge Map key in Connection" }
+        return problem ?? "Looking for charger sites within 5 km…"
+    }
+
+    private static func text(_ n: Int) -> String {
+        n == 0 ? "No charger sites within 5 km" : "\(n) charger site\(n == 1 ? "" : "s") within 5 km"
+    }
+
+    /// Cheap to call often: reads from Open Charge Map only when due, at most once a minute.
+    func update(lat: Double?, lon: Double?, heading: Double?) async {
+        guard let la = lat, let lo = lon, let key = ChargerSearch.key, !fetching,
+              Date().timeIntervalSince(lastTry) >= 60 else { return }
+        var cramped = false
+        if let a = area {
+            let away = Self.km(la, lo, a.lat, a.lon)
+            cramped = a.covered < Self.fetchKm - 0.5                    // result limit reached: dense area
+            let due = Swift.max(1, Swift.min(15, a.covered - 10))
+            if away < due, Date().timeIntervalSince(a.date) < 86_400 { return }
+        }
+        // Centre ahead of the vehicle (on the vehicle in dense areas or with no heading).
+        var cLat = la, cLon = lo
+        if let h = heading, !cramped {
+            let r = h * .pi / 180
+            cLat += Self.aheadKm * cos(r) / 111.32
+            cLon += Self.aheadKm * sin(r) / (111.32 * Swift.max(0.1, cos(la * .pi / 180)))
+        }
+        fetching = true; lastTry = Date()
+        defer { fetching = false }
+        do {
+            let r = try await ChargerSearch.fetch(CLLocationCoordinate2D(latitude: cLat, longitude: cLon),
+                                                  radius: Self.fetchKm, max: 1000, key: key)
+            let new = Area(lat: cLat, lon: cLon, covered: r.covered, date: Date(),
+                           sites: r.sites.map { Area.Point(lat: $0.place.lat, lon: $0.place.lon) })
+            area = new
+            problem = nil
+            let file = Self.url
+            Task.detached(priority: .utility) { try? JSONEncoder().encode(new).write(to: file, options: .atomic) }
+        } catch {
+            if !Task.isCancelled { problem = "Couldn't load charger sites" }
+        }
     }
 }
 
