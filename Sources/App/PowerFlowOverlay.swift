@@ -14,10 +14,10 @@ struct PowerFlowOverlay: View {
     @State private var clock = FlowClock()
 
     // Wire routes in photo pixels (scenario photos are 1179 px wide), listed in the direction of flow.
-    private static let solarWire: [CGPoint] = [.init(x: 627, y: 946), .init(x: 630, y: 955), .init(x: 648, y: 990), .init(x: 648, y: 1062)]
-    private static let inverterToBox: [CGPoint] = [.init(x: 679, y: 1086), .init(x: 777, y: 1058)]
-    private static let boxToHouse: [CGPoint] = [.init(x: 814, y: 1048.8), .init(x: 934, y: 1017)]
-    private static let gridToBox: [CGPoint] = [.init(x: 935, y: 1211), .init(x: 796, y: 1160), .init(x: 792, y: 1150), .init(x: 792, y: 1095)]
+    private static let solarWire: [CGPoint] = [.init(x: 630, y: 955), .init(x: 648, y: 990), .init(x: 648, y: 1062)]
+    private static let inverterToBox: [CGPoint] = [.init(x: 683.8, y: 1084.6), .init(x: 781.5, y: 1056.7)]
+    private static let boxToHouse: [CGPoint] = [.init(x: 816, y: 1048.3), .init(x: 934, y: 1017)]
+    private static let gridToBox: [CGPoint] = [.init(x: 935, y: 1211), .init(x: 800, y: 1161.5), .init(x: 796, y: 1151.5), .init(x: 796, y: 1095)]
     private static let carCable: [CGPoint] = [
         .init(x: 325, y: 1012), .init(x: 326, y: 1050), .init(x: 330, y: 1072), .init(x: 337, y: 1092),
         .init(x: 346, y: 1102), .init(x: 352, y: 1096), .init(x: 355, y: 1082), .init(x: 358, y: 1070),
@@ -90,11 +90,6 @@ struct PowerFlowOverlay: View {
             s.lineWidth = w * k
             ctx.stroke(p, with: .color(Self.pipe), style: s)
         }
-        // The photo's own green glow where the inverter wire enters the box: painted over in the box's colour.
-        var patch = ctx
-        patch.addFilter(.blur(radius: 1.2 * k))
-        patch.fill(Path(CGRect(x: 783 * k, y: 1049 * k, width: 11 * k, height: 20 * k)),
-                   with: .color(Color(red: 42 / 255, green: 41 / 255, blue: 47 / 255)))
         pipe(Self.solarWire, 8)
         pipe(Self.inverterToBox, 8)
         pipe(Self.gridToBox, 8)
