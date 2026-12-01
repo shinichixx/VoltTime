@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// My Home's sky, light and weather. Picked from Home Assistant: the sun's height (sun.sun), the current
-/// weather (weather.forecast_home, met.no) and the solar power.
+/// weather (Pirate Weather; met.no while it is unavailable) and the solar power.
 ///   1. Sun below the horizon → night.
 ///   2. Raining (and solar under 2 kW, so a wrong forecast can't rain on a sunny roof) → rain.
 ///   3. Sun under 15° → sunrise / sunset, or a cloudy low-sun sky when it's cloudy.
@@ -45,7 +45,7 @@ enum HomeSky: Int, CaseIterable {
         var elevation: Double?     // sun.sun elevation
         var aboveHorizon: Bool?    // sun.sun state
         var rising: Bool?          // sun.sun rising
-        var weather: String?       // weather.forecast_home state
+        var weather: String?       // weather entity state
         var cloud: Double?         // cloud_coverage %
         var solarW: Double?
         var now = Date()

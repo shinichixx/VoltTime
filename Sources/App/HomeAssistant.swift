@@ -40,7 +40,8 @@ enum Entity {
     static let importToday = "sensor.grid_import_today"
     static let exportToday = "sensor.grid_export_today"
     static let sun = "sun.sun"                          // sky on My Home: sun height
-    static let weather = "weather.forecast_home"        // sky on My Home: rain / clouds (met.no)
+    static let weather = "weather.pirate_weather"         // sky on My Home: rain / clouds (Pirate Weather)
+    static let weatherBackup = "weather.forecast_home"   // met.no, only while Pirate Weather is unavailable
 }
 
 enum Keychain {

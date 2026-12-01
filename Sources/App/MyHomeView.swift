@@ -110,7 +110,7 @@ final class MyHomeModel: ObservableObject {
         let s = await ha.states([Entity.solarPower, Entity.gridPower, Entity.carPower, Entity.battery, Entity.plugged,
                                  Entity.wallConnectorStatus, Entity.wallConnectorAmps, Entity.scenario, Entity.dailyYield,
                                  Entity.selfPowered, Entity.importToday, Entity.exportToday, Entity.chargingMode,
-                                 Entity.chargeCurrent, Entity.limit, Entity.sun, Entity.weather])
+                                 Entity.chargeCurrent, Entity.limit, Entity.sun, Entity.weather, Entity.weatherBackup])
         if s.isEmpty {
             liveCarW = nil
             message = "Can't reach Home Assistant. Check Tailscale, or the URL and token in Settings."
@@ -137,7 +137,8 @@ final class MyHomeModel: ObservableObject {
         }
         let n = Int(s[Entity.scenario]?.number ?? 0)
         scenario = ScenarioPhotos.numbers.contains(n) ? n : localScenario(amps: s[Entity.wallConnectorAmps]?.number ?? 0)
-        let sun = s[Entity.sun], weather = s[Entity.weather].flatMap { $0.isAvailable ? $0 : nil }
+        let sun = s[Entity.sun]
+        let weather = [Entity.weather, Entity.weatherBackup].lazy.compactMap { s[$0] }.first { $0.isAvailable }
         let reading = HomeSky.Reading(elevation: sun?.attribute("elevation"),
                                       aboveHorizon: sun.map { $0.state == "above_horizon" },
                                       rising: sun?.flag("rising"),
