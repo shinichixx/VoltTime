@@ -83,6 +83,9 @@ final class MyHomeModel: ObservableObject {
     @Published var modeOptions: [String] = ChargingMode.all.map(\.option)
     @Published var pendingMode: String?
     @Published var message: String?
+    /// True while Home Assistant doesn't answer; `lastUpdate` is the last time it did.
+    @Published var offline = false
+    @Published var lastUpdate: Date?
     @Published var photo: UIImage?
     @Published var photoNumber = -1
     /// Which picture is up (sky × car state), so a weather change cross-fades too.
@@ -113,9 +116,12 @@ final class MyHomeModel: ObservableObject {
                                  Entity.chargeCurrent, Entity.limit, Entity.sun, Entity.weather, Entity.weatherBackup])
         if s.isEmpty {
             liveCarW = nil
-            message = "Can't reach Home Assistant. Check Tailscale, or the URL and token in Settings."
+            offline = true
+            message = nil
             return
         }
+        offline = false
+        lastUpdate = Date()
         message = nil
         solarW = s[Entity.solarPower]?.number
         gridW = s[Entity.gridPower]?.number
@@ -265,11 +271,18 @@ struct MyHomeView: View {
     @State private var scroll: CGFloat = 0
     @AppStorage(ProductNames.homeKey) private var homeName = ""
 
+    /// First open and Home Assistant can't be reached: nothing has loaded, so a calm page replaces the empty photo.
+    private var firstOffline: Bool { model.offline && !model.loaded && model.photo == nil }
+
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
             let height = w * 2400 / 1792 + 20
             switch layer {
+            case .backdrop where firstOffline:
+                Color.clear
+            case .labels where firstOffline:
+                Color.clear
             case .backdrop:
                 backdrop(width: w, height: height).compositingGroup()
                     .onAppear { fx.homePhotoTop = geo.frame(in: .global).minY }
@@ -315,6 +328,9 @@ struct MyHomeView: View {
             .ignoresSafeArea(.container, edges: .bottom)
 
             header(width: w)
+
+            if firstOffline { noConnectionPage }
+            else if model.offline { offlineBanner }
         }
         .task(id: phase) {
             // Live while the page is on screen, like the HA card (every 5 s).
@@ -324,6 +340,56 @@ struct MyHomeView: View {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
+    }
+
+    // MARK: No connection
+
+    private var lastUpdateText: String {
+        guard let d = model.lastUpdate else { return "" }
+        let f = DateFormatter(); f.dateFormat = "HH:mm"
+        return f.string(from: d)
+    }
+
+    /// Photo already loaded: a banner under the title, two lines, left-aligned.
+    private var offlineBanner: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "wifi.slash").font(.system(size: 13, weight: .semibold)).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("No connection to Home Assistant")
+                if model.lastUpdate != nil { Text("Last update \(lastUpdateText)") }
+            }
+            .font(.app(size: 13))
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(TeslaDark.importing)
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.top, 108)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .allowsHitTesting(false)
+    }
+
+    /// First open, nothing loaded yet: replaces the old red error line.
+    private var noConnectionPage: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "icloud.slash").font(.system(size: 44, weight: .light)).foregroundStyle(TeslaDark.dim)
+            Text("Can't reach your home").font(.app(size: 20, weight: .semibold)).foregroundStyle(.white)
+            Text("Turn on Tailscale, then try again.\nNothing has loaded yet.")
+                .font(.app(size: 14)).foregroundStyle(TeslaDark.labelGrey).multilineTextAlignment(.center)
+            Button { Task { await model.refresh() } } label: {
+                Text("Try again").font(.app(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 26).padding(.vertical, 10)
+                    .background(Color.white.opacity(0.14), in: Capsule())
+            }
+            .buttonStyle(.plain).padding(.top, 8)
+            Button { path.append(.menu) } label: {
+                Text("Connection settings").font(.app(size: 14)).foregroundStyle(TeslaDark.labelGrey)
+            }
+            .buttonStyle(.plain).padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 0.09, green: 0.09, blue: 0.1))
     }
 
     // MARK: Opening Energy / Impact

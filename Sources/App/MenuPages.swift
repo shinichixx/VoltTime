@@ -140,7 +140,7 @@ struct MenuPage: View {
                     .padding(.top, 32)
                     .padding(.bottom, 25)
 
-                NavigationLink { MyProductsPage(car: car, select: select) } label: {
+                NavigationLink { MyProductsPage(car: car, home: home, select: select) } label: {
                     MenuRow(title: "My Products", compact: true) { MenuSymbol(name: "car.fill") }
                 }.buttonStyle(.plain)
                 NavigationLink { ConnectionPage(car: car, home: home, energy: energy) } label: {
@@ -294,6 +294,7 @@ enum PageTitle {
 
 struct MyProductsPage: View {
     @ObservedObject var car: CarModel
+    @ObservedObject var home: HomeModel
     let select: (Int) -> Void
     @AppStorage(ProductNames.carKey) private var carName = ""
     @AppStorage(ProductNames.homeKey) private var homeName = ""
@@ -301,12 +302,12 @@ struct MyProductsPage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                NavigationLink { ProductPage(car: car, product: .car, select: select) } label: {
+                NavigationLink { ProductPage(car: car, home: home, product: .car, select: select) } label: {
                     row(image: "product_car.png", title: ProductNames.shown(carName, or: car.car.name),
                         subtitle: UserDefaults.standard.string(forKey: TessieClient.vinKey) ?? "")
                 }.buttonStyle(.plain)
                 Rectangle().fill(TSurface.line).frame(height: 0.7).padding(.horizontal, 30)
-                NavigationLink { ProductPage(car: car, product: .home, select: select) } label: {
+                NavigationLink { ProductPage(car: car, home: home, product: .home, select: select) } label: {
                     row(image: "product_home.png", title: ProductNames.shown(homeName, or: ProductNames.homeDefault), subtitle: "Home")
                 }.buttonStyle(.plain)
             }
@@ -343,6 +344,7 @@ struct MyProductsPage: View {
 struct ProductPage: View {
     enum Product { case car, home }
     @ObservedObject var car: CarModel
+    @ObservedObject var home: HomeModel
     let product: Product
     let select: (Int) -> Void
     @AppStorage(ProductNames.carKey) private var carName = ""
@@ -350,6 +352,13 @@ struct ProductPage: View {
     @State private var editing = false
 
     private var isCar: Bool { product == .car }
+    /// What tomorrow's charge limit is based on (GPS / TSET / Others), as set here or on Vehicle Charging.
+    private var destinationText: String {
+        let d = home.destination
+        if d.hasPrefix("GPS") { return "GPS · \(Int(HomeModel.gpsLimit))%" }
+        if d.hasPrefix("TSET") { return "TSET · \(Int(HomeModel.tsetLimit))%" }
+        return "Others · \(Int(home.limit.rounded()))%"
+    }
     private var name: String {
         isCar ? ProductNames.shown(carName, or: car.car.name) : ProductNames.shown(homeName, or: ProductNames.homeDefault)
     }
@@ -376,6 +385,13 @@ struct ProductPage: View {
                 if isCar {
                     NavigationLink { QuickControlsPage(car: car) } label: {
                         MenuRow(title: "Quick Controls", compact: true, product: true) { MenuSymbol(name: "square.grid.2x2.fill", size: 19) }
+                    }.buttonStyle(.plain)
+                    Menu {
+                        Button("GPS · \(Int(HomeModel.gpsLimit))%") { Task { await home.chooseTrip("GPS", limit: HomeModel.gpsLimit) } }
+                        Button("TSET · \(Int(HomeModel.tsetLimit))%") { Task { await home.chooseTrip("TSET", limit: HomeModel.tsetLimit) } }
+                        Button("Others · slider…") { home.showLimitSheet = true }
+                    } label: {
+                        MenuRow(title: "Tomorrow's destination", subtitle: destinationText, compact: true, product: true) { MenuSymbol(name: "mappin.and.ellipse", size: 19) }
                     }.buttonStyle(.plain)
                 } else {
                     NavigationLink { AutogatePage(car: car) } label: {

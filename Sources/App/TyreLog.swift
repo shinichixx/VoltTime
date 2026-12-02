@@ -24,7 +24,10 @@ final class TyreLog: ObservableObject {
         var topUp: TopUp?
         var scanned: Date?      // history read up to here
         var cold: [Double?]?    // the last cold reading, to compare the next one with
+        var coldRead: Sample2?  // Last Cold Pressure: the first live reading of a morning, 6:00-7:30
     }
+    /// Codable twin of `Sample`.
+    struct Sample2: Codable, Equatable { var date: Date; var bars: [Double?] }
 
     @Published private(set) var data = Stored()
     private var lastFetch: Date?
@@ -46,6 +49,7 @@ final class TyreLog: ObservableObject {
         reload()
         data.scanned = nil
         data.cold = nil
+        data.coldRead = nil
         lastFetch = nil
         save()
     }
@@ -57,7 +61,12 @@ final class TyreLog: ObservableObject {
 
     /// Notes the reading on screen, then (at most every 15 minutes) what the history holds since last time.
     func refresh(_ model: CarModel) async {
-        if let d = model.car.tyresRead { note(Sample(date: d, bars: model.car.tyres)); save() }
+        if let d = model.car.tyresRead {
+            let live = Sample(date: d, bars: model.car.tyres)
+            note(live)
+            if !model.driving { noteCold(live) }
+            save()
+        }
         guard !busy, lastFetch.map({ Date().timeIntervalSince($0) > 900 }) ?? true,
               let t = TessieClient.configured(), let vin = model.vin else { return }
         busy = true
@@ -70,12 +79,26 @@ final class TyreLog: ObservableObject {
         var previous = data.scanned
         for s in samples where s.date > (data.scanned ?? .distantPast) {
             note(s)
+            noteCold(s)
             // The first reading after 3 quiet hours is a cold one: the vehicle has just set off.
             if previous.map({ s.date.timeIntervalSince($0) >= 3 * 3600 }) ?? true { compareCold(s) }
             previous = s.date
         }
         if let previous { data.scanned = previous }
         save()
+    }
+
+    /// Last Cold Pressure: a reading taken between 6:00 and 7:30 in the morning, before the car is driven.
+    /// The reading's own time decides, so yesterday's data is never taken for today's; the first one of a day wins.
+    private func noteCold(_ s: Sample) {
+        let cal = Calendar.current
+        let c = cal.dateComponents([.hour, .minute], from: s.date)
+        let minutes = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+        guard (360...450).contains(minutes), s.bars.contains(where: { $0 != nil }) else { return }
+        if let old = data.coldRead {
+            if cal.isDate(old.date, inSameDayAs: s.date) || s.date <= old.date { return }
+        }
+        data.coldRead = Sample2(date: s.date, bars: s.bars)
     }
 
     private static func sample(_ r: [String: Any]) -> Sample? {

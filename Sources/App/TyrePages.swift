@@ -8,6 +8,7 @@ struct TyresPage: View {
     @ObservedObject private var log = TyreLog.shared
     @AppStorage(CarModel.unitKey) private var unit = "bar"
     @AppStorage(TyreRanges.revKey) private var rangesRev = 0
+    @State private var coldInfo = false
     private var c: CarSnapshot { model.car }
     private static let names = ["Front left", "Front right", "Rear left", "Rear right"]
 
@@ -25,6 +26,7 @@ struct TyresPage: View {
                             .padding(.top, 12 * k)
                         summary.padding(.top, 8 * k).padding(.bottom, 45 * k)
                         topUp
+                        lastCold
                         lastReadings
                         settings
                     }
@@ -125,6 +127,27 @@ struct TyresPage: View {
             }
             TyreRow(dot: TyreRanges.blue, title: "Last Top-Up", subtitle: sub ?? "Not recorded yet", value: value ?? "–")
         }
+    }
+
+    /// The pressure in the morning, before the car is driven (6:00-7:30, live readings only).
+    private var lastCold: some View {
+        let info = Button { coldInfo = true } label: {
+            Image(systemName: "info.circle").font(.system(size: 17)).foregroundStyle(TeslaDark.rowLabel)
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("About Last Cold Pressure")
+        let r = log.data.coldRead
+        let value = r.map { $0.bars.map { $0.map { fmt($0) } ?? "–" }.joined(separator: " · ") + " " + unit } ?? "–"
+        return sectionBox("Last Cold Pressure", trailing: info,
+                          rows: TyreRow(dot: Color(white: 0.56), title: "Morning reading",
+                                        subtitle: r.map { TyreLog.dayTime($0.date) } ?? "Not recorded yet", value: value))
+            .alert("Last Cold Pressure", isPresented: $coldInfo) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Recorded from live readings 6:00–7:30 AM, driven or not. Older reading stays if none arrives.")
+            }
     }
 
     private var lastReadings: some View {

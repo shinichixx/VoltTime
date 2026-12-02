@@ -534,7 +534,7 @@ struct CarView2: View {
 
     private var rows: some View {
         let h = model.health
-        let health = [h.healthPercent.map { String(format: "Health %.1f%%", $0) },
+        let health = [h.healthPercent.map { String(format: "Health %.0f%%", $0) },
                       h.maxRangeKm.map { "Max \(Int($0.rounded())) km" },
                       h.cycles(lifetimeKWh: c.lifetimeKWh).map { "\(Int($0.rounded())) cycles" }].compactMap { $0 }
         let tyres = c.tyres.map { $0.map { String(format: "%.1f", $0) } ?? "–" }.joined(separator: " · ") + " bar"
@@ -657,7 +657,7 @@ struct CarView2: View {
         let h = model.health
         guard let hp = h.healthPercent else { return nil }
         let healthCol: Color = hp < 70 ? CarColors.red : (hp < 80 ? CarColors.amber : K.grey)
-        var t = Text(String(format: "Health %.1f%%", hp)).foregroundColor(healthCol)
+        var t = Text(String(format: "Health %.0f%%", hp)).foregroundColor(healthCol)
         if let r = h.maxRangeKm { t = t + Text(" · Max \(Int(r.rounded())) km").foregroundColor(K.grey) }
         if let cy = h.cycles(lifetimeKWh: c.lifetimeKWh) { t = t + Text(" · \(Int(cy.rounded())) cycles").foregroundColor(K.grey) }
         if let cell = history.latestParked {
@@ -689,7 +689,7 @@ struct CarView2: View {
         return [town, second.isEmpty ? nil : second].compactMap { $0 }.joined(separator: " · ")
     }
 
-    private var climateSub: String { "\(c.climateOn ? "On" : "Off") · Interior \(deg(c.insideC)) · Exterior \(deg(c.outsideC))" }
+    private var climateSub: String { "\(c.climateOn ? "On" : "Off") · Interior \(deg0(c.insideC)) · Exterior \(deg0(c.outsideC))" }
 
     private func row(_ icon: String, _ title: String, _ sub: String?, tag: String? = nil, rich: Text? = nil, iconColor: Color? = nil,
                      _ action: @escaping () -> Void) -> some View {
@@ -719,6 +719,7 @@ struct CarView2: View {
     }
 
     private func deg(_ v: Double?) -> String { v.map { String(format: "%.1f°C", $0) } ?? "—" }
+    private func deg0(_ v: Double?) -> String { v.map { String(format: "%.0f°C", $0) } ?? "—" }
 }
 
 // MARK: - Detail pages (opened from View 2's rows)
@@ -1026,9 +1027,11 @@ struct CarDetailPage: View {
             rule
             HStack(alignment: .lastTextBaseline) {
                 caption("Cell balance", top: 19)
+                Text("S3XY Commander").font(.app(size: 11, weight: .medium)).foregroundStyle(K.grey)
+                    .padding(.horizontal, 9).padding(.vertical, 3)
+                    .background(Color.white.opacity(0.12), in: Capsule())
+                    .padding(.bottom, 12)
                 Spacer()
-                Text("via S3XY Commander").font(.app(size: 11, weight: .medium)).foregroundStyle(K.grey).padding(.trailing, 24)
-                    .padding(.bottom, 14)
             }
             VStack(alignment: .leading, spacing: 0) {
                 if let r = last {

@@ -37,11 +37,13 @@ struct TeslaTopBar: View {
     var drop: CGFloat? = nil   // Connection: title and arrow placed as on the Tesla app's User Access page
     var tesla = false   // Settings: lower, larger title and a white back arrow (Tesla app)
     var car = false     // Controls and Tyres: title, arrow and icons where the Tesla app has them
+    /// Every page except a product's own page shares the Settings look: same title size, arrow position and height.
+    private var std: Bool { !product }
 
     var body: some View {
         ZStack {
             VStack(spacing: product ? 6 : 4) {
-                Text(title).font(.app(size: tesla ? 15.5 : product || drop != nil ? 14.5 : 15, weight: .semibold)).foregroundStyle(.white)
+                Text(title).font(.app(size: std ? 15.5 : 14.5, weight: .semibold)).foregroundStyle(.white)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle).font(.app(size: product ? 10.4 : 11, weight: product ? .semibold : .medium)).foregroundStyle(TeslaDark.rowLabel)
                 }
@@ -49,14 +51,13 @@ struct TeslaTopBar: View {
             .lineLimit(1).minimumScaleFactor(0.8)
             .padding(.horizontal, 64)
             HStack(spacing: 0) {
-                PlainBackButton(small: product, tesla: tesla).padding(.leading, tesla ? 30 : product ? 26 : lowered || drop != nil ? 25 : 14)
-                    .offset(x: car ? 3.7 : 0, y: car ? -5 : 0)
+                PlainBackButton(small: product, tesla: std).padding(.leading, std ? 30 : 26)
                 Spacer()
                 if let trailing { trailing.padding(.trailing, car ? 29.7 : product ? 9 : 18).offset(y: car ? 2.3 : 0) }
             }
         }
         .frame(height: 32)
-        .padding(.top, drop ?? (car ? 17 : lowered || tesla ? 22 : 0))
+        .padding(.top, 22)   // one height for every page's title and back arrow
         .frame(maxWidth: .infinity)
         .background(background.ignoresSafeArea(edges: .top))
     }
@@ -129,7 +130,7 @@ private struct ChargeHowSheet: View {
             ScrollView {
                 VStack(spacing: 0) {
                     row("bell", "Plugged in after 7pm, Sat–Wed", "Asked at your reminder times and when you plug in")
-                    row("mappin.and.ellipse", "GPS 73% · TSET 63% · Others", "No answer by 10pm means GPS 73%")
+                    row("mappin.and.ellipse", "GPS 73% · TSET 63% · Others", "Tomorrow's destination can also be edited in Main Menu › My Products › Ultra Rouge. No answer by 10pm means GPS 73%")
                     row("clock", "The vehicle's schedule is set for you", "Mon–Wed never before 10:15pm. Backup start after 5 min")
                     row("slider.horizontal.3", "Routine mode only", "Change it with the mode buttons above", last: true)
                 }
