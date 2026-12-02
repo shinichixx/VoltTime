@@ -130,7 +130,7 @@ private struct ChargeHowSheet: View {
             ScrollView {
                 VStack(spacing: 0) {
                     row("bell", "Plugged in after 7pm, Sat–Wed", "Asked at your reminder times and when you plug in")
-                    row("mappin.and.ellipse", "GPS 73% · TSET 63% · Others", "Tomorrow's destination can also be edited in Main Menu › My Products › Ultra Rouge. No answer by 10pm means GPS 73%")
+                    row("mappin.and.ellipse", Destinations.shared.summary, "Tomorrow's destination can also be edited in Main Menu › My Products › Ultra Rouge. No answer by 10pm means \(Destinations.shared.defaultText)")
                     row("clock", "The vehicle's schedule is set for you", "Mon–Wed never before 10:15pm. Backup start after 5 min")
                     row("slider.horizontal.3", "Routine mode only", "Change it with the mode buttons above", last: true)
                 }
@@ -758,6 +758,7 @@ struct VehicleChargingPage: View {
     @ObservedObject var myHome: MyHomeModel
     @ObservedObject var energy: EnergyStore
     @ObservedObject var car: CarModel
+    @ObservedObject private var dest = Destinations.shared
     @Binding var path: [Route]
     @State private var showHow = false
     private var routine: Bool { (myHome.mode ?? "Routine") == "Routine" }
@@ -876,13 +877,13 @@ struct VehicleChargingPage: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 16)
 
-            TSegment(items: ["GPS", "TSET", "Others"],
-                     subs: ["\(Int(HomeModel.gpsLimit))%", "\(Int(HomeModel.tsetLimit))%", "Slider"],
+            TSegment(items: [dest.presets[0].name, dest.presets[1].name, "Others"],
+                     subs: ["\(Int(dest.presets[0].limit))%", "\(Int(dest.presets[1].limit))%", "Slider"],
                      selected: tripIndex, disabled: home.settingLimit) { i in
                     guard !home.settingLimit else { return }
                 switch i {
-                case 0: Task { await home.chooseTrip("GPS", limit: HomeModel.gpsLimit) }
-                case 1: Task { await home.chooseTrip("TSET", limit: HomeModel.tsetLimit) }
+                case 0: Task { await home.chooseTrip(dest.presets[0].name, limit: dest.presets[0].limit) }
+                case 1: Task { await home.chooseTrip(dest.presets[1].name, limit: dest.presets[1].limit) }
                 default: home.showLimitSheet = true
                 }
             }
@@ -983,10 +984,9 @@ struct VehicleChargingPage: View {
     }
 
     private var tripIndex: Int? {
-        let names = ["GPS", "TSET", "Others"]
-        if !home.destination.isEmpty { return names.firstIndex { home.destination.hasPrefix($0) } }
-        if abs(home.limit - HomeModel.gpsLimit) < 0.5 { return 0 }
-        if abs(home.limit - HomeModel.tsetLimit) < 0.5 { return 1 }
+        if !home.destination.isEmpty { return dest.index(ofDestination: home.destination) }
+        if abs(home.limit - dest.presets[0].limit) < 0.5 { return 0 }
+        if abs(home.limit - dest.presets[1].limit) < 0.5 { return 1 }
         return nil
     }
 
@@ -1123,7 +1123,7 @@ struct RemindersPage: View {
                     }
                 }
                 TFootnote(text: model.remindersAvailable
-                          ? "Sent by Home Assistant Sat–Wed, only while Ultra Rouge is plugged in at home and you haven't answered. Between 5 pm and 9:59 pm. No answer by 10 pm = GPS 73%."
+                          ? "Sent by Home Assistant Sat–Wed, only while Ultra Rouge is plugged in at home and you haven't answered. Between 5 pm and 9:59 pm. No answer by 10 pm = \(Destinations.shared.defaultText)."
                             + (model.remindersOn && model.reminderTimes.count > 1 ? " Swipe left on a reminder to delete it." : "")
                           : "Update Teslar's Home Assistant package (volttime.yaml) to use reminders.",
                           color: model.remindersAvailable ? TeslaDark.dim : TeslaDark.importing)

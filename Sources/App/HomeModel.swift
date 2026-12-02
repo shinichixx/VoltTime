@@ -46,8 +46,6 @@ final class HomeModel: ObservableObject {
 
     var haConfigured: Bool { HAClient.configured() != nil }
 
-    static let gpsLimit = 73.0
-    static let tsetLimit = 63.0
 
     private var applying = false
     private var pushTask: Task<Void, Never>?
@@ -144,11 +142,12 @@ final class HomeModel: ObservableObject {
         let s = await ha.states([Entity.battery, Entity.limit, Entity.plugged, Entity.charging, Entity.readyTime, Entity.start,
                                  Entity.buffer, Entity.amps, Entity.voltage, Entity.efficiency, Entity.capacity,
                                  Entity.destination, Entity.active, Entity.answered, Entity.chargingMode,
-                                 Entity.reminders, Entity.remindersOff])
+                                 Entity.reminders, Entity.remindersOff] + Destinations.entities)
         if s.isEmpty {
             message = "Can't reach Home Assistant. Check the address and token in Menu › Connection (and Tailscale)."
             return
         }
+        if s[Entity.dest1Name] != nil { await Destinations.shared.sync(ha, current: s) }
         message = s[Entity.readyTime] == nil ? "Teslar's helpers aren't in Home Assistant yet. Install the package volttime.yaml." : nil
 
         applying = true

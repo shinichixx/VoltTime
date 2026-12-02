@@ -4,6 +4,7 @@ import SwiftUI
 /// unanswered. GPS / TSET answer straight away, Others opens the slider, Not now hides it until tomorrow evening.
 struct AskCard: View {
     @ObservedObject var model: HomeModel
+    @ObservedObject private var dest = Destinations.shared
 
     var body: some View {
         ZStack {
@@ -33,11 +34,11 @@ struct AskCard: View {
                     .accessibilityLabel("Close")
                 }
                 HStack(spacing: 8) {
-                    choice("GPS", "73%", highlighted: true) {
-                        Task { await model.answerFromCard("GPS", limit: HomeModel.gpsLimit) }
+                    choice(dest.presets[0].name, "\(Int(dest.presets[0].limit))%", highlighted: true) {
+                        Task { await model.answerFromCard(dest.presets[0].name, limit: dest.presets[0].limit) }
                     }
-                    choice("TSET", "63%", highlighted: false) {
-                        Task { await model.answerFromCard("TSET", limit: HomeModel.tsetLimit) }
+                    choice(dest.presets[1].name, "\(Int(dest.presets[1].limit))%", highlighted: false) {
+                        Task { await model.answerFromCard(dest.presets[1].name, limit: dest.presets[1].limit) }
                     }
                     choice("Others", "Slider", highlighted: false) { model.showLimitSheet = true }
                 }
@@ -47,7 +48,7 @@ struct AskCard: View {
                     .font(.app(size: 14))
                     .foregroundStyle(TeslaDark.labelGrey)
                     .padding(.top, 14)
-                Text("No answer by 10 pm = GPS 73%")
+                Text("No answer by 10 pm = \(dest.defaultText)")
                     .font(.app(size: 10.5)).foregroundStyle(TeslaDark.dim)
                     .padding(.top, 6)
             }

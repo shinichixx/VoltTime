@@ -351,13 +351,16 @@ struct ProductPage: View {
     @AppStorage(ProductNames.homeKey) private var homeName = ""
     @State private var editing = false
 
+    @ObservedObject private var dest = Destinations.shared
     private var isCar: Bool { product == .car }
     /// What tomorrow's charge limit is based on (GPS / TSET / Others), as set here or on Vehicle Charging.
     private var destinationText: String {
-        let d = home.destination
-        if d.hasPrefix("GPS") { return "GPS · \(Int(HomeModel.gpsLimit))%" }
-        if d.hasPrefix("TSET") { return "TSET · \(Int(HomeModel.tsetLimit))%" }
-        return "Others · \(Int(home.limit.rounded()))%"
+        let p = Destinations.shared.presets
+        switch Destinations.shared.index(ofDestination: home.destination) {
+        case 0?: return "\(p[0].name) · \(Int(p[0].limit))%"
+        case 1?: return "\(p[1].name) · \(Int(p[1].limit))%"
+        default: return "Others · \(Int(home.limit.rounded()))%"
+        }
     }
     private var name: String {
         isCar ? ProductNames.shown(carName, or: car.car.name) : ProductNames.shown(homeName, or: ProductNames.homeDefault)
@@ -386,11 +389,7 @@ struct ProductPage: View {
                     NavigationLink { QuickControlsPage(car: car) } label: {
                         MenuRow(title: "Quick Controls", compact: true, product: true) { MenuSymbol(name: "square.grid.2x2.fill", size: 19) }
                     }.buttonStyle(.plain)
-                    Menu {
-                        Button("GPS · \(Int(HomeModel.gpsLimit))%") { Task { await home.chooseTrip("GPS", limit: HomeModel.gpsLimit) } }
-                        Button("TSET · \(Int(HomeModel.tsetLimit))%") { Task { await home.chooseTrip("TSET", limit: HomeModel.tsetLimit) } }
-                        Button("Others · slider…") { home.showLimitSheet = true }
-                    } label: {
+                    NavigationLink { DestinationsPage(home: home) } label: {
                         MenuRow(title: "Tomorrow's destination", subtitle: destinationText, compact: true, product: true) { MenuSymbol(name: "mappin.and.ellipse", size: 19) }
                     }.buttonStyle(.plain)
                 } else {

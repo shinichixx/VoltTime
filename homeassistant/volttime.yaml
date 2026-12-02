@@ -8,7 +8,7 @@
 #      plug in after 7pm.  GPS = 73 %, TSET = 63 %, Others = VoltTime slider. These are Time Sensitive and GPS / TSET
 #      work from the lock screen. (For banners that stay until you act: iPhone Settings → Notifications →
 #      Home Assistant → Banner Style → Persistent.)
-#   2. The answer sets the charge limit straight away. No answer by 10pm = GPS 73 %.
+#   2. The answer sets the charge limit straight away. No answer by 10pm = destination 1 (GPS 73 % unless you changed it in Teslar).
 #   3. The start time is worked out (battery now -> limit, at the VoltTime amps / volts / efficiency /
 #      battery size, finishing by the ready time minus the buffer) and written into the car as a
 #      ONE-TIME Tesla charge schedule through Tessie, so the car waits and then starts by itself.
@@ -51,6 +51,20 @@ input_datetime:
     has_time: true
 
 input_number:
+  volttime_dest1_limit:
+    name: VoltTime destination 1 limit
+    min: 20
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+  volttime_dest2_limit:
+    name: VoltTime destination 2 limit
+    min: 20
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
   volttime_buffer:
     name: VoltTime buffer
     icon: mdi:timer-sand
@@ -89,6 +103,16 @@ input_number:
     mode: box
 
 input_text:
+  # Destination names and limits are edited in Teslar (Main Menu > My Products > Ultra Rouge > Tomorrow's
+  # destination); the app copies them here. No initial value on purpose: a restart keeps what the app sent.
+  volttime_dest1_name:
+    name: VoltTime destination 1 name
+    icon: mdi:map-marker-outline
+    max: 30
+  volttime_dest2_name:
+    name: VoltTime destination 2 name
+    icon: mdi:map-marker-outline
+    max: 30
   volttime_destination:
     name: VoltTime destination
     icon: mdi:map-marker-outline
@@ -218,7 +242,7 @@ automation:
           title: >-
             {% if is_state('input_boolean.volttime_answered', 'on') %}⚡ Tonight: {{ states('input_text.volttime_destination') }} · {{ plan.limit | float(0) | round(0) | int }}%{% else %}🔌 Where are you going tomorrow?{% endif %}
           message: >-
-            {% if is_state('input_boolean.volttime_answered', 'on') %}{% if plan.minutes | int > 0 %}Charging starts {{ plan.start_text }}. Ultra Rouge is at {{ plan.soc | float(0) | round(0) | int }}%.{% else %}Already at {{ plan.soc | float(0) | round(0) | int }}% · no charging needed tonight.{% endif %}{% else %}Ultra Rouge is at {{ plan.soc | float(0) | round(0) | int }}% and plugged in. No answer by 10 pm = GPS 73%.{% endif %}
+            {% if is_state('input_boolean.volttime_answered', 'on') %}{% if plan.minutes | int > 0 %}Charging starts {{ plan.start_text }}. Ultra Rouge is at {{ plan.soc | float(0) | round(0) | int }}%.{% else %}Already at {{ plan.soc | float(0) | round(0) | int }}% · no charging needed tonight.{% endif %}{% else %}Ultra Rouge is at {{ plan.soc | float(0) | round(0) | int }}% and plugged in. No answer by 10 pm = {{ states('input_text.volttime_dest1_name') }} {{ states('input_number.volttime_dest1_limit') | float(73) | round(0) | int }}%.{% endif %}
           data:
             tag: volttime_ask
             url: volttime://home
@@ -226,11 +250,11 @@ automation:
               interruption-level: time-sensitive
             actions: &volttime_actions
               - action: VOLTTIME_GPS
-                title: "GPS · 73%"
+                title: "{{ states('input_text.volttime_dest1_name') }} · {{ states('input_number.volttime_dest1_limit') | float(73) | round(0) | int }}%"
                 activationMode: background
                 authenticationRequired: false
               - action: VOLTTIME_TSET
-                title: "TSET · 63%"
+                title: "{{ states('input_text.volttime_dest2_name') }} · {{ states('input_number.volttime_dest2_limit') | float(63) | round(0) | int }}%"
                 activationMode: background
                 authenticationRequired: false
               - action: VOLTTIME_OTHERS
@@ -276,7 +300,7 @@ automation:
           title: >-
             {% if first %}🔌 Where are you going tomorrow?{% else %}⏰ Still need tomorrow’s limit{% endif %}
           message: >-
-            {% if first %}Ultra Rouge is at {{ soc }}% and plugged in. No answer by 10 pm = GPS 73%.{% else %}Ultra Rouge is at {{ soc }}%. GPS 73% at 10 pm if no answer.{% endif %}
+            {% if first %}Ultra Rouge is at {{ soc }}% and plugged in. No answer by 10 pm = {{ states('input_text.volttime_dest1_name') }} {{ states('input_number.volttime_dest1_limit') | float(73) | round(0) | int }}%.{% else %}Ultra Rouge is at {{ soc }}%. {{ states('input_text.volttime_dest1_name') }} {{ states('input_number.volttime_dest1_limit') | float(73) | round(0) | int }}% at 10 pm if no answer.{% endif %}
           data:
             tag: volttime_ask
             url: volttime://home
@@ -301,7 +325,8 @@ automation:
         id: TSET
     actions:
       - variables:
-          pick: "{{ 73 if trigger.id == 'GPS' else 63 }}"
+          pick: "{{ states('input_number.volttime_dest1_limit') | float(73) if trigger.id == 'GPS' else states('input_number.volttime_dest2_limit') | float(63) }}"
+          label: "{{ states('input_text.volttime_dest1_name') if trigger.id == 'GPS' else states('input_text.volttime_dest2_name') }}"
       - action: number.set_value
         target:
           entity_id: number.ultra_rouge_charge_limit_tessie
@@ -311,7 +336,7 @@ automation:
         target:
           entity_id: input_text.volttime_destination
         data:
-          value: "{{ trigger.id }}"
+          value: "{{ label }}"
       - action: input_boolean.turn_on
         target:
           entity_id:
@@ -323,7 +348,7 @@ automation:
           limit: "{{ pick }}"
       - action: notify.mobile_app_ridhuans_iphone_15_pro
         data:
-          title: "{{ '⚡' if plan.minutes | int > 0 else '✅' }} {{ trigger.id }} · limit {{ pick }}%"
+          title: "{{ '⚡' if plan.minutes | int > 0 else '✅' }} {{ label }} · limit {{ pick | int }}%"
           message: >-
             {% if plan.minutes | int > 0 %}Charging starts {{ plan.start_text }} ({{ (plan.minutes | int) // 60 }}h {{ '%02d' | format((plan.minutes | int) % 60) }}m) · ready by {{ today_at(states('input_datetime.volttime_ready_time')).strftime('%-I:%M %p') }}.{% else %}Already at {{ plan.soc | float(0) | round(0) | int }}% · no charging needed tonight. Car schedule parked at the ready time.{% endif %}{% if not plan.tessie_ok %} ⚠️ Tessie did not confirm the schedule; Home Assistant will start it.{% endif %}
           data:
@@ -350,7 +375,7 @@ automation:
 
   # ---------------------------------------------------------------- 10pm default (before the 10:15pm earliest start)
   - id: volttime_default
-    alias: VoltTime – no answer by 10pm = GPS 73%
+    alias: VoltTime – no answer by 10pm = destination 1
     mode: single
     triggers:
       - trigger: time
@@ -367,22 +392,22 @@ automation:
         target:
           entity_id: number.ultra_rouge_charge_limit_tessie
         data:
-          value: 73
+          value: "{{ states('input_number.volttime_dest1_limit') | float(73) }}"
       - action: input_text.set_value
         target:
           entity_id: input_text.volttime_destination
         data:
-          value: GPS (default)
+          value: "{{ states('input_text.volttime_dest1_name') }} (default)"
       - action: input_boolean.turn_on
         target:
           entity_id: input_boolean.volttime_answered
       - action: script.volttime_plan
         response_variable: plan
         data:
-          limit: 73
+          limit: "{{ states('input_number.volttime_dest1_limit') | float(73) }}"
       - action: notify.mobile_app_ridhuans_iphone_15_pro
         data:
-          title: "⚡ No answer – GPS 73%"
+          title: "⚡ No answer – {{ states('input_text.volttime_dest1_name') }} {{ states('input_number.volttime_dest1_limit') | float(73) | round(0) | int }}%"
           message: >-
             {% if plan.minutes | int > 0 %}Charging starts {{ plan.start_text }}.{% else %}Already at {{ plan.soc | float(0) | round(0) | int }}% – no charging needed.{% endif %}
           data:
