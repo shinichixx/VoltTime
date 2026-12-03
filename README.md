@@ -12,7 +12,7 @@ Dark, Tesla-app style. Three pages, swiped left and right (no tab bar):
   12 kW = 112 pt/s, half pace below 0.5 kW; solid green cable on DC fast charging), Exporting / Importing / Self-powered, and three rows:
   - Tap the **Model 3** figure – charging current slider (5–32 A) and Start / Stop charging, sent straight to the car.
   - **Energy** – opens on **All** (solar, home, Model 3 and grid lines together, with six numbers below). Tesla-style: Day / Week / Month / Year / Lifetime menu, Choose Date (Day / Month / Year / Custom up to 31 days), Home / Solar / Vehicle / Grid bar at the bottom,
-    stacked areas for a day (tap and hold to scrub), bars for longer periods, Energy Flow rows. The eye shows one total in the view's colour, fading to black at 0. Day graphs use
+    stacked areas for a day (tap and hold to scrub), bars for longer periods (All: one bar each, supply above 0, usage and export below), Energy Flow rows. The eye shows one total in the view's colour, fading to black at 0. Day graphs use
     5, 10, 15, 30-minute or 1-hour steps (My Home › Settings › Energy Graph; older days 15-minute or hourly). Curves come from the same shared store as Impact.
   - **Utility Bill** (All, Home, Vehicle and Grid views; Home and Vehicle show their share by grid energy used, All adds the savings from solar, and the Solar view shows each saving in Energy Flow) – TNB Domestic ToU / NEM 3.0 bill worked out like the real one, with the AFA
     and threshold of each month and public holidays off-peak. Day / Week are shares of the month's bill (estimates),

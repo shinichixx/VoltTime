@@ -188,10 +188,10 @@ struct EnergyView: View {
                     .overlay(alignment: .topLeading) {
                         if comp == .grid || comp == .all || comp == .vehicle {
                             VStack {
-                                Text(comp == .vehicle ? "Charge" : "Import")
+                                Text(comp == .vehicle ? "Charge" : (mirrored ? "Supply" : "Import"))
                                 Spacer()
                                 // Only when the graph goes below zero.
-                                if shared.domain.lowerBound < 0 { Text(comp == .vehicle ? "Used" : "Export") }
+                                if shared.domain.lowerBound < 0 { Text(comp == .vehicle ? "Used" : (mirrored ? "Usage & Export" : "Export")) }
                             }
                             .font(.app(size: 10)).foregroundStyle(TeslaDark.dim)
                             .chartLabelGlow()
@@ -302,6 +302,9 @@ struct EnergyView: View {
             if comp == .vehicle { await vehicle.ensure(period, range) }
         }
     }
+
+    /// All view bars: supply above 0, usage and export below.
+    private var mirrored: Bool { comp == .all && period != .day }
 
     private func scaleLayer(_ s: EnergyScale, lines: Bool) -> some View {
         EnergyScaleLayer(lo: s.domain.lowerBound, hi: s.domain.upperBound, scale: s,
@@ -764,6 +767,10 @@ struct EnergyChartView: View {
     }
 
     private func yScale(_ pts: [FlowPoint]) -> EnergyScale {
+        if comp == .all && !isDay {
+            return EnergyScale(lo: -(pts.map { ($0.flow.house + $0.flow.car + $0.flow.exp) * $0.k }.max() ?? 0),
+                               hi: pts.map { ($0.flow.solar + $0.flow.imp) * $0.k }.max() ?? 0)
+        }
         if comp == .all {
             return EnergyScale(lo: -(pts.map { $0.flow.exp * $0.k }.max() ?? 0),
                                hi: pts.map { max($0.flow.house + $0.flow.car, $0.flow.solar + $0.flow.imp) * $0.k }.max() ?? 0)
@@ -1062,8 +1069,8 @@ struct EnergyChartView: View {
         var fadesBelow: Bool? = nil
     }
 
-    /// Bars for Week / Month / Year: each view's parts stacked; All puts used (home + car) beside supplied
-    /// (solar + grid), export below zero.
+    /// Bars for Week / Month / Year: each view's parts stacked; All mirrors supplied (solar + grid) above zero
+    /// with used (home + car) and export below.
     private func barSegments(_ pts: [FlowPoint], _ scale: EnergyScale) -> [BarSeg] {
         var out: [BarSeg] = []
         for p in pts {
@@ -1080,11 +1087,12 @@ struct EnergyChartView: View {
             }
             if comp == .all {
                 let f = p.flow
-                add("home", EnergyColor.home, (0, f.house), 0.14, 0.49, 0.9)
-                add("car", EnergyColor.vehicle, (f.house, f.house + f.car), 0.14, 0.49, 0.9)
-                add("solar", EnergyColor.solar, (0, f.solar), 0.51, 0.86, 0.9)
-                add("imp", EnergyColor.grid, (f.solar, f.solar + f.imp), 0.51, 0.86, 0.9)
-                add("export", EnergyColor.grid, (-f.exp, 0), 0.51, 0.86, 0.5)
+                // One bar: solar then grid above 0; home, vehicle then export below.
+                add("solar", EnergyColor.solar, (0, f.solar), 0.2, 0.8, 0.9)
+                add("imp", EnergyColor.grid, (f.solar, f.solar + f.imp), 0.2, 0.8, 0.9)
+                add("home", EnergyColor.home, (-f.house, 0), 0.2, 0.8, 0.9)
+                add("car", EnergyColor.vehicle, (-f.house - f.car, -f.house), 0.2, 0.8, 0.9)
+                add("export", EnergyColor.grid, (-f.house - f.car - f.exp, -f.house - f.car), 0.2, 0.8, 0.5)
             } else if comp == .home || comp == .vehicle {
                 // Grid at the bottom, solar on top; the Vehicle view's use below zero.
                 let ps = parts(p), s = max(ps[0].2, 0), g = max(ps[1].2, 0)
@@ -1098,14 +1106,14 @@ struct EnergyChartView: View {
                 // Eye: one bar for what's used and one for export below 0, in the view's colour; filled unless
                 // a tapped row's own fill is showing.
                 let solid = look.focus.isEmpty
-                let (u0, u1) = comp == .all ? (0.14, 0.49) : (0.2, 0.8)
-                let (e0, e1) = comp == .all ? (0.51, 0.86) : (0.2, 0.8)
-                if let g = gapped((0, usedTop(p)), scale) {
-                    out.append(BarSeg(id: "\(p.id)top", x0: at(u0), x1: at(u1), lo: g.lo, hi: g.hi, color: comp.color, fill: solid, alpha: a,
+                let top = comp == .all ? (p.flow.solar + p.flow.imp) * p.k : usedTop(p)
+                let bottom = comp == .all ? -(p.flow.house + p.flow.car + p.flow.exp) * p.k : belowZero(p)
+                if let g = gapped((0, top), scale) {
+                    out.append(BarSeg(id: "\(p.id)top", x0: at(0.2), x1: at(0.8), lo: g.lo, hi: g.hi, color: comp.color, fill: solid, alpha: a,
                                       fadesBelow: solid ? false : nil))
                 }
-                if let g = gapped((belowZero(p), 0), scale) {
-                    out.append(BarSeg(id: "\(p.id)bottom", x0: at(e0), x1: at(e1), lo: g.lo, hi: g.hi, color: comp.color, fill: solid, alpha: a,
+                if let g = gapped((bottom, 0), scale) {
+                    out.append(BarSeg(id: "\(p.id)bottom", x0: at(0.2), x1: at(0.8), lo: g.lo, hi: g.hi, color: comp.color, fill: solid, alpha: a,
                                       fadesBelow: solid ? true : nil))
                 }
             }
@@ -1185,7 +1193,7 @@ struct EnergyChartView: View {
         guard b.hi - b.lo > 0.0001 else { return nil }
         let pt = (scale.domain.upperBound - scale.domain.lowerBound) / 248   // one point in kWh
         var lo = b.lo, hi = b.hi
-        if hi <= 0 { hi -= 2 * pt }                       // below zero: 2 pt gap under the 0 line
+        if hi <= 0 { hi -= (hi >= -0.0001 ? 2 : 0.75) * pt }                       // below zero: 2 pt gap under the 0 line
         else { lo += (lo <= 0.0001 ? 2 : 0.75) * pt }     // above zero: 2 pt over 0, or a thin gap on a colour beneath
         if hi - lo < pt { if b.hi <= 0 { lo = hi - pt } else { hi = lo + pt } }
         return (lo, hi)
