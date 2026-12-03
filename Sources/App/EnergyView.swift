@@ -49,9 +49,9 @@ enum EnergyColor {
     static let solar = Color(red: 1, green: 0.8, blue: 0.2)
     static let home = Color(red: 0.36, green: 0.61, blue: 1)
     static let vehicle = Color(red: 0.9, green: 0.22, blue: 0.23)
-    /// Grid import: light grey; export: dark grey. The same in every view.
+    /// Grid import: grey; export: Powerwall green (the Grid view's export bars are yellow: it comes from solar).
     static let grid = Color(red: 133 / 255, green: 133 / 255, blue: 138 / 255)
-    static let exported = Color(red: 82 / 255, green: 82 / 255, blue: 87 / 255)
+    static let exported = Color(red: 18 / 255, green: 187 / 255, blue: 106 / 255)
     /// The car's own use (below zero on the Vehicle view): purple, as blue is Home's.
     static let used = Color(red: 0.69, green: 0.49, blue: 1)
     static let standby = Color(red: 0.55, green: 0.45, blue: 0.72)
@@ -699,6 +699,9 @@ struct EnergyChartView: View {
                          capKW: own.capKW)
     }
 
+    /// Eye: the total below zero (Grid: export in green under the grey import).
+    private var belowColor: Color { comp == .grid ? EnergyColor.exported : comp.color }
+
     // MARK: What each view stacks
 
     /// (name, colour, value) per point; negative values go below zero.
@@ -722,7 +725,7 @@ struct EnergyChartView: View {
         case .grid:
             // Import split by who used it (Tesla app): home in blue, the car in red on top; export below zero.
             return [("Home", EnergyColor.home, f.homeGrid * k), ("Vehicle", EnergyColor.vehicle, f.carGrid * k),
-                    ("Exported", EnergyColor.exported, -f.exp * k)]
+                    ("Exported", EnergyColor.solar, -f.exp * k)]
         }
     }
 
@@ -848,7 +851,7 @@ struct EnergyChartView: View {
                     }
                     ForEach(drawn) { p in
                         AreaMark(x: .value("Time", p.date), yStart: .value("Lo", belowZero(p)), yEnd: .value("Hi", 0.0), series: .value("Area", "eyeBottom"))
-                            .foregroundStyle(fade(comp.color, below: true, scale, weak: 0))
+                            .foregroundStyle(fade(belowColor, below: true, scale, weak: 0))
                             .alignsMarkStylesWithPlotArea()
                             .interpolationMethod(.monotone)
                     }
@@ -856,7 +859,7 @@ struct EnergyChartView: View {
                 ForEach(totalLines(drawn)) { line in
                     ForEach(line.points, id: \.0) { q in
                         LineMark(x: .value("Time", q.0), y: .value("Edge", q.1), series: .value("T", line.key))
-                            .foregroundStyle(comp.color)
+                            .foregroundStyle(line.color)
                             .lineStyle(StrokeStyle(lineWidth: 1.5, lineJoin: .round))
                             .interpolationMethod(.monotone)
                     }
@@ -1115,7 +1118,7 @@ struct EnergyChartView: View {
                                       fadesBelow: solid ? false : nil))
                 }
                 if let g = gapped((bottom, 0), scale) {
-                    out.append(BarSeg(id: "\(p.id)bottom", x0: at(0.2), x1: at(0.8), lo: g.lo, hi: g.hi, color: comp.color, fill: solid, alpha: a,
+                    out.append(BarSeg(id: "\(p.id)bottom", x0: at(0.2), x1: at(0.8), lo: g.lo, hi: g.hi, color: belowColor, fill: solid, alpha: a,
                                       fadesBelow: solid ? true : nil))
                 }
             }
@@ -1164,7 +1167,7 @@ struct EnergyChartView: View {
         Self.runs(pts, has: { usedTop($0) > 0.001 }, edge: { usedTop($0) }).map {
             EdgeLine(key: "top\($0.id)", color: comp.color, points: $0.points)
         } + Self.runs(pts, has: { belowZero($0) < -0.001 }, edge: { belowZero($0) }).map {
-            EdgeLine(key: "bottom\($0.id)", color: comp.color, points: $0.points)
+            EdgeLine(key: "bottom\($0.id)", color: belowColor, points: $0.points)
         }
     }
 
