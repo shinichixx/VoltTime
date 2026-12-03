@@ -129,7 +129,7 @@ struct TyresPage: View {
         }
     }
 
-    /// The pressure in the morning, before the car is driven (6:00-7:30, live readings only).
+    /// The pressure in the morning, before the car is driven (first report of a cold drive start).
     private var lastCold: some View {
         let info = Button { coldInfo = true } label: {
             Image(systemName: "info.circle").font(.system(size: 17)).foregroundStyle(TeslaDark.rowLabel)
@@ -141,12 +141,12 @@ struct TyresPage: View {
         let r = log.data.coldRead
         let value = r.map { $0.bars.map { $0.map { fmt($0) } ?? "–" }.joined(separator: " · ") + " " + unit } ?? "–"
         return sectionBox("Last Cold Pressure", trailing: info,
-                          rows: TyreRow(dot: Color(white: 0.56), title: "Morning reading",
+                          rows: TyreRow(dot: Color(white: 0.56), title: "Cold reading",
                                         subtitle: r.map { TyreLog.dayTime($0.date) } ?? "Not recorded yet", value: value))
             .alert("Last Cold Pressure", isPresented: $coldInfo) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("Recorded from live readings 6:00–7:30 AM, driven or not. Older reading stays if none arrives.")
+                Text("The first reading after a drive starts, once the car has been parked 3 hours or more. Only drives starting 5:30–9:00 AM or from 7:30 PM count, so sun-heated tyres are never taken as cold. The last one stays until the next.")
             }
     }
 
