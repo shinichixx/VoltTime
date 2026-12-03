@@ -113,6 +113,7 @@ struct EnergyView: View {
     /// Grid › Utility Bill: the breakdown stays hidden (eye crossed) until asked for.
     @State private var showBreakdown = false
     @State private var billFolded = false
+    @AppStorage("energy.billAdjusted") private var billAdjusted = true
     @AppStorage(Tariff.revKey) private var tariffRev = 0
     @ObservedObject private var vehicle = VehicleHistory.shared
     /// Settings › Energy Graph: the Day graph's step (5 minutes to 1 hour).
@@ -227,6 +228,7 @@ struct EnergyView: View {
                                 HStack(spacing: 18) {
                                     Text("Energy Flow").font(.app(size: 14, weight: .semibold))
                                     Spacer()
+                                    if comp == .solar, let a = store.billAdjust(range) { BillSwitch(name: a.name, on: $billAdjusted) }
                                     // Crossed while the eye or any row filter is on; tapping it then shows everything again.
                                     Button {
                                         if look.outline || !look.focus.isEmpty { look = EnergyLook() } else { look.outline = true }
@@ -460,7 +462,8 @@ struct EnergyView: View {
                 EnergyPart(name: "Driving", color: EnergyColor.used, kwh: u.drive, glyph: .car),
                 EnergyPart(name: "Standby", color: TeslaDark.rowIcon, kwh: u.idle, glyph: .standby)], missing: carMissing)
         case .solar:
-            let s = store.billSummary(period, range)
+            let adjust = billAdjusted ? store.billAdjust(range) : nil
+            let s = store.billSummary(period, range, adjust: adjust)
             let priced = s.have > 0
             table("Used By · (Savings)", arrow: nil, [
                 EnergyPart(name: "Home", color: EnergyColor.home, kwh: t.homeSolar, glyph: .home,

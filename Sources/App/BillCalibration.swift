@@ -81,6 +81,72 @@ extension EnergyStore {
     }
 }
 
+/// Which figures a period shows beside the app's own: TNB's (every month recorded) or calibrated ones.
+struct BillAdjust {
+    var factors: CalibFactors?      // for months without a TNB record
+    var allRecorded = false
+    var name: String { allRecorded ? "TNB" : "Calibrated" }
+}
+
+extension EnergyStore {
+    func billAdjust(_ r: PeriodRange) -> BillAdjust? {
+        let cal = Calendar.current
+        var m = cal.dateInterval(of: .month, for: r.start)?.start ?? r.start
+        var recorded = 0, other = 0
+        while m < r.end, m <= Date() {
+            let isPast = !cal.isDate(m, equalTo: Date(), toGranularity: .month)
+            if isPast, Calibration.get(m) != nil { recorded += 1 }
+            else if wholeMonthUse(m).imp > 0 { other += 1 }
+            guard let n = cal.date(byAdding: .month, value: 1, to: m) else { break }
+            m = n
+        }
+        let f = calibrationFactors()
+        guard recorded > 0 || f != nil else { return nil }
+        return BillAdjust(factors: f, allRecorded: recorded > 0 && other == 0)
+    }
+
+    /// A recorded month: its own TNB ÷ CT clamp factors, and the amount TNB charged.
+    func tnbMonth(_ month: Date) -> (factors: CalibFactors, amount: Double)? {
+        guard !Calendar.current.isDate(month, equalTo: Date(), toGranularity: .month),
+              let e = Calibration.get(month) else { return nil }
+        let u = wholeMonthUse(month)
+        func k(_ a: Double, _ b: Double) -> Double { a > 0 && b > 0 ? a / b : 1 }
+        return (CalibFactors(peak: k(e.inPeak, u.peak), off: k(e.inOff, u.off), exp: k(e.exp, u.exp)), e.amount)
+    }
+}
+
+extension BillSummary {
+    /// The adjusted summary with TNB's own amounts as the totals.
+    var settled: BillSummary {
+        var s = self
+        s.bill.total = billed
+        s.car.total = billedCar
+        return s
+    }
+}
+
+/// The small App / TNB (or Calibrated) switch.
+struct BillSwitch: View {
+    let name: String
+    @Binding var on: Bool
+    var body: some View {
+        HStack(spacing: 0) {
+            part("App", !on) { on = false }
+            part(name, on) { on = true }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.17)))
+    }
+    private func part(_ t: String, _ sel: Bool, _ tap: @escaping () -> Void) -> some View {
+        Button(action: tap) {
+            Text(t).font(.app(size: 12)).foregroundStyle(sel ? Color.white : TeslaDark.rowLabel)
+                .padding(.horizontal, 10).frame(height: 24)
+                .background(RoundedRectangle(cornerRadius: 6).fill(sel ? Color(white: 0.34) : Color.clear))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 extension BillUse {
     func calibrated(_ f: CalibFactors?) -> BillUse {
         guard let f else { return self }

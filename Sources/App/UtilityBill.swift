@@ -62,7 +62,7 @@ struct BillSummary {
     var have = 0
     var car = Bill()                // the car's share of `bill`; the home has the rest
     var carEstimate: Double?
-    var billed = 0.0                // whole months: TNB's own amount where entered, else `bill`
+    var billed = 0.0, billedCar = 0.0   // `bill` and `car` totals, matched to TNB's amount for recorded months
     var without = Bill()            // the bill had there been no solar
     var homeGrid = 0.0, carGrid = 0.0, homeSolar = 0.0, carSolar = 0.0, exported = 0.0   // kWh over the days counted
     private var homeWorth = 0.0, carWorth = 0.0
@@ -140,20 +140,27 @@ extension EnergyStore {
         return use.times(k)
     }
 
-    func billSummary(_ period: ImpactPeriod, _ r: PeriodRange, calibration f: CalibFactors? = nil) -> BillSummary {
+    func billSummary(_ period: ImpactPeriod, _ r: PeriodRange, adjust: BillAdjust? = nil) -> BillSummary {
         let cal = Calendar.current
         var out = BillSummary()
         var m = cal.dateInterval(of: .month, for: r.start)?.start ?? r.start
         while m < r.end, m <= Date() {
             guard let iv = cal.dateInterval(of: .month, for: m) else { break }
-            let u = monthUse(iv.start, iv.end, f)
+            let tnb = adjust == nil ? nil : tnbMonth(m)
+            let u = monthUse(iv.start, iv.end, tnb?.factors ?? adjust?.factors)
+            let f = tnb?.factors ?? adjust?.factors
             let current = iv.contains(Date())
-            let actual = current ? nil : Calibration.get(m)?.amount
+            let whole = u.use.bill(m)
+            let scale = tnb.map { whole.total > 0 ? $0.amount / whole.total : 1 } ?? 1
+            func settle(_ b: Bill, _ use: BillUse) {
+                out.billed += b.total * scale
+                out.billedCar += b.carShare(use).total * scale
+            }
             switch period {
             case .month:
                 out.add(u.use.bill(m), u.use, without: u.use.withoutSolar.bill(m), units: BillUnits(u.use))
                 out.have = u.have; out.missing = u.missing
-                out.billed += actual ?? u.use.bill(m).total
+                if let tnb, whole.total <= 0 { out.billed += tnb.amount } else { settle(whole, u.use) }
                 if current, u.have > 0 {
                     let p = projected(u.use, iv, missing: u.missing)
                     let b = p.bill(m)
@@ -162,7 +169,7 @@ extension EnergyStore {
                 }
             case .year, .lifetime:
                 // Months before the first record don't count as missing.
-                if u.have > 0 { out.billed += actual ?? u.use.bill(m).total; out.add(u.use.bill(m), u.use, without: u.use.withoutSolar.bill(m), units: BillUnits(u.use)); out.have += u.have; out.missing += u.missing }
+                if u.have > 0 { settle(whole, u.use); out.add(u.use.bill(m), u.use, without: u.use.withoutSolar.bill(m), units: BillUnits(u.use)); out.have += u.have; out.missing += u.missing }
             default:
                 // Day / Week / Custom: each day's share of its month's bill (the expected one while the month runs).
                 let ref = current ? projected(u.use, iv, missing: u.missing) : u.use
@@ -180,6 +187,8 @@ extension EnergyStore {
                         units.off = part(x.off, ref.off) * whole.off
                         units.imp = part(x.imp, ref.imp) * whole.imp
                         units.exp = part(x.exp, ref.exp) * whole.exp
+                        settle(b.share(peak: part(x.peak, ref.peak), off: part(x.off, ref.off),
+                                       imp: part(x.imp, ref.imp), exp: part(x.exp, ref.exp), day: 1 / days), x)
                         out.add(b.share(peak: part(x.peak, ref.peak), off: part(x.off, ref.off),
                                         imp: part(x.imp, ref.imp), exp: part(x.exp, ref.exp), day: 1 / days), x,
                                 without: bNo.share(peak: part(n.peak, refNo.peak), off: part(n.off, refNo.off),
@@ -242,6 +251,7 @@ struct UtilityBillSection: View {
     @Binding var showBreakdown: Bool
     @Binding var folded: Bool
     var share: EnergyComponent = .grid   // which Energy view this is
+    @AppStorage("energy.billAdjusted") private var adjusted = true
 
     private let border = Color(white: 0.24)
 
@@ -292,29 +302,22 @@ struct UtilityBillSection: View {
     }
 
     private var content: some View {
-        let s = store.billSummary(period, range)
+        let app = store.billSummary(period, range)
+        let adjust = store.billAdjust(range)
+        let other = adjust.map { store.billSummary(period, range, adjust: $0).settled }
+        // Grid lists both figures; the other views switch between them.
+        let s = share != .grid && adjusted ? other ?? app : app
         let none = s.have == 0
         let b = share == .vehicle ? s.car : share == .home ? s.bill.minus(s.car) : s.bill
-        // The "Calibrated" line: only while some month is switched on.
-        let calibrated: Double? = store.calibrationFactors().flatMap { f in
-            let c = store.billSummary(period, range, calibration: f)
-            guard c.have > 0 else { return nil }
-            let whole = period == .month || period == .year || period == .lifetime
-            if share == .vehicle { return c.car.total }
-            if share == .home { return c.bill.minus(c.car).total }
-            return whole ? c.billed : c.bill.total
-        }
         return VStack(alignment: .leading, spacing: 8) {
             if share == .all {
-                importBox(s, none: none)
-                if let c = calibrated, !none { box { calibratedRow(c) } }
+                importBox(s, none: none, adjust: adjust)
                 VStack(alignment: .leading, spacing: 8) { savingsBox(s, none: none) }
                     .padding(.top, 6)
             } else if share == .grid {
-                billBox(s, b, none: none, calibrated: calibrated)
+                billBox(s, b, none: none, adjust: adjust, other: other)
             } else {
-                shareBox(s, b, none: none)
-                if let c = calibrated, !none { box { calibratedRow(c) } }
+                shareBox(s, b, none: none, adjust: adjust)
             }
             if s.missing > 0 && !none {
                 Text("\(s.missing) day\(s.missing == 1 ? "" : "s") without data, not counted.")
@@ -402,7 +405,7 @@ struct UtilityBillSection: View {
     }
 
     /// Grid: import charges, NEM credit and the bill.
-    @ViewBuilder private func billBox(_ s: BillSummary, _ b: Bill, none: Bool, calibrated: Double?) -> some View {
+    @ViewBuilder private func billBox(_ s: BillSummary, _ b: Bill, none: Bool, adjust: BillAdjust?, other: BillSummary?) -> some View {
         heading(caption)
         box {
             iconRow(glyph(.grid, EnergyColor.grid), "Import charges", none ? "–" : money(b.total + b.credit, rm: true))
@@ -410,21 +413,24 @@ struct UtilityBillSection: View {
             iconRow(glyph(.solar, EnergyColor.solar), "NEM credit", none ? "–" : b.credit >= 0.005 ? "(" + money(b.credit, rm: true) + ")" : money(0, rm: true),
                     green: !none && b.credit >= 0.005)
             line
-            iconRow(symbol("doc.text"), period == .month && current ? "Current bill" : "Bill",
-                    none ? "–" : money(b.total, rm: true))
-            if let c = calibrated, !none {
+            iconRow(symbol("doc.text"), "Estimated bill", none ? "–" : money(b.total, rm: true))
+            if let a = adjust, let o = other, !none {
                 line
-                calibratedRow(c)
+                iconRow(symbol("slider.horizontal.3"), a.allRecorded ? "TNB bill" : "Calibrated bill", money(o.bill.total, rm: true))
             }
-            if let e = s.estimate {
+            if let e = other?.estimate ?? s.estimate {
                 line
                 iconRow(symbol("calendar"), "Estimated full month", money(e, rm: true))
             }
         }
     }
 
-    private func calibratedRow(_ v: Double) -> some View {
-        iconRow(symbol("slider.horizontal.3"), "Calibrated", money(v, rm: true))
+    private func switched(_ title: String, _ adjust: BillAdjust?) -> some View {
+        HStack {
+            heading(title).lineLimit(1).minimumScaleFactor(0.75)
+            Spacer()
+            if let adjust { BillSwitch(name: adjust.name, on: $adjusted) }
+        }
     }
 
     private func glyph(_ kind: FlowGlyph.Kind, _ color: Color) -> AnyView {
@@ -465,9 +471,9 @@ struct UtilityBillSection: View {
     }
 
     /// Home and Vehicle: its share of the grid import and what that costs.
-    @ViewBuilder private func shareBox(_ s: BillSummary, _ b: Bill, none: Bool) -> some View {
+    @ViewBuilder private func shareBox(_ s: BillSummary, _ b: Bill, none: Bool, adjust: BillAdjust?) -> some View {
         let car = share == .vehicle
-        heading(titled("Share of grid import"))
+        switched(titled("Share of grid import"), adjust)
         box {
             shareRow(car ? .car : .home, car ? EnergyColor.vehicle : EnergyColor.home,
                      none ? "–" : percent(car ? s.carGrid : s.homeGrid, s.homeGrid + s.carGrid),
@@ -480,9 +486,9 @@ struct UtilityBillSection: View {
     }
 
     /// All: what the grid import costs, by who took it.
-    @ViewBuilder private func importBox(_ s: BillSummary, none: Bool) -> some View {
+    @ViewBuilder private func importBox(_ s: BillSummary, none: Bool, adjust: BillAdjust?) -> some View {
         let grid = s.homeGrid + s.carGrid
-        heading(titled("Import from grid"))
+        switched(titled("Import from grid"), adjust)
         box {
             shareRow(.home, EnergyColor.home, none ? "–" : percent(s.homeGrid, grid), "Home",
                      Text(none ? "–" : money(s.bill.minus(s.car).total, rm: true)))
