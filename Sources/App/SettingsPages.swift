@@ -13,9 +13,10 @@ enum Route: Hashable {
 extension View {
     /// Dark page with our own slim top bar (Tesla app): thin grey back arrow, small centred title, optional
     /// item on the right. Replaces the system bar, which is much taller on iOS 26.
-    func teslaPage(_ title: String, subtitle: String? = nil, black: Bool = false, lowered: Bool = false, product: Bool = false, trailing: AnyView? = nil, drop: CGFloat? = nil, tesla: Bool = false, car: Bool = false) -> some View {
+    func teslaPage(_ title: String, subtitle: String? = nil, black: Bool = false, lowered: Bool = false, product: Bool = false, trailing: AnyView? = nil, drop: CGFloat? = nil, tesla: Bool = false, car: Bool = false, fade: Bool = true) -> some View {
         let bg = black ? TSurface.page : TeslaDark.bg
-        return self
+        // Every page fades under the top bar once scrolled; pages with their own fade pass `fade: false`.
+        return Group { if fade { self.fadeUnderBar(bg) } else { self } }
             .background(bg.ignoresSafeArea())
             .navigationTitle(title)
             .toolbar(.hidden, for: .navigationBar)

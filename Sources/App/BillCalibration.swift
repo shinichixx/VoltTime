@@ -167,28 +167,66 @@ struct CalibrationListPage: View {
     var body: some View {
         let _ = tariffRev
         ScrollView {
-            VStack(spacing: 0) {
-                let months = Calibration.months
-                ForEach(Array(months.enumerated()), id: \.element) { i, m in
-                    let e = Calibration.get(m)
-                    NavigationLink { CalibrationMonthPage(energy: energy, month: m) } label: {
-                        TRow(Calibration.name(m),
-                             subtitle: e.map { $0.apply ? "Used for calibration" : "Not used for calibration" } ?? "Tap to enter TNB bill",
-                             dot: e?.apply == true ? .green : nil, last: i == months.count - 1) {
-                            HStack(spacing: 8) {
-                                if let e, energy.wholeMonthUse(m).imp > 0 {
-                                    Text(Calibration.signedRM(e.amount - energy.wholeMonthUse(m).bill(m).total)).font(.app(size: 13))
-                                }
-                                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(TeslaDark.dim)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
+            VStack(spacing: 8) {
+                summary.padding(.vertical, 14)
+                ForEach(Calibration.months, id: \.self) { m in
+                    NavigationLink { CalibrationMonthPage(energy: energy, month: m) } label: { card(m) }
+                        .buttonStyle(.plain)
                 }
             }
-            .padding(.top, 16)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
         }
         .teslaPage("Utility Bill Calibration", black: true, lowered: true)
+    }
+
+    /// TNB amount minus the app's estimate, when the month has both.
+    private func drift(_ m: Date) -> (rm: Double, of: Double)? {
+        guard let e = Calibration.get(m), e.amount > 0 else { return nil }
+        let u = energy.wholeMonthUse(m)
+        return u.imp > 0 ? (e.amount - u.bill(m).total, e.amount) : nil
+    }
+
+    private var summary: some View {
+        let used = Calibration.months.filter { Calibration.get($0)?.apply == true }
+        let d = used.compactMap { drift($0) }
+        let avg = d.isEmpty ? nil : d.reduce(0) { $0 + abs($1.rm) / $1.of } / Double(d.count) * 100
+        return VStack(spacing: 2) {
+            Text(avg.map { Num.one($0) + "%" } ?? "–").font(.app(size: 32, weight: .semibold))
+            Text("Average bill drift · \(used.count) month\(used.count == 1 ? "" : "s") used")
+                .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+        }
+    }
+
+    private func card(_ m: Date) -> some View {
+        let e = Calibration.get(m)
+        let icon = e == nil ? "plus" : e?.apply == true ? "checkmark" : "pause"
+        let tint: Color = e == nil ? .blue : e?.apply == true ? .green : .gray
+        return HStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(tint)
+                .frame(width: 38, height: 38).background(Circle().fill(tint.opacity(0.18)))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(Calibration.name(m)).font(.app(size: 14, weight: .semibold))
+                Text(e.map { $0.apply ? "Used for calibration" : "Not used for calibration" } ?? "Tap to enter TNB bill")
+                    .font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel)
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 4)
+            if let e {
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text(Calibration.rm(e.amount)).font(.app(size: 13.5))
+                    if let d = drift(m) {
+                        Text(Calibration.signedRM(d.rm)).font(.app(size: 11.5)).foregroundStyle(Color(red: 1, green: 0.42, blue: 0.42))
+                    }
+                }
+                .fixedSize()
+            }
+            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(TeslaDark.dim)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
+        .contentShape(Rectangle())
     }
 }
 
@@ -217,11 +255,12 @@ struct CalibrationMonthPage: View {
                         HStack(spacing: 6) {
                             Text(labels[i]).font(.app(size: 14)).foregroundStyle(TeslaDark.rowLabel)
                             Spacer()
-                            if i == 4 { Text("RM").font(.app(size: 14)) }
+                            if i == 4 { Text("RM").font(.app(size: 14)).padding(.trailing, -2) }
                             TextField("0", text: $text[i])
                                 .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                                 .font(.app(size: 14)).focused($focus, equals: i)
-                                .frame(width: 90)
+                                .fixedSize(horizontal: i == 4, vertical: false)
+                                .frame(width: i == 4 ? nil : 90)
                             if i < 4 { Text("kWh").font(.app(size: 14)) }
                         }
                         .padding(.horizontal, 12).frame(height: 46)

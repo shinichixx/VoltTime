@@ -289,7 +289,7 @@ struct EnergyView: View {
             EnergyTabBar(selected: Binding(get: { comp }, set: { compRaw = $0.rawValue; selection = nil }))
                 .padding(.bottom, 6)
         }
-        .teslaPage(comp.pageTitle, tesla: true)
+        .teslaPage(comp.pageTitle, tesla: true, fade: false)
         .onChange(of: compRaw) { _, _ in look.focus = []; showUsed = false; showBreakdown = false }   // back to charging only from another view
         .onChange(of: periodRaw) { _, _ in look.focus = [] }
         .onChange(of: offset) { _, _ in look.focus = []; selection = nil }

@@ -267,10 +267,11 @@ extension View {
 
 extension View {
     /// Once scrolled, content fades out under the top bar (as on Impact). Nothing is faded at rest.
-    func fadeUnderBar() -> some View { modifier(FadeUnderBar()) }
+    func fadeUnderBar(_ color: Color = TSurface.page) -> some View { modifier(FadeUnderBar(color: color)) }
 }
 
 private struct FadeUnderBar: ViewModifier {
+    let color: Color
     @State private var scrolled = false
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
@@ -283,8 +284,8 @@ private struct FadeUnderBar: ViewModifier {
         }
     }
     private var strip: some View {
-        LinearGradient(colors: [TSurface.page, TSurface.page.opacity(0)], startPoint: .top, endPoint: .bottom)
-            .frame(height: 12)
+        LinearGradient(colors: [color, color.opacity(0)], startPoint: .top, endPoint: .bottom)
+            .frame(height: 20)
             .allowsHitTesting(false)
     }
 }
