@@ -11,9 +11,10 @@ enum CarArt {
     }()
 
     /// On the road in D / R / N, with the cable when plugged in, otherwise parked.
-    static func image(for c: CarSnapshot) -> UIImage? {
-        if isDriving(c) { return UIImage(named: "car_driving.jpg") }
-        return UIImage(named: c.cableConnected ? "car_plugged.jpg" : "car_parked.jpg")
+    static func image(for c: CarSnapshot) -> UIImage? { UIImage(named: name(for: c)) }
+    static func name(for c: CarSnapshot) -> String {
+        if isDriving(c) { return "car_driving.jpg" }
+        return c.cableConnected ? "car_plugged.jpg" : "car_parked.jpg"
     }
 
     /// The road photo is showing (D / R / N).
@@ -54,10 +55,7 @@ struct CarScene: View {
         let img = CarArt.image(for: car)
         let aspect = img.map { $0.size.width / max($0.size.height, 1) } ?? 2.17
         ZStack {
-            if let img {
-                let photo = Image(uiImage: img).resizable().scaledToFit()
-                if CarArt.isDriving(car) { DrivingMotion(moving: moving) { photo } } else { photo }
-            }
+            CrossFadingPhoto(name: CarArt.name(for: car), driving: CarArt.isDriving(car), moving: moving)
             if let lamp = CarArt.lampOff(for: car) {
                 GeometryReader { g in
                     let r = CarArt.lampRect
@@ -84,6 +82,46 @@ struct CarScene: View {
         func ease(_ t: Double) -> Double { t * t * t * (t * (t * 6 - 15) + 10) }
         return steps.map { Gradient.Stop(color: .black.opacity(ease($0)), location: a + (b - a) * $0) }
             + steps.map { Gradient.Stop(color: .black.opacity(ease(1 - $0)), location: c + (d - c) * $0) }
+    }
+}
+
+/// The car photo; when the state changes (parked, plugged in, driving) the new photo fades in over the old one,
+/// the same way My Home's photo does (1 s, ease in and out), then the old one is dropped.
+private struct CrossFadingPhoto: View {
+    let name: String
+    let driving: Bool
+    let moving: Bool
+    @State private var shown: String?
+    @State private var shownDriving = false
+    @State private var previous: String?
+    @State private var previousDriving = false
+    @State private var opacity = 1.0
+
+    var body: some View {
+        ZStack {
+            if shown == nil { layer(name, driving: driving) }
+            if let previous { layer(previous, driving: previousDriving) }
+            if let shown { layer(shown, driving: shownDriving).opacity(opacity) }
+        }
+        .onAppear { if shown == nil { shown = name; shownDriving = driving } }
+        .onChange(of: name) { _, new in
+            guard new != shown else { return }
+            previous = shown; previousDriving = shownDriving
+            shown = new; shownDriving = driving
+            opacity = 0
+            withAnimation(.easeInOut(duration: MyHomeModel.fadeSeconds)) { opacity = 1 }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64((MyHomeModel.fadeSeconds + 0.3) * 1_000_000_000))
+                if shown == new { previous = nil }
+            }
+        }
+    }
+
+    @ViewBuilder private func layer(_ n: String, driving: Bool) -> some View {
+        if let img = UIImage(named: n) {
+            let photo = Image(uiImage: img).resizable().scaledToFit()
+            if driving { DrivingMotion(moving: moving) { photo } } else { photo }
+        }
     }
 }
 
