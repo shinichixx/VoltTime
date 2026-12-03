@@ -154,6 +154,8 @@ extension BillUse {
         u.peak *= f.peak; u.carPeak *= f.peak
         u.off *= f.off; u.carOff *= f.off
         u.exp *= f.exp
+        if carImp > 0 { u.carGrid *= u.carImp / carImp }
+        if imp - carImp > 0 { u.homeGrid *= (u.imp - u.carImp) / (imp - carImp) }
         return u
     }
 }

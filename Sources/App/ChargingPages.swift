@@ -191,6 +191,7 @@ private enum HomePlace {
 /// The figures of one month's charging cost.
 struct ChargeCost {
     var hasHome = false
+    var tnb = false      // the month has a TNB bill record
     var gridBill = 0.0, gridShare = 0.0, directShare = 0.0, exportShare = 0.0, instalment = 0.0, homeKWh = 0.0
     var directRM: Double { instalment * directShare }
     var exportRM: Double { instalment * gridShare * exportShare }
@@ -213,7 +214,9 @@ struct ChargeCost {
     @MainActor
     static func make(_ r: PeriodRange, energy: EnergyStore, log: ChargeLog) -> ChargeCost {
         var o = ChargeCost()
-        let s = energy.billSummary(.month, r)
+        // TNB's figures for a recorded month, else calibrated ones where a month is switched on.
+        let s = energy.billSummary(.month, r, adjust: energy.billAdjust(r)).settled
+        o.tnb = energy.tnbMonth(r.start) != nil
         if s.have > 0 {
             o.hasHome = true
             let grid = s.homeGrid + s.carGrid, solar = s.homeSolar + s.carSolar + s.exported
@@ -555,9 +558,9 @@ struct ChargeCostPage: View {
         .padding(.top, 4)
     }
 
-    private func hero(_ value: Double?, _ kWh: Double, km: Double? = nil) -> some View {
+    private func hero(_ value: Double?, _ kWh: Double, km: Double? = nil, basis: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(log.costOffset == 0 ? "Month so far" : "Full month").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+            Text((log.costOffset == 0 ? "Month so far" : "Full month") + (basis.map { " · " + $0 } ?? "")).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
             Text(value.map(rm) ?? "–").font(.app(size: 34, weight: .semibold))
             if let value, kWh > 0.05 {
                 Text("\(Num.kwh(kWh)) kWh · \(rm(value / kWh))/kWh").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
@@ -614,7 +617,7 @@ struct ChargeCostPage: View {
     }
 
     @ViewBuilder private func home(_ c: ChargeCost) -> some View {
-        hero(c.hasHome ? c.home : nil, c.homeKWh)
+        hero(c.hasHome ? c.home : nil, c.homeKWh, basis: c.tnb ? "TNB bill" : "estimated")
         if c.hasHome {
             section("Breakdown") {
                 Button { withAnimation(.easeInOut(duration: 0.2)) { explaining.toggle() } } label: {
@@ -668,7 +671,7 @@ struct ChargeCostPage: View {
     }
 
     @ViewBuilder private func total(_ c: ChargeCost) -> some View {
-        hero(c.hasHome || c.publicKnown ? c.total : nil, c.totalKWh, km: log.distance(ChargeLog.month(log.costOffset)))
+        hero(c.hasHome || c.publicKnown ? c.total : nil, c.totalKWh, km: log.distance(ChargeLog.month(log.costOffset)), basis: c.tnb ? "TNB bill" : "estimated")
         section("Split")
         ChargeCard {
             ChargeCardRow(title: "Home", subtitle: c.hasHome ? "\(share(c.total > 0 ? c.home / c.total : 0)) · \(Num.kwh(c.homeKWh)) kWh\(rate(c.home, c.homeKWh))" : "No data",
