@@ -75,11 +75,17 @@ final class TyreLog: ObservableObject {
         guard let rows = try? await t.tyreHistory(vin, from: from, to: now) else { return }
         lastFetch = now
         let samples = rows.compactMap(Self.sample).sorted { $0.date < $1.date }
+        let rawDrives = (try? await t.driveRows(vin, query: ["from": "\(Int(from.addingTimeInterval(-86400).timeIntervalSince1970))",
+                                                           "to": "\(Int(now.timeIntervalSince1970))"])) ?? []
+        let drives: [(start: Date, end: Date)] = rawDrives.compactMap { r in
+            guard let s = (r["started_at"] as? NSNumber)?.doubleValue else { return nil }
+            let e = (r["ended_at"] as? NSNumber)?.doubleValue ?? s
+            return (Date(timeIntervalSince1970: s), Date(timeIntervalSince1970: e))
+        }.sorted { $0.start < $1.start }
         var previous = data.scanned
         for s in samples where s.date > (data.scanned ?? .distantPast) {
             note(s)
-            noteCold(s, gap: previous.map { s.date.timeIntervalSince($0) } ?? 0,
-                     liveTemp: now.timeIntervalSince(s.date) < 3600 ? model.car.outsideC : nil)
+            noteCold(s, drives: drives, liveTemp: now.timeIntervalSince(s.date) < 3600 ? model.car.outsideC : nil)
             // The first reading after 3 quiet hours is a cold one: the vehicle has just set off.
             if previous.map({ s.date.timeIntervalSince($0) >= 3 * 3600 }) ?? true { compareCold(s) }
             previous = s.date
@@ -92,13 +98,17 @@ final class TyreLog: ObservableObject {
     /// and only when the drive starts between 9 PM and 9 AM.
     /// (The tyre sensors report once the wheels turn, so that first report is the cold pressure.)
     /// A drive after the afternoon sun is never taken as cold. The newest one is kept.
-    private func noteCold(_ s: Sample, gap: TimeInterval, liveTemp: Double?) {
-        let cal = Calendar.current
-        let c = cal.dateComponents([.hour, .minute], from: s.date)
-        let minutes = (c.hour ?? 0) * 60 + (c.minute ?? 0)
-        guard gap >= 3 * 3600, minutes < 540 || minutes >= 1260,
+    private func noteCold(_ s: Sample, drives: [(start: Date, end: Date)], liveTemp: Double?) {
+        // The drive this report belongs to, and the drive before it.
+        guard let k = drives.lastIndex(where: { $0.start <= s.date }) else { return }
+        let d = drives[k]
+        guard s.date.timeIntervalSince(d.start) <= 300,            // within the first 5 minutes of driving
+              k == 0 || d.start.timeIntervalSince(drives[k - 1].end) >= 3 * 3600,   // parked 3 hours or more
               s.bars.contains(where: { $0 != nil }) else { return }
-        if let old = data.coldRead, s.date <= old.date { return }
+        let c = Calendar.current.dateComponents([.hour], from: d.start)
+        let h = c.hour ?? 0
+        guard h >= 21 || h < 9 else { return }                     // drive starts between 9 PM and 9 AM
+        if let old = data.coldRead, old.date >= d.start { return } // only the first report of that drive
         data.coldRead = Sample2(date: s.date, bars: s.bars, temp: s.temp ?? liveTemp)
     }
 

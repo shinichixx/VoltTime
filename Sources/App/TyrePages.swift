@@ -146,7 +146,7 @@ struct TyresPage: View {
             .alert("Last Cold Pressure", isPresented: $coldInfo) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("The first reading after a drive starts, once the car has been parked 3 hours or more. Only drives starting between 9 PM and 9 AM count, so sun-heated tyres are never taken as cold. The outside temperature is saved with it for reference.")
+                Text("The first reading within 5 minutes of a drive starting, once the car has been parked 3 hours or more. Only drives starting between 9 PM and 9 AM count, so sun-heated tyres are never taken as cold. The outside temperature is saved with it for reference.")
             }
     }
 
