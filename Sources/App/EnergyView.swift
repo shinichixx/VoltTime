@@ -49,7 +49,9 @@ enum EnergyColor {
     static let solar = Color(red: 1, green: 0.8, blue: 0.2)
     static let home = Color(red: 0.36, green: 0.61, blue: 1)
     static let vehicle = Color(red: 0.9, green: 0.22, blue: 0.23)
-    static let grid = Color(red: 142 / 255, green: 142 / 255, blue: 147 / 255)
+    /// Grid import: light grey; export: dark grey. The same in every view.
+    static let grid = Color(red: 133 / 255, green: 133 / 255, blue: 138 / 255)
+    static let exported = Color(red: 82 / 255, green: 82 / 255, blue: 87 / 255)
     /// The car's own use (below zero on the Vehicle view): purple, as blue is Home's.
     static let used = Color(red: 0.69, green: 0.49, blue: 1)
     static let standby = Color(red: 0.55, green: 0.45, blue: 0.72)
@@ -187,11 +189,11 @@ struct EnergyView: View {
                     .overlay { scaleLayer(shared, lines: false) }
                     .overlay(alignment: .topLeading) {
                         if comp == .grid || comp == .all || comp == .vehicle {
-                            VStack {
+                            VStack(alignment: .leading) {
                                 Text(comp == .vehicle ? "Charge" : (mirrored ? "Supply" : "Import"))
                                 Spacer()
                                 // Only when the graph goes below zero.
-                                if shared.domain.lowerBound < 0 { Text(comp == .vehicle ? "Used" : (mirrored ? "Usage & Export" : "Export")) }
+                                if shared.domain.lowerBound < 0 { Text(comp == .vehicle ? "Used" : (mirrored ? "Usage" : "Export")) }
                             }
                             .font(.app(size: 10)).foregroundStyle(TeslaDark.dim)
                             .chartLabelGlow()
@@ -473,7 +475,7 @@ struct EnergyView: View {
                            saved: priced ? s.homeSaved : nil),
                 EnergyPart(name: "Vehicle", color: EnergyColor.vehicle, kwh: t.carSolar, glyph: .car,
                            saved: priced ? s.carSaved : nil),
-                EnergyPart(name: "Grid", color: EnergyColor.grid, kwh: use != nil && priced ? s.exported : t.exp, glyph: .grid,
+                EnergyPart(name: "Grid", color: EnergyColor.exported, kwh: use != nil && priced ? s.exported : t.exp, glyph: .grid,
                            saved: priced ? s.bill.credit : nil)], adjust: adjust)
         case .grid:
             table("Used By", arrow: "arrow.up", [
@@ -488,7 +490,7 @@ struct EnergyView: View {
             table("Used By", arrow: nil, [
                 EnergyPart(name: "Home", color: EnergyColor.home, kwh: t.house, glyph: .home, key: "home"),
                 EnergyPart(name: "Vehicle", color: EnergyColor.vehicle, kwh: t.car, glyph: .car, key: "car"),
-                EnergyPart(name: "Grid", color: EnergyColor.grid, kwh: t.exp, glyph: .grid, key: "export")])
+                EnergyPart(name: "Grid", color: EnergyColor.exported, kwh: t.exp, glyph: .grid, key: "export")])
         }
     }
 
@@ -707,7 +709,7 @@ struct EnergyChartView: View {
             return [("Solar", EnergyColor.solar, f.homeSolar * k), ("Grid", EnergyColor.grid, f.homeGrid * k)]
         case .solar:
             return [("Home", EnergyColor.home, f.homeSolar * k), ("Vehicle", EnergyColor.vehicle, f.carSolar * k),
-                    ("Grid", EnergyColor.grid, f.exp * k)]
+                    ("Grid", EnergyColor.exported, f.exp * k)]
         case .vehicle:
             // Charging above zero (solar / grid, from Home Assistant); the car's own use below zero (Tessie).
             var out = [("Solar", EnergyColor.solar, f.carSolar * k), ("Grid", EnergyColor.grid, f.carGrid * k)]
@@ -720,7 +722,7 @@ struct EnergyChartView: View {
         case .grid:
             // Import split by who used it (Tesla app): home in blue, the car in red on top; export below zero.
             return [("Home", EnergyColor.home, f.homeGrid * k), ("Vehicle", EnergyColor.vehicle, f.carGrid * k),
-                    ("Exported", EnergyColor.solar, -f.exp * k)]
+                    ("Exported", EnergyColor.exported, -f.exp * k)]
         }
     }
 
@@ -1042,7 +1044,7 @@ struct EnergyChartView: View {
             }
             ForEach(points) { p in
                 AreaMark(x: .value("Time", p.date), yStart: .value("Lo", 0.0), yEnd: .value("Hi", -p.flow.exp * p.k), series: .value("A", "export"))
-                    .foregroundStyle(fade(look.style("export", EnergyColor.grid).fill ? EnergyColor.grid : .clear, below: true, scale)).alignsMarkStylesWithPlotArea().interpolationMethod(.monotone)
+                    .foregroundStyle(fade(look.style("export", EnergyColor.exported).fill ? EnergyColor.exported : .clear, below: true, scale)).alignsMarkStylesWithPlotArea().interpolationMethod(.monotone)
             }
             ForEach(allLines(points)) { line in
                 ForEach(line.points, id: \.0) { q in
@@ -1088,11 +1090,11 @@ struct EnergyChartView: View {
             if comp == .all {
                 let f = p.flow
                 // One bar: solar then grid above 0; home, vehicle then export below.
-                add("solar", EnergyColor.solar, (0, f.solar), 0.2, 0.8, 0.9)
-                add("imp", EnergyColor.grid, (f.solar, f.solar + f.imp), 0.2, 0.8, 0.9)
-                add("home", EnergyColor.home, (-f.house, 0), 0.2, 0.8, 0.9)
-                add("car", EnergyColor.vehicle, (-f.house - f.car, -f.house), 0.2, 0.8, 0.9)
-                add("export", EnergyColor.grid, (-f.house - f.car - f.exp, -f.house - f.car), 0.2, 0.8, 0.5)
+                add("solar", EnergyColor.solar, (0, f.solar), 0.2, 0.8)
+                add("imp", EnergyColor.grid, (f.solar, f.solar + f.imp), 0.2, 0.8)
+                add("home", EnergyColor.home, (-f.house, 0), 0.2, 0.8)
+                add("car", EnergyColor.vehicle, (-f.house - f.car, -f.house), 0.2, 0.8)
+                add("export", EnergyColor.exported, (-f.house - f.car - f.exp, -f.house - f.car), 0.2, 0.8)
             } else if comp == .home || comp == .vehicle {
                 // Grid at the bottom, solar on top; the Vehicle view's use below zero.
                 let ps = parts(p), s = max(ps[0].2, 0), g = max(ps[1].2, 0)
@@ -1178,7 +1180,7 @@ struct EnergyChartView: View {
         add("imp", look.style("imp", EnergyColor.grid).line, has: { $0.flow.imp > 0.001 }, edge: { ($0.flow.solar + $0.flow.imp) * $0.k })
         add("car", look.style("car", EnergyColor.vehicle).line, has: { $0.flow.car > 0.001 }, edge: { ($0.flow.house + $0.flow.car) * $0.k })
         add("solar", look.style("solar", EnergyColor.solar).line, has: { $0.flow.solar > 0.001 }, edge: { $0.flow.solar * $0.k })
-        add("export", look.style("export", EnergyColor.grid).line, has: { $0.flow.exp > 0.001 }, edge: { -$0.flow.exp * $0.k })
+        add("export", look.style("export", EnergyColor.exported).line, has: { $0.flow.exp > 0.001 }, edge: { -$0.flow.exp * $0.k })
         add("home", look.style("home", EnergyColor.home).line, has: { $0.flow.house > 0.001 }, edge: { $0.flow.house * $0.k })
         // Tapped layers' lines go last, over the faint ones.
         let tapped = { (l: EdgeLine) in look.focus.contains { l.key.hasPrefix($0) } }
@@ -1218,7 +1220,7 @@ struct EnergyChartView: View {
             if f.solar > 0.001 { out.append(("solar", f.solar * k, EnergyColor.solar)) }
             if f.house > 0.001 { out.append(("home", f.house * k, EnergyColor.home)) }
             if f.car > 0 { out.append(("used", (f.house + f.car) * k, EnergyColor.vehicle)) }
-            if f.exp > 0 { out.append(("export", -f.exp * k, EnergyColor.grid)) }
+            if f.exp > 0 { out.append(("export", -f.exp * k, EnergyColor.exported)) }
             return out
         }
         let template = parts(p)
@@ -1310,7 +1312,7 @@ enum EnergyReading {
             return [Group(arrow: nil, summary: "\(n(f.solar * k)) \(u) Generated",
                           items: [Item(kind: .home, color: EnergyColor.home, value: f.homeSolar * k),
                                   Item(kind: .car, color: EnergyColor.vehicle, value: f.carSolar * k),
-                                  Item(kind: .grid, color: EnergyColor.grid, value: f.exp * k)])]
+                                  Item(kind: .grid, color: EnergyColor.exported, value: f.exp * k)])]
         case .all:
             return [Group(arrow: nil, summary: "\(n((f.house + f.car) * k)) \(u) Used",
                           items: [Item(kind: .solar, color: EnergyColor.solar, value: f.solar * k),

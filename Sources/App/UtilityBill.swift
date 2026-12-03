@@ -512,7 +512,7 @@ struct UtilityBillSection: View {
             shareRow(.car, EnergyColor.vehicle, none ? "–" : percent(s.carSolar, total), "Vehicle",
                      none ? Text("–") : savingText(s.carSolar, s.carSaved))
             line
-            shareRow(.grid, EnergyColor.grid, none ? "–" : percent(s.exported, total), "Grid",
+            shareRow(.grid, EnergyColor.exported, none ? "–" : percent(s.exported, total), "Grid",
                      none ? Text("–") : savingText(s.exported, s.bill.credit, exported: true))
         }
     }
