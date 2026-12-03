@@ -246,7 +246,7 @@ struct CalibrationMonthPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(Calibration.name(month)).font(.app(size: 17, weight: .semibold))
                 heading("From TNB bill")
                 box {
@@ -263,25 +263,26 @@ struct CalibrationMonthPage: View {
                                 .frame(width: i == 4 ? nil : 90)
                             if i < 4 { Text("kWh").font(.app(size: 14)) }
                         }
-                        .padding(.horizontal, 12).frame(height: 46)
+                        .padding(.horizontal, 12).frame(height: 34)
                         .contentShape(Rectangle())
                         .onTapGesture { focus = i }
                     }
                 }
-                heading("CT clamp drift").padding(.top, 8)
+                heading("CT clamp drift").padding(.top, 4)
                 drift
-                Toggle("Apply to future estimates", isOn: $apply).font(.app(size: 14)).tint(.green).padding(.vertical, 8)
+                Toggle("Apply to future estimates", isOn: $apply).font(.app(size: 14)).tint(.green).padding(.vertical, 4)
                 Button(action: save) {
                     Text("Save calibration").font(.app(size: 15, weight: .semibold)).foregroundStyle(.black)
-                        .frame(maxWidth: .infinity).frame(height: 48)
+                        .frame(maxWidth: .infinity).frame(height: 44)
                         .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(complete ? 1 : 0.35)))
                 }
                 .buttonStyle(.plain)
                 if !complete { Text("Fill in all five figures to save.").font(.app(size: 11.5)).foregroundStyle(TeslaDark.dim) }
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 22).padding(.vertical, 18)
+            .padding(.horizontal, 22).padding(.vertical, 10)
         }
+        .scrollBounceBehavior(.always)
         .scrollDismissesKeyboard(.interactively)
         .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focus = nil } } }
         .teslaPage("Bill Calibration", black: true, lowered: true)
@@ -301,36 +302,44 @@ struct CalibrationMonthPage: View {
         let imp = v[0].flatMap { a in v[1].map { a + $0 } }
         let exp = v[2].flatMap { a in v[3].map { a + $0 } }
         return box {
-            driftRow("Grid import", tnb: imp, mine: u.imp.rounded(), source: "CT clamp", money: false, has: u.imp > 0)
+            columns("", "TNB", "CT / app", "Drift", TeslaDark.rowLabel, TeslaDark.rowLabel)
             line
-            driftRow("Solar export", tnb: exp, mine: u.exp.rounded(), source: "CT clamp", money: false, has: u.imp > 0)
+            driftRow("Import kWh", tnb: imp, mine: u.imp.rounded(), money: false, has: u.imp > 0)
             line
-            driftRow("Bill", tnb: v[4], mine: u.bill(month).total, source: "App estimate", money: true, has: u.imp > 0)
+            driftRow("Export kWh", tnb: exp, mine: u.exp.rounded(), money: false, has: u.imp > 0)
+            line
+            driftRow("Bill RM", tnb: v[4], mine: u.bill(month).total, money: true, has: u.imp > 0)
         }
     }
 
-    private func driftRow(_ title: String, tnb: Double?, mine: Double, source: String, money: Bool, has: Bool) -> some View {
-        func f(_ x: Double) -> String { money ? Calibration.rm(x) : Num.whole(x) + " kWh" }
-        var note = "Enter the TNB figure"
+    /// One line of the drift table; the drift is how far the CT clamp (or app) is from TNB.
+    private func driftRow(_ title: String, tnb: Double?, mine: Double, money: Bool, has: Bool) -> some View {
+        func f(_ x: Double) -> String {
+            money ? x.formatted(.number.locale(Num.en).precision(.fractionLength(2))) : Num.whole(x)
+        }
+        var note = "–"
         var colour = TeslaDark.rowLabel
-        if !has { note = "No data recorded this month" }
-        else if let t = tnb, t > 0 {
-            let d = t - mine
-            if abs(d) < (money ? 0.005 : 0.5) { note = "Matches TNB"; colour = .green }
+        if has, let t = tnb, t > 0 {
+            let d = mine - t
+            if abs(d) < (money ? 0.005 : 0.5) { note = "0%"; colour = .green }
             else {
-                let size = money ? Calibration.rm(abs(d)) : Num.whole(abs(d)) + " kWh"
-                note = "\(source) \(money ? "was" : "read") \(size) \(d > 0 ? (money ? "lower" : "less") : (money ? "higher" : "more")) (\(Num.one(abs(d) / t * 100))%)"
-                colour = d > 0 ? Color(red: 1, green: 0.42, blue: 0.42) : Color(red: 1, green: 0.8, blue: 0.2)
+                note = (d < 0 ? "−" : "+") + Num.one(abs(d) / t * 100) + "%"
+                colour = d < 0 ? Color(red: 1, green: 0.42, blue: 0.42) : Color(red: 1, green: 0.8, blue: 0.2)
             }
         }
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.app(size: 14, weight: .semibold))
-            HStack { Text("TNB bill"); Spacer(); Text(tnb.map(f) ?? "–") }
-            HStack { Text(source); Spacer(); Text(has ? f(mine) : "–") }
-            Text(note).foregroundStyle(colour)
+        return columns(title, tnb.map(f) ?? "–", has ? f(mine) : "–", note, .white, colour)
+    }
+
+    private func columns(_ a: String, _ b: String, _ c: String, _ d: String, _ text: Color, _ last: Color) -> some View {
+        HStack(spacing: 4) {
+            Text(a).frame(maxWidth: .infinity, alignment: .leading)
+            Text(b).frame(width: 70, alignment: .trailing)
+            Text(c).frame(width: 70, alignment: .trailing)
+            Text(d).foregroundStyle(last).frame(width: 60, alignment: .trailing)
         }
-        .font(.app(size: 13))
-        .padding(12)
+        .foregroundStyle(text)
+        .font(.app(size: 12.5)).lineLimit(1).minimumScaleFactor(0.75)
+        .padding(.horizontal, 12).frame(height: 34)
     }
 
     private func save() {
