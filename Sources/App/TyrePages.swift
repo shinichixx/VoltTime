@@ -20,7 +20,7 @@ struct TyresPage: View {
                 car(k)
                 // Closed, only the handle and Highest / Lowest / Difference show; swipe up for the rest.
                 SwipeSheet(low: g.size.height - 107 * k, high: 0, height: g.size.height, unit: g.size.width / 1179,
-                           clearsShade: true, extra: 130 * k) {
+                           clearsShade: true, fade: true, extra: 130 * k) {
                     VStack(spacing: 0) {
                         Capsule().fill(Color(white: 0.29)).frame(width: 100 * k, height: 4 * k)
                             .padding(.top, 12 * k)

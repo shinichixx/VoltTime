@@ -591,6 +591,7 @@ struct SwipeSheet<Content: View>: View {
     let height: CGFloat       // of the screen
     let unit: CGFloat
     var clearsShade = false   // the shadow above the panel fades away as it reaches the top
+    var fade = false          // content fades out under the top bar once the panel is up (as on Impact)
     var extra: CGFloat = 0    // content taller than the screen: how much, so the opened panel still scrolls
     @ViewBuilder let content: Content
     @State private var spot = Spot()
@@ -635,6 +636,7 @@ struct SwipeSheet<Content: View>: View {
             .scrollIndicators(.hidden)
             .scrollClipDisabled()
             .scrollTargetBehavior(SheetSnap(distance: low - high))
+            .modifier(OptionalFade(on: fade))
             .frame(height: height - high)
             .padding(.top, high)
         }
@@ -647,6 +649,13 @@ struct SwipeSheet<Content: View>: View {
         withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) {
             if isUp { proxy.scrollTo("down", anchor: .top) } else { proxy.scrollTo("up", anchor: .bottom) }
         }
+    }
+}
+
+private struct OptionalFade: ViewModifier {
+    let on: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if on { content.fadeUnderBar() } else { content }
     }
 }
 
