@@ -390,7 +390,7 @@ struct ProductPage: View {
                         MenuRow(title: "Quick Controls", compact: true, product: true) { MenuSymbol(name: "square.grid.2x2.fill", size: 19) }
                     }.buttonStyle(.plain)
                     NavigationLink { DestinationsPage(home: home) } label: {
-                        MenuRow(title: "Tomorrow's destination", subtitle: destinationText, compact: true, product: true) { MenuSymbol(name: "mappin.and.ellipse", size: 19) }
+                        MenuRow(title: "Charge Destinations", compact: true, product: true) { MenuSymbol(name: "mappin.and.ellipse", size: 19) }
                     }.buttonStyle(.plain)
                 } else {
                     NavigationLink { AutogatePage(car: car) } label: {

@@ -203,3 +203,27 @@ private struct SecurityButton: View {
         .buttonStyle(.plain)
     }
 }
+
+
+/// Top right of the Security page, on the title's line: a softly glowing green shield with a tick,
+/// shown only while the car is locked and everything (doors, frunk, trunk, windows) is closed.
+struct SecuredBadge: View {
+    @ObservedObject var model: CarModel
+    private var secured: Bool {
+        let c = model.car
+        return c.locked == true && !c.frunkOpen && !c.trunkOpen && !c.doorsOpen
+            && !c.anyWindowOpen && !(0..<4).contains { c.doorOpen($0) }
+    }
+
+    var body: some View {
+        Image(systemName: "checkmark.shield")
+            .font(.system(size: 22, weight: .regular))
+            .foregroundStyle(Color(red: 0.55, green: 0.94, blue: 0.67))
+            .shadow(color: Color(red: 0.18, green: 0.9, blue: 0.39).opacity(0.95), radius: 4)
+            .shadow(color: Color(red: 0.18, green: 0.9, blue: 0.39).opacity(0.6), radius: 10)
+            .opacity(secured ? 1 : 0)
+            .animation(.easeInOut(duration: 0.6), value: secured)
+            .accessibilityLabel("Secured")
+            .accessibilityHidden(!secured)
+    }
+}

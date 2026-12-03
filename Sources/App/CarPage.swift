@@ -762,7 +762,7 @@ private struct CarDetailBar: ViewModifier {
                 .navigationTitle(title)
                 .toolbar(.hidden, for: .navigationBar)
         } else {
-            content.teslaPage(title, black: true, trailing: detail == .controls ? AnyView(ControlsTopButtons(model: model)) : nil, tesla: true,
+            content.teslaPage(title, black: true, trailing: detail == .controls ? AnyView(ControlsTopButtons(model: model)) : detail == .security ? AnyView(SecuredBadge(model: model)) : nil, tesla: true,
                               car: detail == .controls || detail == .tyres || detail == .security)
         }
     }

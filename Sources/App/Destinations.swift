@@ -74,7 +74,7 @@ final class Destinations: ObservableObject {
     }
 }
 
-/// Main Menu › My Products › Ultra Rouge › Tomorrow's destination.
+/// Main Menu › My Products › Ultra Rouge › Charge Destinations.
 struct DestinationsPage: View {
     @ObservedObject private var dest = Destinations.shared
     @ObservedObject var home: HomeModel
@@ -82,57 +82,83 @@ struct DestinationsPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 0) {
-                ForEach(0..<2, id: \.self) { i in
-                    TCaption(text: "Destination \(i + 1)", trailing: "")
-                    field(i)
-                    stepper(i)
-                }
-                TCaption(text: "Always there", trailing: "")
+            VStack(spacing: 12) {
+                Text("Pick where you're going tomorrow. Each sets the charge limit.")
+                    .font(.app(size: 13)).foregroundStyle(TeslaDark.dim)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 30).padding(.top, 2).padding(.bottom, 4)
+                ForEach(0..<2, id: \.self) { i in card(i) }
                 HStack {
-                    Text("Others").font(.app(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    Text("OTHERS").font(.app(size: 11, weight: .medium)).kerning(0.8).foregroundStyle(TeslaDark.rowLabel)
                     Spacer()
-                    Text("Slider").font(.app(size: 15)).foregroundStyle(TeslaDark.rowLabel)
+                    Text("Choose with the slider").font(.app(size: 13)).foregroundStyle(TeslaDark.dim)
                 }
-                .padding(.horizontal, 20).frame(height: 50)
-                Text("Shown on Vehicle Charging, the plug-in question and the phone notification. Choosing one still works out and sends the start time. Names stay within \(Destinations.maxName) letters.")
+                .padding(16)
+                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal, 16)
+                Text("Names up to \(Destinations.maxName) letters. Shown on Vehicle Charging, the plug-in question and the phone notification.")
                     .font(.app(size: 11)).foregroundStyle(TeslaDark.dim)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 30).padding(.top, 14)
+                    .padding(.horizontal, 30).padding(.top, 4)
             }
+            .padding(.top, 8)
         }
         .scrollDismissesKeyboard(.interactively)
-        .teslaPage("Tomorrow's destination", black: true)
+        .teslaPage("Charge Destinations", black: true)
         .onDisappear { Task { await dest.push() } }
     }
 
-    private func field(_ i: Int) -> some View {
-        HStack {
-            Text("Name").font(.app(size: 15, weight: .semibold)).foregroundStyle(.white)
-            Spacer()
-            TextField("Name", text: Binding(get: { dest.presets[i].name }, set: { dest.presets[i].name = String($0.prefix(Destinations.maxName)) }))
-                .focused($focus, equals: i)
-                .multilineTextAlignment(.trailing)
-                .font(.app(size: 15, weight: .medium)).foregroundStyle(.white)
-                .submitLabel(.done)
-                .onSubmit { dest.setName(i, dest.presets[i].name) }
-                .frame(width: 140)
+    private func card(_ i: Int) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("DESTINATION \(i + 1)").font(.app(size: 11, weight: .medium)).kerning(0.8).foregroundStyle(TeslaDark.rowLabel)
+                Spacer()
+                HStack(spacing: 6) {
+                    TextField("Name", text: Binding(get: { dest.presets[i].name },
+                                                    set: { dest.presets[i].name = String($0.prefix(Destinations.maxName)) }))
+                        .focused($focus, equals: i)
+                        .multilineTextAlignment(.trailing)
+                        .font(.app(size: 16, weight: .medium)).foregroundStyle(.white)
+                        .submitLabel(.done)
+                        .onSubmit { dest.setName(i, dest.presets[i].name) }
+                        .fixedSize()
+                    Image(systemName: "pencil").font(.system(size: 12)).foregroundStyle(TeslaDark.dim)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(Color.white.opacity(0.1), in: Capsule())
+                .onChange(of: focus) { _, new in if new != i { dest.setName(i, dest.presets[i].name) } }
+            }
+            HStack(alignment: .firstTextBaseline) {
+                (Text("\(Int(dest.presets[i].limit))").font(.app(size: 40, weight: .light))
+                 + Text("%").font(.app(size: 20)).foregroundColor(Color(white: 0.55)))
+                    .foregroundStyle(.white)
+                Spacer()
+                HStack(spacing: 12) {
+                    stepButton("minus") { dest.setLimit(i, dest.presets[i].limit - 1) }
+                    stepButton("plus") { dest.setLimit(i, dest.presets[i].limit + 1) }
+                }
+            }
+            .padding(.top, 14)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule().fill(Color(red: 0.18, green: 0.83, blue: 0.36))
+                        .frame(width: g.size.width * dest.presets[i].limit / 100)
+                }
+            }
+            .frame(height: 10).padding(.top, 14)
         }
-        .padding(.horizontal, 20).frame(height: 50)
-        .onChange(of: focus) { _, new in if new != i { dest.setName(i, dest.presets[i].name) } }
+        .padding(16)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 16)
     }
 
-    private func stepper(_ i: Int) -> some View {
-        HStack {
-            Text("Charge limit").font(.app(size: 15, weight: .semibold)).foregroundStyle(.white)
-            Spacer()
-            HStack(spacing: 14) {
-                Button { dest.setLimit(i, dest.presets[i].limit - 1) } label: { Image(systemName: "minus.circle").font(.system(size: 22)) }
-                Text("\(Int(dest.presets[i].limit))%").font(.app(size: 17, weight: .medium)).frame(width: 52)
-                Button { dest.setLimit(i, dest.presets[i].limit + 1) } label: { Image(systemName: "plus.circle").font(.system(size: 22)) }
-            }
-            .buttonStyle(.plain).foregroundStyle(.white)
+    private func stepButton(_ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 40, height: 40)
+                .background(Color.white.opacity(0.12), in: Circle())
         }
-        .padding(.horizontal, 20).frame(height: 50)
+        .buttonStyle(.plain)
     }
 }
