@@ -306,7 +306,7 @@ struct UtilityBillSection: View {
         let adjust = store.billAdjust(range)
         let other = adjust.map { store.billSummary(period, range, adjust: $0).settled }
         // Grid lists both figures; the other views switch between them.
-        let s = share != .grid && adjusted ? other ?? app : app
+        let s = adjusted ? other ?? app : app
         let none = s.have == 0
         let b = share == .vehicle ? s.car : share == .home ? s.bill.minus(s.car) : s.bill
         return VStack(alignment: .leading, spacing: 8) {
@@ -315,7 +315,7 @@ struct UtilityBillSection: View {
                 VStack(alignment: .leading, spacing: 8) { savingsBox(s, none: none) }
                     .padding(.top, 6)
             } else if share == .grid {
-                billBox(s, b, none: none, adjust: adjust, other: other)
+                billBox(s, b, none: none, adjust: adjust)
             } else {
                 shareBox(s, b, none: none, adjust: adjust)
             }
@@ -370,6 +370,8 @@ struct UtilityBillSection: View {
             Item(name: "Energy efficiency incentive", amount: b.incentive, note: per(w.incentive, n.imp)),
             Item(name: "Service tax", amount: b.serviceTax, note: pct(r.servicePct)),
             Item(name: "KWTBB", amount: b.kwtbb, note: pct(r.kwtbbPct)),
+            Item(name: "TNB adjustment", amount: b.total - (b.energyPeak + b.energyOff + b.afa + b.capacity + b.network
+                 + b.retail + b.incentive + b.serviceTax + b.kwtbb - b.credit)),
             Item(name: "NEM credit", amount: -b.credit, note: per(w.credit, n.exp).map { "average " + $0 })]
         return all.filter { abs($0.amount) >= 0.005 }
     }
@@ -405,20 +407,17 @@ struct UtilityBillSection: View {
     }
 
     /// Grid: import charges, NEM credit and the bill.
-    @ViewBuilder private func billBox(_ s: BillSummary, _ b: Bill, none: Bool, adjust: BillAdjust?, other: BillSummary?) -> some View {
-        heading(caption)
+    @ViewBuilder private func billBox(_ s: BillSummary, _ b: Bill, none: Bool, adjust: BillAdjust?) -> some View {
+        switched(caption, adjust)
         box {
             iconRow(glyph(.grid, EnergyColor.grid), "Import charges", none ? "–" : money(b.total + b.credit, rm: true))
             line
             iconRow(glyph(.solar, EnergyColor.solar), "NEM credit", none ? "–" : b.credit >= 0.005 ? "(" + money(b.credit, rm: true) + ")" : money(0, rm: true),
                     green: !none && b.credit >= 0.005)
             line
-            iconRow(symbol("doc.text"), "Estimated bill", none ? "–" : money(b.total, rm: true))
-            if let a = adjust, let o = other, !none {
-                line
-                iconRow(symbol("slider.horizontal.3"), a.allRecorded ? "TNB bill" : "Calibrated bill", money(o.bill.total, rm: true))
-            }
-            if let e = other?.estimate ?? s.estimate {
+            iconRow(symbol("doc.text"), adjusted && adjust != nil ? (adjust?.allRecorded == true ? "TNB bill" : "Calibrated bill") : "Estimated bill",
+                    none ? "–" : money(b.total, rm: true))
+            if let e = s.estimate {
                 line
                 iconRow(symbol("calendar"), "Estimated full month", money(e, rm: true))
             }

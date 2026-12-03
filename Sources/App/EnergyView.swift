@@ -228,7 +228,6 @@ struct EnergyView: View {
                                 HStack(spacing: 18) {
                                     Text("Energy Flow").font(.app(size: 14, weight: .semibold))
                                     Spacer()
-                                    if comp == .solar, let a = store.billAdjust(range) { BillSwitch(name: a.name, on: $billAdjusted) }
                                     // Crossed while the eye or any row filter is on; tapping it then shows everything again.
                                     Button {
                                         if look.outline || !look.focus.isEmpty { look = EnergyLook() } else { look.outline = true }
@@ -462,16 +461,17 @@ struct EnergyView: View {
                 EnergyPart(name: "Driving", color: EnergyColor.used, kwh: u.drive, glyph: .car),
                 EnergyPart(name: "Standby", color: TeslaDark.rowIcon, kwh: u.idle, glyph: .standby)], missing: carMissing)
         case .solar:
-            let adjust = billAdjusted ? store.billAdjust(range) : nil
-            let s = store.billSummary(period, range, adjust: adjust)
+            let adjust = store.billAdjust(range)
+            let use = billAdjusted ? adjust : nil
+            let s = store.billSummary(period, range, adjust: use)
             let priced = s.have > 0
             table("Used By · (Savings)", arrow: nil, [
                 EnergyPart(name: "Home", color: EnergyColor.home, kwh: t.homeSolar, glyph: .home,
                            saved: priced ? s.homeSaved : nil),
                 EnergyPart(name: "Vehicle", color: EnergyColor.vehicle, kwh: t.carSolar, glyph: .car,
                            saved: priced ? s.carSaved : nil),
-                EnergyPart(name: "Grid", color: EnergyColor.grid, kwh: t.exp, glyph: .grid,
-                           saved: priced ? s.bill.credit : nil)])
+                EnergyPart(name: "Grid", color: EnergyColor.grid, kwh: use != nil && priced ? s.exported : t.exp, glyph: .grid,
+                           saved: priced ? s.bill.credit : nil)], adjust: adjust)
         case .grid:
             table("Used By", arrow: "arrow.up", [
                 EnergyPart(name: "Home", color: EnergyColor.home, kwh: t.homeGrid, glyph: .home),
@@ -504,7 +504,7 @@ struct EnergyView: View {
     }
 
     /// Bordered table: icon, percentage, name, kWh (Tesla app).
-    private func table(_ caption: String, arrow: String?, _ parts: [EnergyPart], missing: Bool? = nil) -> some View {
+    private func table(_ caption: String, arrow: String?, _ parts: [EnergyPart], missing: Bool? = nil, adjust: BillAdjust? = nil) -> some View {
         let sum = parts.reduce(0) { $0 + $1.kwh }
         let noData = missing ?? self.noData
         let border = Color(white: 0.24)
@@ -512,6 +512,10 @@ struct EnergyView: View {
             HStack(spacing: 4) {
                 if let arrow { Image(systemName: arrow).font(.system(size: 11, weight: .medium)) }
                 Text(caption).font(.app(size: 13))
+                if let adjust {
+                    Spacer()
+                    BillSwitch(name: adjust.name, on: $billAdjusted)
+                }
             }
             .foregroundStyle(TeslaDark.rowLabel)
             VStack(spacing: 0) {
