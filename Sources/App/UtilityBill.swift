@@ -62,6 +62,7 @@ struct BillSummary {
     var have = 0
     var car = Bill()                // the car's share of `bill`; the home has the rest
     var carEstimate: Double?
+    var billed = 0.0                // whole months: TNB's own amount where entered, else `bill`
     var without = Bill()            // the bill had there been no solar
     var homeGrid = 0.0, carGrid = 0.0, homeSolar = 0.0, carSolar = 0.0, exported = 0.0   // kWh over the days counted
     private var homeWorth = 0.0, carWorth = 0.0
@@ -118,12 +119,12 @@ extension EnergyStore {
     }
 
     /// A month's use so far, how many days have data, and how many gone by don't.
-    private func monthUse(_ start: Date, _ end: Date) -> (use: BillUse, have: Int, missing: Int) {
+    private func monthUse(_ start: Date, _ end: Date, _ f: CalibFactors?) -> (use: BillUse, have: Int, missing: Int) {
         let cal = Calendar.current
         var u = BillUse(), have = 0, missing = 0
         var d = start
         while d < end, d <= Date() {
-            if let x = billUse(d) { u = u + x; have += 1 } else { missing += 1 }
+            if let x = billUse(d) { u = u + x.calibrated(f); have += 1 } else { missing += 1 }
             guard let n = cal.date(byAdding: .day, value: 1, to: d) else { break }
             d = n
         }
@@ -139,18 +140,20 @@ extension EnergyStore {
         return use.times(k)
     }
 
-    func billSummary(_ period: ImpactPeriod, _ r: PeriodRange) -> BillSummary {
+    func billSummary(_ period: ImpactPeriod, _ r: PeriodRange, calibration f: CalibFactors? = nil) -> BillSummary {
         let cal = Calendar.current
         var out = BillSummary()
         var m = cal.dateInterval(of: .month, for: r.start)?.start ?? r.start
         while m < r.end, m <= Date() {
             guard let iv = cal.dateInterval(of: .month, for: m) else { break }
-            let u = monthUse(iv.start, iv.end)
+            let u = monthUse(iv.start, iv.end, f)
+            let actual = current ? nil : Calibration.get(m)?.amount
             let current = iv.contains(Date())
             switch period {
             case .month:
                 out.add(u.use.bill(m), u.use, without: u.use.withoutSolar.bill(m), units: BillUnits(u.use))
                 out.have = u.have; out.missing = u.missing
+                out.billed += actual ?? u.use.bill(m).total
                 if current, u.have > 0 {
                     let p = projected(u.use, iv, missing: u.missing)
                     let b = p.bill(m)
@@ -159,7 +162,7 @@ extension EnergyStore {
                 }
             case .year, .lifetime:
                 // Months before the first record don't count as missing.
-                if u.have > 0 { out.add(u.use.bill(m), u.use, without: u.use.withoutSolar.bill(m), units: BillUnits(u.use)); out.have += u.have; out.missing += u.missing }
+                if u.have > 0 { out.billed += actual ?? u.use.bill(m).total; out.add(u.use.bill(m), u.use, without: u.use.withoutSolar.bill(m), units: BillUnits(u.use)); out.have += u.have; out.missing += u.missing }
             default:
                 // Day / Week / Custom: each day's share of its month's bill (the expected one while the month runs).
                 let ref = current ? projected(u.use, iv, missing: u.missing) : u.use
@@ -169,7 +172,7 @@ extension EnergyStore {
                 let days = Double(cal.range(of: .day, in: .month, for: m)?.count ?? 30)
                 var d = max(iv.start, r.start)
                 while d < min(iv.end, r.end), d <= Date() {
-                    if let x = billUse(d) {
+                    if let x = billUse(d)?.calibrated(f) {
                         let n = x.withoutSolar
                         let whole = BillUnits(ref)
                         var units = BillUnits()
@@ -292,15 +295,26 @@ struct UtilityBillSection: View {
         let s = store.billSummary(period, range)
         let none = s.have == 0
         let b = share == .vehicle ? s.car : share == .home ? s.bill.minus(s.car) : s.bill
+        // The "Calibrated" line: only while some month is switched on.
+        let calibrated: Double? = store.calibrationFactors().flatMap { f in
+            let c = store.billSummary(period, range, calibration: f)
+            guard c.have > 0 else { return nil }
+            let whole = period == .month || period == .year || period == .lifetime
+            if share == .vehicle { return c.car.total }
+            if share == .home { return c.bill.minus(c.car).total }
+            return whole ? c.billed : c.bill.total
+        }
         return VStack(alignment: .leading, spacing: 8) {
             if share == .all {
                 importBox(s, none: none)
+                if let c = calibrated, !none { box { calibratedRow(c) } }
                 VStack(alignment: .leading, spacing: 8) { savingsBox(s, none: none) }
                     .padding(.top, 6)
             } else if share == .grid {
-                billBox(s, b, none: none)
+                billBox(s, b, none: none, calibrated: calibrated)
             } else {
                 shareBox(s, b, none: none)
+                if let c = calibrated, !none { box { calibratedRow(c) } }
             }
             if s.missing > 0 && !none {
                 Text("\(s.missing) day\(s.missing == 1 ? "" : "s") without data, not counted.")
@@ -388,7 +402,7 @@ struct UtilityBillSection: View {
     }
 
     /// Grid: import charges, NEM credit and the bill.
-    @ViewBuilder private func billBox(_ s: BillSummary, _ b: Bill, none: Bool) -> some View {
+    @ViewBuilder private func billBox(_ s: BillSummary, _ b: Bill, none: Bool, calibrated: Double?) -> some View {
         heading(caption)
         box {
             iconRow(glyph(.grid, EnergyColor.grid), "Import charges", none ? "–" : money(b.total + b.credit, rm: true))
@@ -398,11 +412,19 @@ struct UtilityBillSection: View {
             line
             iconRow(symbol("doc.text"), period == .month && current ? "Current bill" : "Bill",
                     none ? "–" : money(b.total, rm: true))
+            if let c = calibrated, !none {
+                line
+                calibratedRow(c)
+            }
             if let e = s.estimate {
                 line
                 iconRow(symbol("calendar"), "Estimated full month", money(e, rm: true))
             }
         }
+    }
+
+    private func calibratedRow(_ v: Double) -> some View {
+        iconRow(symbol("slider.horizontal.3"), "Calibrated", money(v, rm: true))
     }
 
     private func glyph(_ kind: FlowGlyph.Kind, _ color: Color) -> AnyView {

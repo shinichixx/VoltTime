@@ -1,0 +1,242 @@
+import SwiftUI
+
+// Settings › Utility Bill Calibration: the TNB bill's figures against the CT clamp's, month by month. Months switched
+// on correct future estimates (the "Calibrated" line of Utility Bill). Kept under "tariff.", so backups carry it.
+
+struct CalibMonth {
+    var inPeak = 0.0, inOff = 0.0, exPeak = 0.0, exOff = 0.0, amount = 0.0
+    var apply = true
+    var imp: Double { inPeak + inOff }
+    var exp: Double { exPeak + exOff }
+}
+
+struct CalibFactors { var peak = 1.0, off = 1.0, exp = 1.0 }
+
+enum Calibration {
+    static let key = "tariff.calibration"   // ["yyyy-MM": [inPeak, inOff, exPeak, exOff, amount, apply]]
+
+    static var all: [String: [Double]] { UserDefaults.standard.dictionary(forKey: key) as? [String: [Double]] ?? [:] }
+
+    static func get(_ month: Date) -> CalibMonth? {
+        guard let v = all[Tariff.month(month)], v.count == 6 else { return nil }
+        return CalibMonth(inPeak: v[0], inOff: v[1], exPeak: v[2], exOff: v[3], amount: v[4], apply: v[5] > 0)
+    }
+
+    static func set(_ m: CalibMonth, _ month: Date) {
+        var a = all
+        a[Tariff.month(month)] = [m.inPeak, m.inOff, m.exPeak, m.exOff, m.amount, m.apply ? 1 : 0]
+        UserDefaults.standard.set(a, forKey: key)
+        Tariff.reload()
+    }
+
+    /// Finished months from September 2026, newest first.
+    static var months: [Date] {
+        let cal = Calendar.current
+        guard var m = cal.date(from: DateComponents(year: 2026, month: 9, day: 1)),
+              let now = cal.dateInterval(of: .month, for: Date())?.start else { return [] }
+        var out: [Date] = []
+        while m < now {
+            out.insert(m, at: 0)
+            guard let n = cal.date(byAdding: .month, value: 1, to: m) else { break }
+            m = n
+        }
+        return out
+    }
+
+    static func name(_ m: Date, short: Bool = false) -> String {
+        m.formatted(.dateTime.month(short ? .abbreviated : .wide).year().locale(Num.en))
+    }
+
+    static func rm(_ v: Double) -> String { "RM " + v.formatted(.number.locale(Num.en).precision(.fractionLength(2))) }
+    static func signedRM(_ v: Double) -> String { (v < -0.005 ? "−" : "+") + rm(abs(v)) }
+}
+
+extension EnergyStore {
+    /// TNB ÷ CT clamp over the months switched on; nil when there is none. TNB's export split follows NEM
+    /// offsetting, not the clock, so export is compared as one total.
+    func calibrationFactors() -> CalibFactors? {
+        var t = CalibMonth(), c = BillUse()
+        for m in Calibration.months {
+            guard let e = Calibration.get(m), e.apply else { continue }
+            let u = wholeMonthUse(m)
+            guard u.imp > 0 else { continue }
+            t.inPeak += e.inPeak; t.inOff += e.inOff; t.exPeak += e.exPeak; t.exOff += e.exOff
+            c = c + u
+        }
+        guard c.imp > 0 else { return nil }
+        func k(_ a: Double, _ b: Double) -> Double { a > 0 && b > 0 ? a / b : 1 }
+        return CalibFactors(peak: k(t.inPeak, c.peak), off: k(t.inOff, c.off), exp: k(t.exp, c.exp))
+    }
+
+    func wholeMonthUse(_ month: Date) -> BillUse {
+        let cal = Calendar.current
+        guard let iv = cal.dateInterval(of: .month, for: month) else { return BillUse() }
+        var u = BillUse(), d = iv.start
+        while d < iv.end, d <= Date() {
+            if let x = billUse(d) { u = u + x }
+            guard let n = cal.date(byAdding: .day, value: 1, to: d) else { break }
+            d = n
+        }
+        return u
+    }
+}
+
+extension BillUse {
+    func calibrated(_ f: CalibFactors?) -> BillUse {
+        guard let f else { return self }
+        var u = self
+        u.peak *= f.peak; u.carPeak *= f.peak
+        u.off *= f.off; u.carOff *= f.off
+        u.exp *= f.exp
+        return u
+    }
+}
+
+struct CalibrationListPage: View {
+    @ObservedObject var energy: EnergyStore
+    @AppStorage(Tariff.revKey) private var tariffRev = 0
+
+    var body: some View {
+        let _ = tariffRev
+        ScrollView {
+            VStack(spacing: 0) {
+                let months = Calibration.months
+                ForEach(Array(months.enumerated()), id: \.element) { i, m in
+                    let e = Calibration.get(m)
+                    NavigationLink { CalibrationMonthPage(energy: energy, month: m) } label: {
+                        TRow(Calibration.name(m),
+                             subtitle: e.map { $0.apply ? "Used for calibration" : "Not used for calibration" } ?? "Tap to enter TNB bill",
+                             dot: e?.apply == true ? .green : nil, last: i == months.count - 1) {
+                            HStack(spacing: 8) {
+                                if let e, energy.wholeMonthUse(m).imp > 0 {
+                                    Text(Calibration.signedRM(e.amount - energy.wholeMonthUse(m).bill(m).total)).font(.app(size: 13))
+                                }
+                                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(TeslaDark.dim)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 16)
+        }
+        .teslaPage("Utility Bill Calibration", black: true, lowered: true)
+    }
+}
+
+struct CalibrationMonthPage: View {
+    @ObservedObject var energy: EnergyStore
+    let month: Date
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = Array(repeating: "", count: 5)
+    @State private var apply = true
+    @FocusState private var focus: Int?
+
+    private let labels = ["Import peak", "Import off-peak", "Export peak", "Export off-peak", "Bill amount"]
+    private let border = Color(white: 0.24)
+
+    private var values: [Double?] { text.map { Double($0.replacingOccurrences(of: ",", with: ".")) } }
+    private var complete: Bool { values.allSatisfy { ($0 ?? -1) >= 0 } }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(Calibration.name(month)).font(.app(size: 17, weight: .semibold))
+                heading("From TNB bill")
+                box {
+                    ForEach(0..<5, id: \.self) { i in
+                        if i > 0 { line }
+                        HStack(spacing: 6) {
+                            Text(labels[i]).font(.app(size: 14)).foregroundStyle(TeslaDark.rowLabel)
+                            Spacer()
+                            if i == 4 { Text("RM").font(.app(size: 14)) }
+                            TextField("0", text: $text[i])
+                                .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                                .font(.app(size: 14)).focused($focus, equals: i)
+                                .frame(width: 90)
+                            if i < 4 { Text("kWh").font(.app(size: 14)) }
+                        }
+                        .padding(.horizontal, 12).frame(height: 46)
+                        .contentShape(Rectangle())
+                        .onTapGesture { focus = i }
+                    }
+                }
+                heading("CT clamp drift").padding(.top, 8)
+                drift
+                Toggle("Apply to future estimates", isOn: $apply).font(.app(size: 14)).tint(.green).padding(.vertical, 8)
+                Button(action: save) {
+                    Text("Save calibration").font(.app(size: 15, weight: .semibold)).foregroundStyle(.black)
+                        .frame(maxWidth: .infinity).frame(height: 48)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(complete ? 1 : 0.35)))
+                }
+                .buttonStyle(.plain)
+                if !complete { Text("Fill in all five figures to save.").font(.app(size: 11.5)).foregroundStyle(TeslaDark.dim) }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 22).padding(.vertical, 18)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focus = nil } } }
+        .teslaPage("Bill Calibration", black: true, lowered: true)
+        .onAppear {
+            if let e = Calibration.get(month) {
+                text = [e.inPeak, e.inOff, e.exPeak, e.exOff, e.amount].map { $0 == $0.rounded() ? String(Int($0)) : String(format: "%.2f", $0) }
+                apply = e.apply
+            } else {
+                apply = Calendar.current.component(.month, from: month) != 9   // September: Home Assistant just set up
+            }
+        }
+    }
+
+    private var drift: some View {
+        let u = energy.wholeMonthUse(month)
+        let v = values
+        let imp = v[0].flatMap { a in v[1].map { a + $0 } }
+        let exp = v[2].flatMap { a in v[3].map { a + $0 } }
+        return box {
+            driftRow("Grid import", tnb: imp, mine: u.imp.rounded(), source: "CT clamp", money: false, has: u.imp > 0)
+            line
+            driftRow("Solar export", tnb: exp, mine: u.exp.rounded(), source: "CT clamp", money: false, has: u.imp > 0)
+            line
+            driftRow("Bill", tnb: v[4], mine: u.bill(month).total, source: "App estimate", money: true, has: u.imp > 0)
+        }
+    }
+
+    private func driftRow(_ title: String, tnb: Double?, mine: Double, source: String, money: Bool, has: Bool) -> some View {
+        func f(_ x: Double) -> String { money ? Calibration.rm(x) : Num.whole(x) + " kWh" }
+        var note = "Enter the TNB figure"
+        var colour = TeslaDark.rowLabel
+        if !has { note = "No data recorded this month" }
+        else if let t = tnb, t > 0 {
+            let d = t - mine
+            if abs(d) < (money ? 0.005 : 0.5) { note = "Matches TNB"; colour = .green }
+            else {
+                let size = money ? Calibration.rm(abs(d)) : Num.whole(abs(d)) + " kWh"
+                note = "\(source) \(money ? "was" : "read") \(size) \(d > 0 ? (money ? "lower" : "less") : (money ? "higher" : "more")) (\(Num.one(abs(d) / t * 100))%)"
+                colour = d > 0 ? Color(red: 1, green: 0.42, blue: 0.42) : Color(red: 1, green: 0.8, blue: 0.2)
+            }
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.app(size: 14, weight: .semibold))
+            HStack { Text("TNB bill"); Spacer(); Text(tnb.map(f) ?? "–") }
+            HStack { Text(source); Spacer(); Text(has ? f(mine) : "–") }
+            Text(note).foregroundStyle(colour)
+        }
+        .font(.app(size: 13))
+        .padding(12)
+    }
+
+    private func save() {
+        guard complete else { return }
+        let v = values.map { $0 ?? 0 }
+        Calibration.set(CalibMonth(inPeak: v[0], inOff: v[1], exPeak: v[2], exOff: v[3], amount: v[4], apply: apply), month)
+        dismiss()
+    }
+
+    private func heading(_ t: String) -> some View { Text(t).font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel) }
+    private var line: some View { Rectangle().fill(border).frame(height: 1) }
+    private func box<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 0, content: content)
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(border, lineWidth: 1))
+    }
+}

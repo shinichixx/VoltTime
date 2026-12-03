@@ -4,7 +4,7 @@ import SwiftUI
 enum Route: Hashable {
     case charging, chargeHistory, chargeCost, chargerMap
     case costDetail(CostKind)
-    case energy, settings, vehicleCharging, ratePlan, chargeDetails, homeAssistant, charge, impact, energyGraph
+    case energy, settings, vehicleCharging, ratePlan, chargeDetails, homeAssistant, charge, impact, energyGraph, calibration
     case menu, carDetail(CarDetail), energyView(EnergyComponent)
 }
 
@@ -161,6 +161,12 @@ struct SettingsPage: View {
         Tariff.recordedAFA(Date()) != nil ? "TOU" : "TOU · Record \(Date().formatted(.dateTime.month(.wide).locale(Num.en))) AFA"
     }
 
+    private var calibrationSubtitle: String {
+        guard let m = Calibration.months.first(where: { Calibration.get($0) != nil }), let e = Calibration.get(m) else { return "No bill entered" }
+        let u = energy.wholeMonthUse(m)
+        return Calibration.name(m, short: true) + (u.imp > 0 ? " · " + Calibration.signedRM(e.amount - u.bill(m).total) : "")
+    }
+
     var body: some View {
         let _ = tariffRev   // redraw when a rate changes
         ScrollView {
@@ -168,6 +174,10 @@ struct SettingsPage: View {
                 caption("HOME SETTINGS").padding(.top, 38.7)
                 SettingsRow(title: "Utility Rate Plan", icon: AnyView(PylonGlyph()), subtitle: rateSubtitle) { path.append(.ratePlan) }
                     .padding(.top, 11.3)
+                SettingsRow(title: "Utility Bill Calibration",
+                            icon: AnyView(Image(systemName: "slider.horizontal.3").font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(SettingsRow.grey)),
+                            subtitle: calibrationSubtitle) { path.append(.calibration) }
                 SettingsRow(title: "Energy Graph",
                             icon: AnyView(Image(systemName: "chart.xyaxis.line").font(.system(size: 20, weight: .semibold))
                                 .foregroundStyle(SettingsRow.grey)),

@@ -20,6 +20,8 @@ Dark, Tesla-app style. Three pages, swiped left and right (no tab bar):
   - **My Car › Charging** – Charge History shows each session's cost (home: the month's home cost shared by kWh);
     the running month counts the solar instalment day by day.
   - **My Car › Charging › Charge Cost › Total** shows the month's km driven (Tessie drives) and RM/km.
+  - **Utility Bill Calibration** (My Home › Settings) – enter each TNB bill from September 2026; months with
+    *Apply to future estimates* on correct the *Calibrated* line in Utility Bill.
   - **Impact** – Energy Value is the TNB bill without solar minus the bill with it (same maths as Utility Bill).
     Tesla-style cards for Day / Week / Month / Year / Lifetime: Self-Powered, Model 3 on solar (+ km on
     sunshine), CO₂ avoided (0.740 kg/kWh, Peninsular 2024) and Solar Forecast (follows the period: today's curve, a past day's forecast and

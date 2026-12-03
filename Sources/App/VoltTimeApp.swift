@@ -134,6 +134,7 @@ struct ContentView: View {
                 case .energyView(let c): EnergyView(store: energy, start: c)
                 case .settings: SettingsPage(energy: energy, path: $path)
                 case .energyGraph: EnergyGraphPage()
+                case .calibration: CalibrationListPage(energy: energy)
                 case .ratePlan: UtilityRatePlanPage(firstDay: energy.firstDay)
                 case .vehicleCharging: VehicleChargingPage(home: home, myHome: myHome, energy: energy, car: car, path: $path)
                 case .charging: ChargingMenuPage(myHome: myHome, energy: energy, car: car, path: $path)
