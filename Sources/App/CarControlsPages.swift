@@ -591,6 +591,7 @@ struct SwipeSheet<Content: View>: View {
     let height: CGFloat       // of the screen
     let unit: CGFloat
     var clearsShade = false   // the shadow above the panel fades away as it reaches the top
+    var extra: CGFloat = 0    // content taller than the screen: how much, so the opened panel still scrolls
     @ViewBuilder let content: Content
     @State private var spot = Spot()
 
@@ -603,7 +604,7 @@ struct SwipeSheet<Content: View>: View {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: low - high).id("down")
                     content
-                        .frame(height: height - high, alignment: .top)
+                        .frame(height: height - high + extra, alignment: .top)
                         .background(alignment: .top) { TSurface.page.frame(height: height * 2) }   // covers the bounce
                         .overlay(alignment: .top) {
                             LinearGradient(colors: [.clear, .black.opacity(0.28)], startPoint: .top, endPoint: .bottom)
