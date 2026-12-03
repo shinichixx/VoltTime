@@ -142,11 +142,11 @@ struct TyresPage: View {
         let value = r.map { $0.bars.map { $0.map { fmt($0) } ?? "–" }.joined(separator: " · ") + " " + unit } ?? "–"
         return sectionBox("Last Cold Pressure", trailing: info,
                           rows: TyreRow(dot: Color(white: 0.56), title: "Cold reading",
-                                        subtitle: r.map { TyreLog.dayTime($0.date) } ?? "Not recorded yet", value: value))
+                                        subtitle: r.map { TyreLog.dayTime($0.date) + ($0.temp.map { " · Outside \(Int($0.rounded()))°C" } ?? "") } ?? "Not recorded yet", value: value))
             .alert("Last Cold Pressure", isPresented: $coldInfo) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("The first reading after a drive starts, once the car has been parked 3 hours or more. Only drives starting 5:30–9:00 AM or from 7:30 PM count, so sun-heated tyres are never taken as cold. The last one stays until the next.")
+                Text("The first reading after a drive starts, once the car has been parked 3 hours or more. Only drives starting between 9 PM and 9 AM count, so sun-heated tyres are never taken as cold. The outside temperature is saved with it for reference.")
             }
     }
 

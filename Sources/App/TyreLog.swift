@@ -17,7 +17,7 @@ final class TyreLog: ObservableObject {
         var manual: Bool
     }
     /// One reading of all four (FL FR RL RR).
-    struct Sample: Equatable { var date: Date; var bars: [Double?] }
+    struct Sample: Equatable { var date: Date; var bars: [Double?]; var temp: Double? = nil }
     struct Stored: Codable, Equatable {
         var low: Reading?
         var veryLow: Reading?
@@ -27,7 +27,7 @@ final class TyreLog: ObservableObject {
         var coldRead: Sample2?  // Last Cold Pressure: first reading of a cold drive start (see noteCold)
     }
     /// Codable twin of `Sample`.
-    struct Sample2: Codable, Equatable { var date: Date; var bars: [Double?] }
+    struct Sample2: Codable, Equatable { var date: Date; var bars: [Double?]; var temp: Double? = nil }
 
     @Published private(set) var data = Stored()
     private var lastFetch: Date?
@@ -78,7 +78,8 @@ final class TyreLog: ObservableObject {
         var previous = data.scanned
         for s in samples where s.date > (data.scanned ?? .distantPast) {
             note(s)
-            noteCold(s, gap: previous.map { s.date.timeIntervalSince($0) } ?? 0)
+            noteCold(s, gap: previous.map { s.date.timeIntervalSince($0) } ?? 0,
+                     liveTemp: now.timeIntervalSince(s.date) < 3600 ? model.car.outsideC : nil)
             // The first reading after 3 quiet hours is a cold one: the vehicle has just set off.
             if previous.map({ s.date.timeIntervalSince($0) >= 3 * 3600 }) ?? true { compareCold(s) }
             previous = s.date
@@ -88,17 +89,17 @@ final class TyreLog: ObservableObject {
     }
 
     /// Last Cold Pressure: the first reading after a drive starts, once the car has been parked 3 hours or more,
-    /// and only when the drive starts at low sun: 5:30-9:00 in the morning or from 7:30 in the evening.
+    /// and only when the drive starts between 9 PM and 9 AM.
     /// (The tyre sensors report once the wheels turn, so that first report is the cold pressure.)
     /// A drive after the afternoon sun is never taken as cold. The newest one is kept.
-    private func noteCold(_ s: Sample, gap: TimeInterval) {
+    private func noteCold(_ s: Sample, gap: TimeInterval, liveTemp: Double?) {
         let cal = Calendar.current
         let c = cal.dateComponents([.hour, .minute], from: s.date)
         let minutes = (c.hour ?? 0) * 60 + (c.minute ?? 0)
-        guard gap >= 3 * 3600, (330...540).contains(minutes) || minutes >= 1170,
+        guard gap >= 3 * 3600, minutes < 540 || minutes >= 1260,
               s.bars.contains(where: { $0 != nil }) else { return }
         if let old = data.coldRead, s.date <= old.date { return }
-        data.coldRead = Sample2(date: s.date, bars: s.bars)
+        data.coldRead = Sample2(date: s.date, bars: s.bars, temp: s.temp ?? liveTemp)
     }
 
     private static func sample(_ r: [String: Any]) -> Sample? {
@@ -106,7 +107,8 @@ final class TyreLog: ObservableObject {
         guard let ts = d("timestamp") else { return nil }
         let bars = ["front_left", "front_right", "rear_left", "rear_right"].map { k in d(k).flatMap { $0 > 0.5 ? $0 : nil } }
         guard bars.contains(where: { $0 != nil }) else { return nil }
-        return Sample(date: Date(timeIntervalSince1970: ts), bars: bars)
+        return Sample(date: Date(timeIntervalSince1970: ts), bars: bars,
+                      temp: d("outside_temp") ?? d("outside_temperature") ?? d("temperature"))
     }
 
     private func note(_ s: Sample) {
