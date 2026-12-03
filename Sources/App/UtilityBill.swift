@@ -147,8 +147,8 @@ extension EnergyStore {
         while m < r.end, m <= Date() {
             guard let iv = cal.dateInterval(of: .month, for: m) else { break }
             let u = monthUse(iv.start, iv.end, f)
-            let actual = current ? nil : Calibration.get(m)?.amount
             let current = iv.contains(Date())
+            let actual = current ? nil : Calibration.get(m)?.amount
             switch period {
             case .month:
                 out.add(u.use.bill(m), u.use, without: u.use.withoutSolar.bill(m), units: BillUnits(u.use))
