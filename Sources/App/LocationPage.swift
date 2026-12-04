@@ -148,7 +148,10 @@ enum ChargerSearch {
             farthest = Swift.max(farthest, here.distance(from: CLLocation(latitude: la, longitude: lo)) / 1000)
             if [100, 150, 200, 210].contains(Int(n(poi, "StatusTypeID") ?? 0)) { return nil }   // not there (any more)
             let all = poi["Connections"] as? [[String: Any]] ?? []
-            let isDC: ([String: Any]) -> Bool = { n($0, "CurrentTypeID") == 30 || n($0, "LevelID") == 3 }
+            let isDC: ([String: Any]) -> Bool = {
+                n($0, "CurrentTypeID") == 30 || n($0, "LevelID") == 3
+                    || [2, 32, 33].contains(Int(n($0, "ConnectionTypeID") ?? 0))   // CHAdeMO and CCS are always DC
+            }
             let dc = group(all.filter(isDC)), ac = group(all.filter { !isDC($0) })
             guard dc != nil || ac != nil else { return nil }
             let name = a["Title"] as? String ?? "Charger"
@@ -210,7 +213,7 @@ enum ChargerSpeed { case dc, ac }
 struct PlugIcon: View {
     let size: CGFloat
     var body: some View {
-        Image(systemName: "powerplug.fill").font(.system(size: size, weight: .bold)).rotationEffect(.degrees(90))
+        Image(systemName: "powerplug.fill").font(.system(size: size, weight: .bold)).rotationEffect(.degrees(-90))
     }
 }
 
