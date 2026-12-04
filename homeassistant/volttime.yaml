@@ -47,6 +47,10 @@ input_datetime:
     name: VoltTime trip start
     has_date: true
     has_time: true
+  volttime_trip_sent:
+    name: VoltTime trip start sent to vehicle
+    has_date: true
+    has_time: true
   volttime_ready_time:
     name: VoltTime ready time
     icon: mdi:clock-check-outline
@@ -180,6 +184,10 @@ script:
     alias: VoltTime – plan the trip charge
     icon: mdi:road-variant
     mode: queued
+    fields:
+      send:
+        description: "force = send to the vehicle, check = only if something changed, none = calculate only."
+        example: check
     sequence:
       - variables:
           soc: "{{ states('sensor.ultra_rouge_battery_level_tessie') | float(0) }}"
@@ -209,6 +217,13 @@ script:
           {% set left = as_timestamp(states('input_datetime.volttime_trip_ready')) - as_timestamp(now()) %}
           {{ 0 < left <= 86400 and (now().hour * 60 + now().minute >= 1170 or now().hour < 12
              or as_timestamp(start) - as_timestamp(now()) < 1800) }}
+      # Sending wakes the vehicle: only on a change by you, or when it holds something out of date.
+      - condition: template
+        value_template: >-
+          {% set mode = send | default('none') %}
+          {{ mode == 'force' or (mode == 'check' and (is_state('input_boolean.volttime_trip_armed', 'off')
+             or states('number.ultra_rouge_charge_limit_tessie') | float(0) != target | float
+             or (as_timestamp(start) - as_timestamp(states('input_datetime.volttime_trip_sent'), 0)) | abs > 600)) }}
       - if:
           - condition: state
             entity_id: input_boolean.volttime_trip_armed
@@ -236,6 +251,11 @@ script:
         data:
           enabled: "true"
           start_time: "{{ as_datetime(start).hour * 60 + as_datetime(start).minute }}"
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.volttime_trip_sent
+        data:
+          timestamp: "{{ as_timestamp(start) }}"
 
   volttime_plan:
     alias: VoltTime – plan tonight's charge
@@ -611,14 +631,17 @@ automation:
           - input_datetime.volttime_trip_ready
           - input_number.volttime_trip_limit
         for: "00:00:05"
+        id: changed
       - trigger: time
         at: "19:30:00"
+        id: check
       - trigger: time_pattern
         minutes: "/30"
       - trigger: state
         entity_id: binary_sensor.tesla_wall_connector_vehicle_connected
         to: "on"
         for: "00:00:30"
+        id: check
     conditions:
       - condition: state
         entity_id: input_boolean.volttime_trip
@@ -630,6 +653,8 @@ automation:
         value_template: "{{ as_timestamp(states('input_datetime.volttime_trip_ready'), 0) > as_timestamp(now()) }}"
     actions:
       - action: script.volttime_trip_plan
+        data:
+          send: "{{ {'changed': 'force', 'check': 'check'}.get(trigger.id, 'none') }}"
 
   - id: volttime_trip_go
     alias: VoltTime – trip charge, start

@@ -36,7 +36,7 @@ struct TripChargePage: View {
                     }
                     .padding(.top, 24)
                 }
-                Text(message ?? (on ? "Rechecked after 7:30 PM and every 30 min. Keep the vehicle plugged in. Turn off to change."
+                Text(message ?? (on ? "Sent to the vehicle when changed, and at 7:30 PM if needed. Keep the vehicle plugged in. Turn off to change."
                                     : "Set the time and limit, then turn on. Turns itself off at the ready time and restores your limit."))
                     .font(.app(size: 12))
                     .foregroundStyle(message == nil ? TeslaDark.rowLabel : TeslaDark.importing)

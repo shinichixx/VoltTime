@@ -630,11 +630,10 @@ struct CarView2: View {
         return Text(([kw] + parts).joined(separator: " · ")).foregroundColor(K.grey)
     }
 
-    /// "02:15", "tomorrow 08:00" or "Sun 08:00".
-    private static func when(_ d: Date) -> String {
-        let cal = Calendar.current, t = hhmm.string(from: d)
-        if cal.isDateInToday(d) { return t }
-        if cal.isDateInTomorrow(d) { return "tomorrow " + t }
+    /// "08:00" today, otherwise "Sat 08:00".
+    private static func day(_ d: Date) -> String {
+        let t = hhmm.string(from: d)
+        if Calendar.current.isDateInToday(d) { return t }
         return d.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "en_GB"))) + " " + t
     }
 
@@ -642,8 +641,8 @@ struct CarView2: View {
         if let t = home.trip, t.ready > Date() {
             if let soc = c.soc, soc >= t.limit - 0.5 { return "Ready to go · at \(Int(t.limit.rounded()))% limit" }
             // An old or already passed start time isn't shown.
-            let start = t.start.flatMap { $0 > Date() && $0 < t.ready ? "Starts " + Self.when($0) + " · " : nil }
-            return "Trip charge · " + (start ?? "") + "Ready by " + Self.when(t.ready)
+            let start = t.start.flatMap { $0 > Date() && $0 < t.ready ? "Starts " + Self.hhmm.string(from: $0) + " · " : nil }
+            return "Trip · " + (start ?? "") + "Ready " + Self.day(t.ready)
         }
         guard let m = home.chargingMode else { return nil }
         if let lim = c.limit, let soc = c.soc, soc >= lim - 0.5 {
@@ -715,10 +714,10 @@ struct CarView2: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.app(size: 16, weight: .semibold)).foregroundStyle(K.title)
                     if let rich {
-                        rich.font(.app(size: 12, weight: .semibold)).lineLimit(1)
+                        rich.font(.app(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
                     } else if let sub {
                         (Text(sub).foregroundColor(K.grey) + Text(tag.map { "  · \($0)" } ?? "").foregroundColor(CarColors.amber))
-                            .font(.app(size: 12, weight: .semibold)).lineLimit(1)
+                            .font(.app(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
                     }
                 }
                 .padding(.leading, 5)
