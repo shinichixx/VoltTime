@@ -16,7 +16,7 @@ struct MapAim: Equatable {
 struct SitePin {
     enum Kind: Equatable {
         case car(heading: Double)
-        case charger(dc: Bool, tesla: Bool, plugs: Int, picked: Bool)
+        case charger(dc: Int?, ac: Int?, tesla: Bool, picked: Bool)
         case stop
         case destination
     }
@@ -157,9 +157,9 @@ struct CarMapView: UIViewRepresentable {
                 v.centerOffset = .zero
                 v.zPriority = .max
                 v.accessibilityLabel = "Copy the vehicle's coordinates"
-            case .charger(let dc, let tesla, let plugs, let picked):
-                let img = image("pin\(dc)\(tesla)\(plugs)\(picked)") {
-                    ChargerPin(dc: dc, tesla: tesla, plugs: plugs, onMap: true, picked: picked).padding(8)
+            case .charger(let dc, let ac, let tesla, let picked):
+                let img = image("pin\(dc ?? -1)_\(ac ?? -1)_\(tesla)\(picked)") {
+                    ChargerPin(dc: dc, ac: ac, tesla: tesla, onMap: true, picked: picked).padding(8)
                 }
                 v.zPriority = picked ? .defaultSelected : .defaultUnselected
                 v.image = img

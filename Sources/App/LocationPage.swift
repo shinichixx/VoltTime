@@ -158,6 +158,7 @@ enum ChargerSearch {
             let address = town.isEmpty ? (a["AddressLine1"] as? String ?? "") : town
             return NearbyCharger(place: MapPlace(name: name, detail: address, lat: la, lon: lo),
                                  km: here.distance(from: CLLocation(latitude: la, longitude: lo)) / 1000,
+                                 cpo: operatorName.hasPrefix("(") ? "" : operatorName,   // "(Unknown Operator)"
                                  tesla: name.localizedCaseInsensitiveContains("tesla") || operatorName.localizedCaseInsensitiveContains("tesla"),
                                  dc: dc, ac: ac)
         }
@@ -195,6 +196,7 @@ struct NearbyCharger: Identifiable, Equatable {
     struct Group: Equatable { var plugs: Int; var kW: Double; var types: String }
     var place: MapPlace
     var km: Double
+    var cpo: String
     var tesla: Bool
     var dc: Group?
     var ac: Group?
@@ -204,22 +206,51 @@ struct NearbyCharger: Identifiable, Equatable {
 /// Which chargers the two zap buttons show (nil = all).
 enum ChargerSpeed { case dc, ac }
 
-/// Zap for DC, plug for AC, with the number of plugs when there's more than one; red for Tesla.
+/// The AC plug, prongs up.
+struct PlugIcon: View {
+    let size: CGFloat
+    var body: some View {
+        Image(systemName: "powerplug.fill").font(.system(size: size, weight: .bold)).rotationEffect(.degrees(90))
+    }
+}
+
+/// Zap and the DC count, then plug and the AC count.
+struct PlugCounts: View {
+    let dc: Int?
+    let ac: Int?
+    var icon: CGFloat = 11
+    var text: CGFloat = 11.5
+    var body: some View {
+        HStack(spacing: 6) {
+            if let dc {
+                HStack(spacing: 3) {
+                    Image(systemName: "bolt.fill").font(.system(size: icon, weight: .bold))
+                    Text("\(dc)").font(.app(size: text, weight: .semibold))
+                }
+            }
+            if let ac {
+                HStack(spacing: 3) {
+                    PlugIcon(size: icon)
+                    Text("\(ac)").font(.app(size: text, weight: .semibold))
+                }
+            }
+        }
+    }
+}
+
+/// A site's plug counts in a bubble; red for Tesla.
 struct ChargerPin: View {
-    let dc: Bool
+    let dc: Int?
+    let ac: Int?
     let tesla: Bool
-    let plugs: Int
     var onMap = false           // on the map: dark with a white edge, to stand out
     var picked = false          // the site whose window is open: blue
     var body: some View {
         let red = Color(red: 1.0, green: 0.23, blue: 0.23)
         let blue = Color(red: 62 / 255, green: 106 / 255, blue: 225 / 255)
         let colour = picked ? blue : tesla ? red : (onMap ? TSurface.page : Color(white: 0.51))
-        let label = HStack(spacing: 3) {
-            Image(systemName: dc ? "bolt.fill" : "powerplug.fill").font(.system(size: onMap ? 12 : 11, weight: .bold))
-            if plugs > 1 { Text("\(plugs)").font(.app(size: onMap ? 12.5 : 11.5, weight: .semibold)) }
-        }
-        .foregroundStyle(.white)
+        let label = PlugCounts(dc: dc, ac: ac, icon: onMap ? 12 : 11, text: onMap ? 12.5 : 11.5)
+            .foregroundStyle(.white)
         Group {
             if onMap {
                 label.padding(.horizontal, 7).frame(minWidth: 24, minHeight: 23)
@@ -618,9 +649,8 @@ struct CarLocationPage: View {
         }
         if tab == .charging && trip == nil {
             for s in shownChargers {
-                guard let g = group(s) else { continue }
                 out.append(SitePin(id: "site\(s.id)", title: s.place.name, coordinate: s.place.coordinate,
-                                  kind: .charger(dc: speed != .ac && s.dc != nil, tesla: s.tesla, plugs: g.plugs, picked: picked?.id == s.id),
+                                  kind: .charger(dc: dcCount(s), ac: acCount(s), tesla: s.tesla, picked: picked?.id == s.id),
                                   tap: { pick(s) }))
             }
         }
@@ -779,19 +809,15 @@ struct CarLocationPage: View {
 
     private func pickedWindow(_ s: NearbyCharger) -> some View {
         let g = group(s)
-        let dc = speed != .ac && s.dc != nil
         let grey = Color(white: 0.55)
         return VStack(alignment: .leading, spacing: 0) {
             Capsule().fill(Color(white: 0.24)).frame(width: 100, height: 4).padding(.top, 10)
                 .frame(maxWidth: .infinity)
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        Image(systemName: dc ? "bolt.fill" : "powerplug.fill").font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(s.tesla ? Color(red: 1.0, green: 0.23, blue: 0.23) : grey)
-                        Text(s.tesla ? (dc ? "Tesla Supercharger" : "Destination Charger") : (g?.types ?? "Charger"))
+                    if !s.cpo.isEmpty {
+                        Text(s.cpo).font(.app(size: 12.5, weight: .medium)).foregroundStyle(grey).lineLimit(1)
                     }
-                    .font(.app(size: 12.5, weight: .medium)).foregroundStyle(grey)
                     Text(s.place.name).font(.app(size: 16, weight: .semibold)).foregroundStyle(.white).lineLimit(2)
                     if !s.place.detail.isEmpty {
                         Text(s.place.detail).font(.app(size: 12.5, weight: .medium)).foregroundStyle(grey).lineLimit(2)
@@ -807,8 +833,11 @@ struct CarLocationPage: View {
             }
             .padding(.top, 18)
             if let g {
-                Text("\(g.plugs) plug\(g.plugs == 1 ? "" : "s") · " + String(format: s.km < 10 ? "%.1f km" : "%.0f km", s.km))
-                    .font(.app(size: 12.5, weight: .semibold)).foregroundStyle(.white).padding(.top, 20)
+                HStack(spacing: 6) {
+                    PlugCounts(dc: dcCount(s), ac: acCount(s), icon: 12, text: 12.5)
+                    Text("· " + String(format: s.km < 10 ? "%.1f km" : "%.0f km", s.km)).font(.app(size: 12.5, weight: .semibold))
+                }
+                .foregroundStyle(.white).padding(.top, 20)
                 if g.kW > 0 {
                     Text("\(Int(g.kW.rounded())) kW max").font(.app(size: 12.5, weight: .medium)).foregroundStyle(grey).padding(.top, 5)
                 }
@@ -1186,6 +1215,10 @@ struct CarLocationPage: View {
         speed == .ac ? s.ac : (s.dc ?? s.ac)
     }
 
+    /// The counts shown for a site: only the filtered kind when filtering.
+    private func dcCount(_ s: NearbyCharger) -> Int? { speed == .ac ? nil : s.dc?.plugs }
+    private func acCount(_ s: NearbyCharger) -> Int? { speed == .dc ? nil : s.ac?.plugs }
+
     @ViewBuilder private func chargerRow(_ s: NearbyCharger) -> some View {
         if let g = group(s) {
             let dc = speed != .ac && s.dc != nil
@@ -1207,11 +1240,12 @@ struct CarLocationPage: View {
                     VStack(alignment: .trailing, spacing: 5) {
                         Button { asking = s.place } label: {
                             VStack(spacing: 3) {
-                                ChargerPin(dc: dc, tesla: s.tesla, plugs: g.plugs)
+                                ChargerPin(dc: dcCount(s), ac: acCount(s), tesla: s.tesla)
                                 Text(String(format: s.km < 10 ? "%.1f km" : "%.0f km", s.km))
                                     .font(.app(size: 10.5, weight: .semibold)).foregroundStyle(.white)
                             }
-                            .frame(width: 50, height: 50)
+                            .padding(.horizontal, 6)
+                            .frame(minWidth: 50, minHeight: 50)
                             .background(RoundedRectangle(cornerRadius: 5).fill(Color(white: 0.18)))
                         }
                         .buttonStyle(.plain)
