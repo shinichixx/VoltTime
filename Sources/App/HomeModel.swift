@@ -29,6 +29,8 @@ final class HomeModel: ObservableObject {
     @Published var plugged: Bool?
     @Published var charging: Bool?
     @Published var chargingMode: String?
+    /// Trip charge as Home Assistant has it; nil when off.
+    @Published var trip: (ready: Date, start: Date?, limit: Double)?
     /// Reminder times (minutes after midnight), sent by Home Assistant only when the car is plugged in at home.
     @Published var reminderTimes: [Int] = [19 * 60]
     @Published var remindersOn = true
@@ -142,7 +144,8 @@ final class HomeModel: ObservableObject {
         let s = await ha.states([Entity.battery, Entity.limit, Entity.plugged, Entity.charging, Entity.readyTime, Entity.start,
                                  Entity.buffer, Entity.amps, Entity.voltage, Entity.efficiency, Entity.capacity,
                                  Entity.destination, Entity.active, Entity.answered, Entity.chargingMode,
-                                 Entity.reminders, Entity.remindersOff] + Destinations.entities)
+                                 Entity.reminders, Entity.remindersOff,
+                                 Entity.trip, Entity.tripReady, Entity.tripStart, Entity.tripLimit] + Destinations.entities)
         if s.isEmpty {
             message = "Can't reach Home Assistant. Check the address and token in Menu › Connection (and Tailscale)."
             return
@@ -168,6 +171,9 @@ final class HomeModel: ObservableObject {
         plugged = s[Entity.plugged].flatMap { $0.isAvailable ? $0.isOn : nil }
         charging = s[Entity.charging].flatMap { $0.isAvailable ? $0.isOn : nil }
         chargingMode = s[Entity.chargingMode].flatMap { $0.isAvailable ? $0.state : nil }
+        trip = s[Entity.trip]?.isOn == true ? s[Entity.tripReady].flatMap { HAClient.parseLocal($0.state) }.map {
+            (ready: $0, start: s[Entity.tripStart].flatMap { HAClient.parseLocal($0.state) }, limit: s[Entity.tripLimit]?.number ?? 100)
+        } : nil
         remindersAvailable = s[Entity.reminders] != nil
         if !savingReminders {
             if let r = s[Entity.reminders] { reminderTimes = Self.parseReminders(r.state) }

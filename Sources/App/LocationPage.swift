@@ -228,6 +228,7 @@ struct PlugIcon: View {
     var body: some View {
         Image(systemName: "powerplug.fill").font(.system(size: size, weight: .bold)).rotationEffect(.degrees(-90))
             .frame(width: size * 0.8)             // the upright glyph; rotating keeps the wide layout box
+            .padding(.trailing, 2)               // same gap to the count as the zap
     }
 }
 
