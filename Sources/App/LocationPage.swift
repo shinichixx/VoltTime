@@ -105,6 +105,19 @@ enum ChargerSearch {
     }
 
     static let radiusKm = 5.0
+    static let maxKm = 50.0
+
+    @MainActor private static var seen: [String: (at: Date, list: [NearbyCharger])] = [:]
+
+    /// A zoomed or moved map's sites, reused for 30 minutes.
+    @MainActor static func around(_ co: CLLocationCoordinate2D, radius: Double, key: String) async throws -> [NearbyCharger] {
+        let s = "\(spot(co)),\(radius)"
+        if let l = seen[s], Date().timeIntervalSince(l.at) < 1800 { return l.list }
+        let list = try await fetch(co, radius: radius, max: 200, key: key).sites
+        if seen.count >= 12 { seen.removeAll() }
+        seen[s] = (Date(), list)
+        return list
+    }
 
     /// "Nearby" only changes after moving about 1 km.
     static func spot(_ co: CLLocationCoordinate2D) -> String { String(format: "%.2f,%.2f", co.latitude, co.longitude) }
@@ -228,16 +241,18 @@ struct PlugCounts: View {
             if let dc {
                 HStack(spacing: 3) {
                     Image(systemName: "bolt.fill").font(.system(size: icon, weight: .bold))
-                    Text("\(dc)").font(.app(size: text, weight: .semibold))
+                    Text("\(dc)").font(.app(size: text, weight: .semibold)).fixedSize()
                 }
             }
             if let ac {
                 HStack(spacing: 3) {
                     PlugIcon(size: icon)
-                    Text("\(ac)").font(.app(size: text, weight: .semibold))
+                    Text("\(ac)").font(.app(size: text, weight: .semibold)).fixedSize()
                 }
             }
         }
+        .padding(.horizontal, 1.5)
+        .fixedSize()
     }
 }
 
@@ -500,6 +515,7 @@ struct CarLocationPage: View {
     @State private var attempt = 0
     @State private var chargersFor = ""
     @State private var area: CLLocationCoordinate2D?     // where the map was moved to; nil = around you
+    @State private var areaKm = ChargerSearch.radiusKm   // search radius there, following the zoom
     @State private var chargerNote: String?
     @State private var asking: MapPlace?
     @State private var typing = false
@@ -552,7 +568,12 @@ struct CarLocationPage: View {
             let behind = ZStack(alignment: .top) {
                 CarMapView(aim: aim, satellite: satellite, bottom: max(0, resting - 20), pins: pins,
                            route: route?.polyline, userMoved: { centred = nil },
-                           settled: { co in if tab == .charging && trip == nil && picked == nil { area = co } })
+                           settled: { co, km in
+                               if tab == .charging && trip == nil && picked == nil {
+                                   areaKm = [5.0, 10, 20, 35].first { $0 >= km } ?? ChargerSearch.maxKm
+                                   area = co
+                               }
+                           })
                     .ignoresSafeArea()
                 topButtons
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -591,7 +612,7 @@ struct CarLocationPage: View {
             if trip == nil && tab == .recents && !onPhone, let co = coord { look(co) }
         }
         .task { await recents.sync() }
-        .task(id: tab == .charging ? (area ?? here).map(ChargerSearch.spot) ?? "" : "") { await loadChargers() }
+        .task(id: tab == .charging ? (area ?? here).map { "\(ChargerSearch.spot($0)),\(searchKm)" } ?? "" : "") { await loadChargers() }
         .task(id: picked?.id) { await loadDrive() }
         .onChange(of: tab) { _, t in
             picked = nil; area = nil
@@ -794,7 +815,7 @@ struct CarLocationPage: View {
     /// Back to the 5 km view it came from, and the list.
     private func unpick() {
         picked = nil; level = .middle
-        if let co = area ?? here { look(co, metres: 10_000) }
+        if let co = area ?? here { look(co, metres: searchKm * 2000) }
     }
 
     /// Time and distance by road from the vehicle.
@@ -1311,7 +1332,7 @@ struct CarLocationPage: View {
             }
         } else {
             if let chargerNote { note(chargerNote) }
-            else if !chargers.isEmpty && shownChargers.isEmpty { note(speed == .dc ? "No DC chargers within 5 km" : "No AC chargers within 5 km") }
+            else if !chargers.isEmpty && shownChargers.isEmpty { note(speed == .dc ? "No DC chargers within \(Int(searchKm)) km" : "No AC chargers within \(Int(searchKm)) km") }
             ForEach(shownChargers) { chargerRow($0) }
         }
     }
@@ -1377,6 +1398,8 @@ struct CarLocationPage: View {
 
     // MARK: Data
 
+    private var searchKm: Double { area == nil ? ChargerSearch.radiusKm : areaKm }
+
     /// Where "nearby" is: the phone, or the vehicle when the phone's position isn't available.
     private var here: CLLocationCoordinate2D? { phone.coordinate ?? coord }
 
@@ -1386,7 +1409,8 @@ struct CarLocationPage: View {
             chargers = []; chargerNote = "Add your Open Charge Map API key: ☰ › Connection › Open Charge Map"; return
         }
         guard let co = area ?? here else { chargerNote = "No position yet"; return }
-        let at = ChargerSearch.spot(co)
+        let km = searchKm
+        let at = "\(ChargerSearch.spot(co)),\(km)"
         if at == chargersFor && !chargers.isEmpty { chargerNote = nil; return }
         chargerNote = chargers.isEmpty ? "Finding chargers…" : nil
         do {
@@ -1395,7 +1419,7 @@ struct CarLocationPage: View {
                 found = try await ChargerSearch.cached(co, key: key)
             } else {
                 // Sites around the middle of the map; distances still from you.
-                found = try await ChargerSearch.nearby(co, key: key)
+                found = try await ChargerSearch.around(co, radius: km, key: key)
                 if let me = here {
                     let from = CLLocation(latitude: me.latitude, longitude: me.longitude)
                     for i in found.indices {
@@ -1407,7 +1431,7 @@ struct CarLocationPage: View {
             if Task.isCancelled { return }
             chargers = found
             chargersFor = at
-            chargerNote = found.isEmpty ? "No chargers listed within 5 km" : nil
+            chargerNote = found.isEmpty ? "No chargers listed within \(Int(km)) km" : nil
         } catch {
             if !Task.isCancelled { chargerNote = error.localizedDescription }
         }

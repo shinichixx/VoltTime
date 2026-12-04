@@ -34,7 +34,7 @@ struct CarMapView: UIViewRepresentable {
     let pins: [SitePin]
     let route: MKPolyline?
     let userMoved: () -> Void
-    let settled: (CLLocationCoordinate2D) -> Void     // the map's centre, 0.5 s after you stop moving it
+    let settled: (CLLocationCoordinate2D, Double) -> Void     // the map's centre and km to its corner, 0.5 s after you stop moving it
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -89,7 +89,7 @@ struct CarMapView: UIViewRepresentable {
         var satellite: Bool?
         var route: MKPolyline?
         var userMoved: () -> Void = {}
-        var settled: (CLLocationCoordinate2D) -> Void = { _ in }
+        var settled: (CLLocationCoordinate2D, Double) -> Void = { _, _ in }
         private var byHand = false
         private var pause: DispatchWorkItem?
         private var shown: [String: PinAnnotation] = [:]
@@ -208,7 +208,11 @@ struct CarMapView: UIViewRepresentable {
             guard byHand else { return }
             pause?.cancel()
             let work = DispatchWorkItem { [weak self, weak map] in
-                if let self, let map { self.settled(map.centerCoordinate) }
+                if let self, let map {
+                    let c = map.centerCoordinate, r = map.visibleMapRect
+                    let km = MKMapPoint(c).distance(to: MKMapPoint(x: r.minX, y: r.minY)) / 1000
+                    self.settled(c, km)
+                }
             }
             pause = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
