@@ -227,6 +227,7 @@ struct PlugIcon: View {
     let size: CGFloat
     var body: some View {
         Image(systemName: "powerplug.fill").font(.system(size: size, weight: .bold)).rotationEffect(.degrees(-90))
+            .frame(width: size * 0.8)             // the upright glyph; rotating keeps the wide layout box
     }
 }
 
@@ -239,13 +240,13 @@ struct PlugCounts: View {
     var body: some View {
         HStack(spacing: 6) {
             if let dc {
-                HStack(spacing: 3) {
+                HStack(spacing: 2) {
                     Image(systemName: "bolt.fill").font(.system(size: icon, weight: .bold))
                     Text("\(dc)").font(.app(size: text, weight: .semibold)).fixedSize()
                 }
             }
             if let ac {
-                HStack(spacing: 3) {
+                HStack(spacing: 2) {
                     PlugIcon(size: icon)
                     Text("\(ac)").font(.app(size: text, weight: .semibold)).fixedSize()
                 }
