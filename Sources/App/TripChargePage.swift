@@ -3,7 +3,7 @@ import SwiftUI
 /// Vehicle Charging → Trip charge: one-off "ready by" date and time, any night (see volttime.yaml).
 struct TripChargePage: View {
     @ObservedObject var home: HomeModel
-    @State private var on = false
+    @AppStorage("tripChargeOn") private var on = false   // last state Home Assistant confirmed
     @State private var ready = TripChargePage.tomorrow8()
     @State private var limit = 100.0
     @State private var start: Date?
@@ -43,6 +43,7 @@ struct TripChargePage: View {
                     .multilineTextAlignment(.center)
                     .padding(20)
             }
+            .padding(.top, 20)
         }
         .teslaPage("Trip charge", black: true, tesla: true)
         .task { await load() }
@@ -51,10 +52,7 @@ struct TripChargePage: View {
     private func load() async {
         guard let ha = HAClient.configured() else { return }
         let s = await ha.states([Entity.trip, Entity.tripReady, Entity.tripStart, Entity.tripLimit])
-        guard let t = s[Entity.trip] else {
-            message = "Install the new volttime.yaml in Home Assistant and restart it."
-            return
-        }
+        guard let t = s[Entity.trip] else { return }
         message = nil
         on = t.isOn
         if on {
@@ -77,7 +75,10 @@ struct TripChargePage: View {
                 try await ha.call("input_number", "set_value", ["entity_id": Entity.tripLimit, "value": limit])
             }
             try await ha.call("input_boolean", v ? "turn_on" : "turn_off", ["entity_id": Entity.trip])
-            on = v
+            // Show the new state only once Home Assistant reports it.
+            guard let t = await ha.states([Entity.trip])[Entity.trip] else { on = false; start = nil; return }
+            on = t.isOn
+            message = nil
             start = nil
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             await load()
