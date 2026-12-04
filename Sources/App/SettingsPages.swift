@@ -781,7 +781,8 @@ struct VehicleChargingPage: View {
                     .padding(.top, 0)            // close under the slim top bar
                 modeTiles
                     .padding(.horizontal, 20)
-                Text(ChargingMode.named(myHome.pendingMode ?? myHome.mode ?? "Routine").detail)
+                Text(routine && home.activeTrip != nil ? "Trip charge on · night plan paused"
+                     : ChargingMode.named(myHome.pendingMode ?? myHome.mode ?? "Routine").detail)
                     .font(.app(size: 12))
                     .foregroundStyle(TeslaDark.rowLabel)
                     .multilineTextAlignment(.center)
@@ -796,13 +797,18 @@ struct VehicleChargingPage: View {
 
                 if routine {
                     TNavRow(title: "Trip charge", icon: "road.lanes",
-                            subtitle: "Be ready on time, any night") { path.append(.tripCharge) }
+                            subtitle: home.activeTrip.map { "On · Ready \(tripTime($0.ready)) · \(Int($0.limit.rounded()))%" }
+                                ?? "Be ready on time, any night") { path.append(.tripCharge) }
                         .padding(.top, 8)
                 }
 
                 // Tonight's charge only in Routine; other modes just keep Charge details (charger settings apply to all).
                 if routine {
-                    TCaption(text: "Tonight's charge", trailing: "Sat–Wed", info: { showHow = true })
+                    if home.activeTrip != nil {
+                        TCaption(text: "Trip charge")
+                    } else {
+                        TCaption(text: "Tonight's charge", trailing: "Sat–Wed", info: { showHow = true })
+                    }
                     tonight
                 } else {
                     Rectangle().fill(Color.clear).frame(height: 20)
@@ -868,6 +874,16 @@ struct VehicleChargingPage: View {
 
     private var nowSoc: Double { home.liveSoc ?? home.startSoc }
 
+    private var shownLimit: Double { home.activeTrip?.limit ?? home.limit }
+
+    /// "08:00" today, otherwise "Sat 08:00".
+    private func tripTime(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB")
+        f.dateFormat = Calendar.current.isDateInToday(d) ? "HH:mm" : "EEE HH:mm"
+        return f.string(from: d)
+    }
+
     private var tonight: some View {
         let r = home.result
         return VStack(spacing: 0) {
@@ -887,13 +903,27 @@ struct VehicleChargingPage: View {
                     Text("now").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
                     Spacer()
                     Text("Limit").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
-                    Text("\(Int(home.limit.rounded()))%").font(.app(size: 15, weight: .medium)).foregroundStyle(.white)
+                    Text("\(Int(shownLimit.rounded()))%").font(.app(size: 15, weight: .medium)).foregroundStyle(.white)
                 }
-                TBatteryBar(now: nowSoc, limit: home.limit)
+                TBatteryBar(now: nowSoc, limit: shownLimit)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 16)
 
+            if let t = home.activeTrip {
+                TRow("Ready by", icon: "clock") {
+                    Text(tripTime(t.ready)).font(.app(size: 17, weight: .light)).foregroundStyle(.white)
+                }
+                TRow("Starts charging", icon: "powerplug", subtitle: home.charging == true ? "Charging now" : "Set by Trip charge") {
+                    if home.charging == true {
+                        Text("Charging").font(.app(size: 22, weight: .light)).foregroundStyle(TSurface.green)
+                    } else {
+                        // An already passed start time isn't shown.
+                        Text(t.start.flatMap { $0 > Date() && $0 < t.ready ? tripTime($0) : nil } ?? "—")
+                            .font(.app(size: 17, weight: .light)).foregroundStyle(.white)
+                    }
+                }
+            } else {
             TSegment(items: [dest.presets[0].name, dest.presets[1].name, "Others"],
                      subs: ["\(Int(dest.presets[0].limit))%", "\(Int(dest.presets[1].limit))%", "Slider"],
                      selected: tripIndex, disabled: home.settingLimit) { i in
@@ -926,8 +956,9 @@ struct VehicleChargingPage: View {
                     syncTag.padding(.top, -4)
                 }
             }
+            }
             TNavRow(title: "Charge details", icon: "list.bullet.rectangle",
-                    subtitle: r.minutes == 0 || noNight ? "Reminders, safety buffer, charger settings"
+                    subtitle: r.minutes == 0 || noNight || home.activeTrip != nil ? "Reminders, safety buffer, charger settings"
                         : "\(Fmt.longDuration(r.minutes)) · +\(Int(r.deltaPct.rounded()))% · \(String(format: "%.1f kWh", r.packKWh))",
                     last: true) {
                 path.append(.chargeDetails)

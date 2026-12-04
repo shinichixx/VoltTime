@@ -327,13 +327,16 @@ final class HomeModel: ObservableObject {
         return f.string(from: Date())
     }
 
+    /// Trip charge on and its ready time still ahead: the night plan is paused.
+    var activeTrip: (ready: Date, start: Date?, limit: Double)? { trip.flatMap { $0.ready > Date() ? $0 : nil } }
+
     /// Sat–Wed, 7–10 pm, Routine, plugged in, not answered, not dismissed tonight.
     var shouldAsk: Bool {
         let cal = Calendar.current
         let now = Date()
         let hour = cal.component(.hour, from: now)
         let weekday = cal.component(.weekday, from: now)   // 1 = Sunday … 7 = Saturday
-        guard haConfigured, (19..<22).contains(hour), [7, 1, 2, 3, 4].contains(weekday) else { return false }
+        guard haConfigured, activeTrip == nil, (19..<22).contains(hour), [7, 1, 2, 3, 4].contains(weekday) else { return false }
         guard (chargingMode ?? "Routine") == "Routine", plugged == true, !answered else { return false }
         return dismissedNight != nightKey
     }
