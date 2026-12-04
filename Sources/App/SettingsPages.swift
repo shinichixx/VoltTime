@@ -4,7 +4,7 @@ import SwiftUI
 enum Route: Hashable {
     case charging, chargeHistory, chargeCost, chargerMap
     case costDetail(CostKind)
-    case energy, settings, vehicleCharging, ratePlan, chargeDetails, homeAssistant, charge, impact, energyGraph, calibration
+    case energy, settings, tripCharge, vehicleCharging, ratePlan, chargeDetails, homeAssistant, charge, impact, energyGraph, calibration
     case menu, carDetail(CarDetail), energyView(EnergyComponent)
 }
 
@@ -792,6 +792,12 @@ struct VehicleChargingPage: View {
                     Text(msg).font(.app(size: 12)).foregroundStyle(TeslaDark.importing)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 6)
+                }
+
+                if routine {
+                    TNavRow(title: "Trip charge", icon: "road.lanes",
+                            subtitle: "Be ready on time, any night") { path.append(.tripCharge) }
+                        .padding(.top, 8)
                 }
 
                 // Tonight's charge only in Routine; other modes just keep Charge details (charger settings apply to all).

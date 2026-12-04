@@ -39,6 +39,14 @@
 # =====================================================================================
 
 input_datetime:
+  volttime_trip_ready:
+    name: VoltTime trip ready by
+    has_date: true
+    has_time: true
+  volttime_trip_start:
+    name: VoltTime trip start
+    has_date: true
+    has_time: true
   volttime_ready_time:
     name: VoltTime ready time
     icon: mdi:clock-check-outline
@@ -51,6 +59,20 @@ input_datetime:
     has_time: true
 
 input_number:
+  volttime_trip_limit:
+    name: VoltTime trip limit
+    min: 50
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+  volttime_trip_prev_limit:
+    name: VoltTime limit before trip
+    min: 20
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
   volttime_dest1_limit:
     name: VoltTime destination 1 limit
     min: 20
@@ -123,6 +145,13 @@ input_text:
     max: 100
 
 input_boolean:
+  volttime_trip:
+    name: VoltTime trip charge
+    icon: mdi:road-variant
+  volttime_trip_armed:
+    name: VoltTime trip limit applied
+  volttime_trip_charging:
+    name: VoltTime trip charging window
   volttime_active:
     name: VoltTime tonight active
     icon: mdi:car-clock
@@ -145,6 +174,67 @@ rest_command:
     timeout: 90
 
 script:
+  volttime_trip_plan:
+    alias: VoltTime – plan the trip charge
+    icon: mdi:road-variant
+    mode: queued
+    sequence:
+      - variables:
+          soc: "{{ states('sensor.ultra_rouge_battery_level_tessie') | float(0) }}"
+          target: "{{ states('input_number.volttime_trip_limit') | float(100) }}"
+          kw: >-
+            {{ states('input_number.volttime_amps') | float(32) * states('input_number.volttime_voltage') | float(240) / 1000
+               * states('input_number.volttime_efficiency') | float(93) / 100 }}
+          minutes: >-
+            {% set need = [target | float - soc | float, 0] | max %}
+            {% set topoff = [([target | float, 100] | min) - ([soc | float, 99] | max), 0] | max * 25 %}
+            {{ (need / 100 * states('input_number.volttime_capacity') | float(79) / (kw | float(7.14)) * 60 + topoff) | round(0) | int }}
+          start: >-
+            {% set ready = as_datetime(states('input_datetime.volttime_trip_ready')) | as_local %}
+            {% set s = ready - timedelta(minutes=(minutes | int) + (states('input_number.volttime_buffer') | float(15) | int)) %}
+            {% set earliest = now() + timedelta(minutes=2) %}
+            {% if s < earliest %}{% set s = earliest %}{% endif %}
+            {% if s.weekday() < 5 and (14 <= s.hour < 22 or (s.hour == 22 and s.minute < 15)) %}{% set s = s.replace(hour=22, minute=15) %}{% endif %}
+            {{ s.replace(second=0, microsecond=0).isoformat() }}
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.volttime_trip_start
+        data:
+          timestamp: "{{ as_timestamp(start) }}"
+      # From 7:30pm (or when the start is close): put the trip limit and start time into the vehicle.
+      - condition: template
+        value_template: >-
+          {% set left = as_timestamp(states('input_datetime.volttime_trip_ready')) - as_timestamp(now()) %}
+          {{ 0 < left <= 86400 and (now().hour * 60 + now().minute >= 1170 or now().hour < 12
+             or as_timestamp(start) - as_timestamp(now()) < 1800) }}
+      - if:
+          - condition: state
+            entity_id: input_boolean.volttime_trip_armed
+            state: "off"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.volttime_trip_prev_limit
+            data:
+              value: "{{ states('number.ultra_rouge_charge_limit_tessie') | float(80) }}"
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.volttime_trip_armed
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.volttime_active
+      - action: number.set_value
+        continue_on_error: true
+        target:
+          entity_id: number.ultra_rouge_charge_limit_tessie
+        data:
+          value: "{{ target | float }}"
+      - action: rest_command.volttime_tessie_schedule
+        continue_on_error: true
+        data:
+          enabled: "true"
+          start_time: "{{ as_datetime(start).hour * 60 + as_datetime(start).minute }}"
+
   volttime_plan:
     alias: VoltTime – plan tonight's charge
     icon: mdi:calculator-variant-outline
@@ -219,6 +309,10 @@ automation:
         at: "19:00:00"
         id: evening
     conditions:
+      - condition: template # TRIP
+        value_template: >-
+          {{ not (is_state('input_boolean.volttime_trip', 'on')
+             and 0 < as_timestamp(states('input_datetime.volttime_trip_ready'), 0) - as_timestamp(now()) <= 86400) }}
       - condition: time
         after: "18:59:59"
         weekday: [sat, sun, mon, tue, wed]
@@ -269,6 +363,10 @@ automation:
       - trigger: time_pattern
         minutes: "/1"
     conditions:
+      - condition: template # TRIP
+        value_template: >-
+          {{ not (is_state('input_boolean.volttime_trip', 'on')
+             and 0 < as_timestamp(states('input_datetime.volttime_trip_ready'), 0) - as_timestamp(now()) <= 86400) }}
       - condition: template
         value_template: >-
           {% set raw = states('input_text.volttime_reminders') %}
@@ -365,6 +463,10 @@ automation:
         to: ~
         for: "00:00:20"
     conditions:
+      - condition: template # TRIP
+        value_template: >-
+          {{ not (is_state('input_boolean.volttime_trip', 'on')
+             and 0 < as_timestamp(states('input_datetime.volttime_trip_ready'), 0) - as_timestamp(now()) <= 86400) }}
       - condition: state
         entity_id: input_boolean.volttime_active
         state: "on"
@@ -381,6 +483,10 @@ automation:
       - trigger: time
         at: "22:00:00"
     conditions:
+      - condition: template # TRIP
+        value_template: >-
+          {{ not (is_state('input_boolean.volttime_trip', 'on')
+             and 0 < as_timestamp(states('input_datetime.volttime_trip_ready'), 0) - as_timestamp(now()) <= 86400) }}
       - condition: state
         entity_id: input_boolean.volttime_active
         state: "on"
@@ -422,6 +528,10 @@ automation:
       - trigger: time
         at: input_datetime.volttime_start
     conditions:
+      - condition: template # TRIP
+        value_template: >-
+          {{ not (is_state('input_boolean.volttime_trip', 'on')
+             and 0 < as_timestamp(states('input_datetime.volttime_trip_ready'), 0) - as_timestamp(now()) <= 86400) }}
       - condition: state
         entity_id: input_boolean.volttime_active
         state: "on"
@@ -474,6 +584,11 @@ automation:
         from: "on"
         to: "off"
         for: "00:01:00"
+    conditions:
+      - condition: template # TRIP
+        value_template: >-
+          {{ not (is_state('input_boolean.volttime_trip', 'on')
+             and 0 < as_timestamp(states('input_datetime.volttime_trip_ready'), 0) - as_timestamp(now()) <= 86400) }}
     actions:
       - action: rest_command.volttime_tessie_schedule
         continue_on_error: true
@@ -482,6 +597,124 @@ automation:
           start_time: >-
             {% set r = today_at(states('input_datetime.volttime_ready_time')) %}
             {{ ((r.hour * 60 + r.minute) - (states('input_number.volttime_buffer') | float(15) | int)) % 1440 }}
+
+  # ---------------------------------------------------------------- trip charge (any night, incl. Thu/Fri)
+  - id: volttime_trip_replan
+    alias: VoltTime – trip charge, plan
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id:
+          - input_boolean.volttime_trip
+          - input_datetime.volttime_trip_ready
+          - input_number.volttime_trip_limit
+        for: "00:00:05"
+      - trigger: time
+        at: "19:30:00"
+      - trigger: time_pattern
+        minutes: "/30"
+      - trigger: state
+        entity_id: binary_sensor.tesla_wall_connector_vehicle_connected
+        to: "on"
+        for: "00:00:30"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.volttime_trip
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.volttime_trip_charging
+        state: "off"
+      - condition: template
+        value_template: "{{ as_timestamp(states('input_datetime.volttime_trip_ready'), 0) > as_timestamp(now()) }}"
+    actions:
+      - action: script.volttime_trip_plan
+
+  - id: volttime_trip_go
+    alias: VoltTime – trip charge, start
+    mode: restart
+    triggers:
+      - trigger: time
+        at: input_datetime.volttime_trip_start
+    conditions:
+      - condition: state
+        entity_id: input_boolean.volttime_trip
+        state: "on"
+      - condition: state
+        entity_id: binary_sensor.tesla_wall_connector_vehicle_connected
+        state: "on"
+      - condition: template
+        value_template: >-
+          {{ 0 < as_timestamp(states('input_datetime.volttime_trip_ready'), 0) - as_timestamp(now()) <= 86400 }}
+    actions:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.volttime_trip_charging
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.tesla_charging_mode
+        data:
+          option: Routine
+      - action: number.set_value
+        continue_on_error: true
+        target:
+          entity_id: number.ultra_rouge_charge_limit_tessie
+        data:
+          value: "{{ states('input_number.volttime_trip_limit') | float(100) }}"
+      - repeat:
+          count: 3
+          sequence:
+            - if:
+                - condition: state
+                  entity_id: switch.ultra_rouge_charge_2
+                  state: "off"
+              then:
+                - action: switch.turn_on
+                  continue_on_error: true
+                  target:
+                    entity_id: switch.ultra_rouge_charge_2
+            - delay: "00:00:30"
+            - action: number.set_value
+              continue_on_error: true
+              target:
+                entity_id: number.ultra_rouge_charge_current_tessie
+              data:
+                value: "{{ [32, state_attr('number.ultra_rouge_charge_current_tessie', 'max') | int(32)] | min }}"
+            - delay: "00:04:30"
+
+  - id: volttime_trip_end
+    alias: VoltTime – trip charge, finish
+    mode: single
+    triggers:
+      - trigger: time
+        at: input_datetime.volttime_trip_ready
+      - trigger: state
+        entity_id: input_boolean.volttime_trip
+        to: "off"
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ is_state('input_boolean.volttime_trip', 'off')
+             or as_timestamp(states('input_datetime.volttime_trip_ready'), 0) <= as_timestamp(now()) + 30 }}
+    actions:
+      - if:
+          - condition: state
+            entity_id: input_boolean.volttime_trip_armed
+            state: "on"
+        then:
+          - action: number.set_value
+            continue_on_error: true
+            target:
+              entity_id: number.ultra_rouge_charge_limit_tessie
+            data:
+              value: "{{ states('input_number.volttime_trip_prev_limit') | float(80) }}"
+      - action: input_boolean.turn_off
+        target:
+          entity_id:
+            - input_boolean.volttime_trip
+            - input_boolean.volttime_trip_armed
+            - input_boolean.volttime_trip_charging
 
   # ---------------------------------------------------------------- morning reset
   - id: volttime_reset
