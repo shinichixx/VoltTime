@@ -152,6 +152,8 @@ input_boolean:
     name: VoltTime trip limit applied
   volttime_trip_charging:
     name: VoltTime trip charging window
+  volttime_trip_alerted:
+    name: VoltTime trip alert sent
   volttime_active:
     name: VoltTime tonight active
     icon: mdi:car-clock
@@ -660,26 +662,123 @@ automation:
           entity_id: number.ultra_rouge_charge_limit_tessie
         data:
           value: "{{ states('input_number.volttime_trip_limit') | float(100) }}"
-      - repeat:
-          count: 3
-          sequence:
-            - if:
-                - condition: state
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.volttime_trip_alerted
+      - if:
+          - condition: state
+            entity_id: switch.ultra_rouge_charge_2
+            state: "off"
+        then:
+          - action: switch.turn_on
+            continue_on_error: true
+            target:
+              entity_id: switch.ultra_rouge_charge_2
+      - delay: "00:00:30"
+      - action: number.set_value
+        continue_on_error: true
+        target:
+          entity_id: number.ultra_rouge_charge_current_tessie
+        data:
+          value: "{{ [32, state_attr('number.ultra_rouge_charge_current_tessie', 'max') | int(32)] | min }}"
+
+  # Checks 5, 10 and 15 min after the trip charge starts, then every 30 min until the ready time.
+  - id: volttime_trip_check
+    alias: VoltTime – trip charge, check
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.volttime_trip
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.volttime_trip_charging
+        state: "on"
+      - condition: template
+        value_template: >-
+          {% set m = ((as_timestamp(now()) - as_timestamp(states('input_datetime.volttime_trip_start'), 0)) // 60) | int %}
+          {{ m in [5, 10, 15] or (m > 15 and (m - 15) % 30 == 0) }}
+      - condition: template
+        value_template: >-
+          {{ states('sensor.ultra_rouge_battery_level_tessie') | float(0)
+             < states('input_number.volttime_trip_limit') | float(100) - 2 }}
+    actions:
+      - variables:
+          minute: "{{ ((as_timestamp(now()) - as_timestamp(states('input_datetime.volttime_trip_start'), 0)) // 60) | int }}"
+          ok: >-
+            {% set w = states('sensor.tesla_wall_connector_vehicle_current') | float(0) * states('sensor.power_meter_voltage') | float(240) %}
+            {% set t = states('sensor.ultra_rouge_charging_2') %}
+            {{ (w > 2000 and t == 'charging') or (t in ['unavailable', 'unknown'] and w > 6000) }}
+      - if:
+          - condition: template
+            value_template: "{{ not ok and is_state('binary_sensor.tesla_wall_connector_vehicle_connected', 'on') }}"
+        then:
+          - if:
+              - condition: state
+                entity_id: switch.ultra_rouge_charge_2
+                state: "on"
+            then:
+              - action: switch.turn_off
+                continue_on_error: true
+                target:
                   entity_id: switch.ultra_rouge_charge_2
-                  state: "off"
-              then:
-                - action: switch.turn_on
-                  continue_on_error: true
-                  target:
-                    entity_id: switch.ultra_rouge_charge_2
-            - delay: "00:00:30"
-            - action: number.set_value
-              continue_on_error: true
-              target:
-                entity_id: number.ultra_rouge_charge_current_tessie
-              data:
-                value: "{{ [32, state_attr('number.ultra_rouge_charge_current_tessie', 'max') | int(32)] | min }}"
-            - delay: "00:04:30"
+              - delay: "00:00:15"
+          - action: switch.turn_on
+            continue_on_error: true
+            target:
+              entity_id: switch.ultra_rouge_charge_2
+          - delay: "00:00:30"
+          - action: number.set_value
+            continue_on_error: true
+            target:
+              entity_id: number.ultra_rouge_charge_current_tessie
+            data:
+              value: "{{ [32, state_attr('number.ultra_rouge_charge_current_tessie', 'max') | int(32)] | min }}"
+          - delay: "00:02:00"
+        else:
+          - if:
+              - condition: template
+                value_template: >-
+                  {{ ok and states('number.ultra_rouge_charge_current_tessie') | int(32)
+                     < [32, state_attr('number.ultra_rouge_charge_current_tessie', 'max') | int(32)] | min }}
+            then:
+              - action: number.set_value
+                continue_on_error: true
+                target:
+                  entity_id: number.ultra_rouge_charge_current_tessie
+                data:
+                  value: "{{ [32, state_attr('number.ultra_rouge_charge_current_tessie', 'max') | int(32)] | min }}"
+      - variables:
+          ok: >-
+            {% set w = states('sensor.tesla_wall_connector_vehicle_current') | float(0) * states('sensor.power_meter_voltage') | float(240) %}
+            {% set t = states('sensor.ultra_rouge_charging_2') %}
+            {{ (w > 2000 and t == 'charging') or (t in ['unavailable', 'unknown'] and w > 6000) }}
+          kw: "{{ (states('sensor.tesla_wall_connector_vehicle_current') | float(0) * states('sensor.power_meter_voltage') | float(240) / 1000) | round(1) }}"
+      - if:
+          - condition: template
+            value_template: "{{ not ok and minute >= 15 and is_state('input_boolean.volttime_trip_alerted', 'off') }}"
+        then:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.volttime_trip_alerted
+          - action: notify.mobile_app_ridhuans_iphone_15_pro
+            data:
+              title: Trip charge is not charging
+              message: "Wall Connector {{ kw }} kW, battery {{ states('sensor.ultra_rouge_battery_level_tessie') }}%. Check the plug and vehicle."
+      - if:
+          - condition: template
+            value_template: "{{ ok and is_state('input_boolean.volttime_trip_alerted', 'on') }}"
+        then:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.volttime_trip_alerted
+          - action: notify.mobile_app_ridhuans_iphone_15_pro
+            data:
+              title: Trip charge resumed
+              message: "Charging at {{ kw }} kW."
 
   - id: volttime_trip_end
     alias: VoltTime – trip charge, finish
