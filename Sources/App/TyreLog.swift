@@ -25,6 +25,8 @@ final class TyreLog: ObservableObject {
         var scanned: Date?      // history read up to here
         var cold: [Double?]?    // the last cold reading, to compare the next one with
         var coldRead: Sample2?  // Last Cold Pressure: first reading of a cold drive start (see noteCold)
+        var coldDrive: Date?    // the last drive looked at for it
+        var coldWhy: String?    // why that drive did not count, when it did not
     }
     /// Codable twin of `Sample`.
     struct Sample2: Codable, Equatable { var date: Date; var bars: [Double?]; var temp: Double? = nil }
@@ -33,7 +35,14 @@ final class TyreLog: ObservableObject {
     private var lastFetch: Date?
     private var busy = false
 
-    private init() { reload() }
+    private init() {
+        reload()
+        // Build 248: the cold-pressure rule changed, so the history is read once more to fill it in.
+        if !UserDefaults.standard.bool(forKey: "car.tyre.coldv2") {
+            UserDefaults.standard.set(true, forKey: "car.tyre.coldv2")
+            rescan()
+        }
+    }
 
     func reload() {
         data = UserDefaults.standard.data(forKey: Self.key)
@@ -50,6 +59,8 @@ final class TyreLog: ObservableObject {
         data.scanned = nil
         data.cold = nil
         data.coldRead = nil
+        data.coldDrive = nil
+        data.coldWhy = nil
         lastFetch = nil
         save()
     }
@@ -66,7 +77,7 @@ final class TyreLog: ObservableObject {
             note(live)
             save()
         }
-        guard !busy, lastFetch.map({ Date().timeIntervalSince($0) > 900 }) ?? true,
+        guard !busy, lastFetch.map({ Date().timeIntervalSince($0) > (model.driving ? 180 : 900) }) ?? true,
               let t = TessieClient.configured(), let vin = model.vin else { return }
         busy = true
         defer { busy = false }
@@ -94,21 +105,34 @@ final class TyreLog: ObservableObject {
         save()
     }
 
-    /// Last Cold Pressure: the first reading after a drive starts, once the car has been parked 3 hours or more,
-    /// and only when the drive starts between 9 PM and 9 AM.
+    static let coldEndKey = "car.tyre.coldEnd"
+    /// Drives starting from 9 PM until this hour (default 9 AM) can give a cold reading.
+    static var coldEndHour: Int { UserDefaults.standard.object(forKey: coldEndKey) as? Int ?? 9 }
+
+    /// Last Cold Pressure: the first tyre report of a drive, within 20 minutes of it starting, once the car has been
+    /// parked 3 hours or more, and only when the drive starts between 9 PM and the end hour (default 9 AM).
     /// (The tyre sensors report once the wheels turn, so that first report is the cold pressure.)
-    /// A drive after the afternoon sun is never taken as cold. The newest one is kept.
+    /// A drive after the afternoon sun is never taken as cold. The newest one is kept, and when a drive does not
+    /// count, the reason is kept for the Tyres page.
     private func noteCold(_ s: Sample, drives: [(start: Date, end: Date)], liveTemp: Double?) {
         // The drive this report belongs to, and the drive before it.
-        guard let k = drives.lastIndex(where: { $0.start <= s.date }) else { return }
+        guard let k = drives.lastIndex(where: { $0.start <= s.date }), s.bars.contains(where: { $0 != nil }) else { return }
         let d = drives[k]
-        guard s.date.timeIntervalSince(d.start) <= 300,            // within the first 5 minutes of driving
-              k == 0 || d.start.timeIntervalSince(drives[k - 1].end) >= 3 * 3600,   // parked 3 hours or more
-              s.bars.contains(where: { $0 != nil }) else { return }
-        let c = Calendar.current.dateComponents([.hour], from: d.start)
-        let h = c.hour ?? 0
-        guard h >= 21 || h < 9 else { return }                     // drive starts between 9 PM and 9 AM
-        if let old = data.coldRead, old.date >= d.start { return } // only the first report of that drive
+        guard data.coldDrive != d.start else { return }             // only the first report of each drive
+        data.coldDrive = d.start
+        let label = Self.dayTime(d.start)
+        let end = Self.coldEndHour
+        let h = Calendar.current.component(.hour, from: d.start)
+        guard s.date.timeIntervalSince(d.start) <= 1200 else {
+            data.coldWhy = "Drive \(label): no tyre report in its first 20 minutes"; return
+        }
+        guard k == 0 || d.start.timeIntervalSince(drives[k - 1].end) >= 3 * 3600 else {
+            data.coldWhy = "Drive \(label): parked less than 3 hours before"; return
+        }
+        guard h >= 21 || h < end else {
+            data.coldWhy = "Drive \(label): started outside 9 PM–\(end == 12 ? "12 PM" : "\(end) AM")"; return
+        }
+        data.coldWhy = nil
         data.coldRead = Sample2(date: s.date, bars: s.bars, temp: s.temp ?? liveTemp)
     }
 

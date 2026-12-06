@@ -13,7 +13,11 @@ struct CellReading: Codable, Equatable {
     var minV: Double
     var soc: Double?
     var parked: Bool
-    var mv: Double { (maxV - minV) * 1000 }
+    /// Typed in by hand (Cell Balance › Edit): the gap is entered directly, there are no cell voltages.
+    var gapMV: Double? = nil
+    var manual: Bool? = nil
+    var mv: Double { gapMV ?? (maxV - minV) * 1000 }
+    var isManual: Bool { manual == true }
 }
 
 struct HealthPoint: Codable, Equatable {
@@ -106,6 +110,18 @@ final class BatteryHistory: ObservableObject {
         BatteryAlerts.cellGap(r, before: before)
     }
 
+    /// A reading typed in by hand: one per day, the newest date is the latest parked reading.
+    func addManual(mv: Double, soc: Double?, date: Date) {
+        let cal = Calendar.current
+        let r = CellReading(date: date, maxV: 0, minV: 0, soc: soc, parked: true, gapMV: mv, manual: true)
+        let before = parked.last { !cal.isDate($0.date, inSameDayAs: r.date) && CellStatus($0) != .notJudged }
+        parked.removeAll { cal.isDate($0.date, inSameDayAs: r.date) }
+        parked.append(r)
+        parked.sort { $0.date < $1.date }
+        save()
+        if parked.last == r { BatteryAlerts.cellGap(r, before: before) }
+    }
+
     /// The highest gap on the current drive (a new drive starts after 30 minutes without readings).
     func addRoad(_ r: CellReading) {
         if let old = road, r.date.timeIntervalSince(old.date) < 1800, old.mv >= r.mv {
@@ -164,6 +180,7 @@ final class S3XYLink: ObservableObject {
     @Published private(set) var onWifi = false
     @Published private(set) var link = "not started"      // NWConnection state
     @Published private(set) var sent = 0
+    @Published private(set) var cells = 0                  // cell voltages seen in the last 30 s
     @Published private(set) var lastError: String?
     /// Plain-words reason it isn't connected (nil while frames are arriving).
     @Published private(set) var problem: String?
@@ -278,11 +295,12 @@ final class S3XYLink: ObservableObject {
             firstGood = nil
             if !onWifi { problem = "Not on Wi-Fi. Join \(UserDefaults.standard.string(forKey: Self.ssidKey) ?? "S3XY_OBD") in iPhone Settings." }
             else if problem == nil || !(problem?.hasPrefix("Local") ?? false) {
-                problem = "Joined Wi-Fi, no reply from the Commander. Check ScanMyTesla support is on (and Always ON)."
+                problem = "Joined Wi-Fi, no reply from the Commander. Check ScanMyTesla support is on (and Always ON), and that the vehicle is awake."
             }
-            if let s = started, Date().timeIntervalSince(s) > 4, Date().timeIntervalSince(lastFrame ?? .distantPast) > 4 {
+            // The Commander serves one client, so the link is kept steady: a fresh one only after 20 s of silence.
+            if let s = started, Date().timeIntervalSince(s) > 20, Date().timeIntervalSince(lastFrame ?? .distantPast) > 20 {
                 if frames == 0 { useAllMode.toggle() }
-                restart()   // nothing for 4 s: a fresh link (restart sets started again)
+                restart()   // restart sets started again
             }
         }
         evaluate()
@@ -301,13 +319,18 @@ final class S3XYLink: ObservableObject {
         let snap = decoder.snapshot()
         let bricks = snap.bricks, minMax332 = snap.minMax332, canGear = snap.canGear
         var mx: Double?, mn: Double?
-        let fresh = bricks.values.filter { now.timeIntervalSince($0.at) < 20 }
+        let fresh = bricks.values.filter { now.timeIntervalSince($0.at) < 30 }
+        cells = fresh.count
         if fresh.count >= 90 {
             mx = fresh.map(\.v).max(); mn = fresh.map(\.v).min()
-        } else if let m = minMax332, now.timeIntervalSince(m.at) < 10 {
+        } else if let m = minMax332, now.timeIntervalSince(m.at) < 15 {
             mx = m.max; mn = m.min
         }
-        guard let mx, let mn else { return }
+        guard let mx, let mn else {
+            // Messages arrive but no cell voltages: the vehicle is probably asleep.
+            if state == .receiving { problem = "Receiving messages, but no cell voltages yet. Wake the vehicle (open a door or press the brake) and keep Teslar open." }
+            return
+        }
         let ctx = context()
         let parked = canGear.map { $0 == 1 } ?? ctx.parked
         let r = CellReading(date: now, maxV: mx, minV: mn, soc: ctx.soc, parked: parked)

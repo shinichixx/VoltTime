@@ -773,6 +773,8 @@ struct VehicleChargingPage: View {
     @Binding var path: [Route]
     @State private var showHow = false
     private var routine: Bool { (myHome.mode ?? "Routine") == "Routine" }
+    /// The vehicle is somewhere else (a hotel, say): the modes wait until it is home again.
+    private var away: Bool { car.car.lat != nil && !car.isHome && (myHome.mode ?? "Routine") != "Off" }
 
     var body: some View {
         ScrollView {
@@ -781,7 +783,8 @@ struct VehicleChargingPage: View {
                     .padding(.top, 0)            // close under the slim top bar
                 modeTiles
                     .padding(.horizontal, 20)
-                Text(routine && home.activeTrip != nil ? "Trip charge on · night plan paused"
+                Text(away ? "Away · " + (myHome.mode ?? "Routine") + " resumes at home"
+                     : routine && home.activeTrip != nil ? "Trip charge on · night plan paused"
                      : ChargingMode.named(myHome.pendingMode ?? myHome.mode ?? "Routine").detail)
                     .font(.app(size: 12))
                     .foregroundStyle(TeslaDark.rowLabel)

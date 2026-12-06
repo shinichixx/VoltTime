@@ -9,6 +9,7 @@ struct TyresPage: View {
     @AppStorage(CarModel.unitKey) private var unit = "bar"
     @AppStorage(TyreRanges.revKey) private var rangesRev = 0
     @State private var coldInfo = false
+    @AppStorage(TyreLog.coldEndKey) private var coldEnd = 9
     private var c: CarSnapshot { model.car }
     private static let names = ["Front left", "Front right", "Rear left", "Rear right"]
 
@@ -138,16 +139,20 @@ struct TyresPage: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("About Last Cold Pressure")
+        let edit = NavigationLink { TyreColdPage() } label: {
+            Text("Edit").font(.app(size: 13, weight: .semibold)).foregroundStyle(TyreRanges.blue)
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Edit Last Cold Pressure")
         let r = log.data.coldRead
         let value = r.map { $0.bars.map { $0.map { fmt($0) } ?? "–" }.joined(separator: " · ") + " " + unit } ?? "–"
-        return sectionBox("Last Cold Pressure", trailing: info,
+        return sectionBox("Last Cold Pressure", trailing: HStack(spacing: 4) { edit; info },
                           rows: TyreRow(dot: Color(white: 0.56), title: "Cold reading",
-                                        subtitle: r.map { TyreLog.dayTime($0.date) + ($0.temp.map { " · Outside \(Int($0.rounded()))°C" } ?? "") } ?? "Not recorded yet", value: value))
-            .alert("Last Cold Pressure", isPresented: $coldInfo) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text("The first reading within 5 minutes of a drive starting, once the car has been parked 3 hours or more. Only drives starting between 9 PM and 9 AM count, so sun-heated tyres are never taken as cold. The outside temperature is saved with it for reference.")
-            }
+                                        subtitle: r.map { TyreLog.dayTime($0.date) + ($0.temp.map { " · Outside \(Int($0.rounded()))°C" } ?? "") } ?? log.data.coldWhy ?? "Not recorded yet", value: value))
+            .infoSheet($coldInfo, title: "Last Cold Pressure",
+                       text: "The first reading within 20 minutes of a drive starting, once the car has been parked 3 hours or more. Only drives starting between 9 PM and \(coldEnd == 12 ? "12 PM" : "\(coldEnd) AM") count, so sun-heated tyres are never taken as cold (change the end time with Edit). The outside temperature is saved with it for reference. When a drive does not count, the reason shows here.")
     }
 
     private var lastReadings: some View {
@@ -408,6 +413,31 @@ struct TyreRangesPage: View {
             Circle().fill(col).frame(width: 8, height: 8)
             Text(s).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// Tyres › Last Cold Pressure › Edit: until what hour of the morning a drive can give a cold reading.
+struct TyreColdPage: View {
+    @AppStorage(TyreLog.coldEndKey) private var end = 9
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("DRIVES COUNT UNTIL").font(.app(size: 12.5, weight: .semibold)).foregroundStyle(TeslaDark.rowLabel)
+                    .padding(.top, 25)
+                Picker("Until", selection: $end) {
+                    ForEach(6...12, id: \.self) { h in Text(h == 12 ? "12 PM" : "\(h) AM").tag(h) }
+                }
+                .pickerStyle(.wheel)
+                .labelsHidden()
+                .colorScheme(.dark)
+                .frame(maxWidth: .infinity)
+                Text("A drive starting from 9 PM until this hour can give the cold reading, once the car has been parked 3 hours or more. Later in the morning the sun can already warm the tyres. A new end time applies to drives from now on; Re-download History checks the older ones again.")
+                    .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 10)
+            }
+            .padding(.horizontal, 20)
+        }
+        .teslaPage("Last Cold Pressure", black: true, tesla: true)
     }
 }
 

@@ -337,7 +337,7 @@ struct S3XYPage: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if let r = shown {
                     Text("\(Int(r.mv.rounded())) mV").font(.app(size: 26, weight: .light)).foregroundStyle(.white)
-                    Text([r.parked ? "parked" : "driving", r.soc.map { "\(Int($0.rounded()))%" }].compactMap { $0 }.joined(separator: " · "))
+                    Text([r.isManual ? "manual" : (r.parked ? "parked" : "driving"), r.soc.map { "\(Int($0.rounded()))%" }].compactMap { $0 }.joined(separator: " · "))
                         .font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
                 } else {
                     Text("No reading yet").font(.app(size: 17, weight: .light)).foregroundStyle(TeslaDark.labelGrey)
@@ -467,7 +467,8 @@ struct S3XYDetailsPage: View {
                 TRow("Wi-Fi", icon: "wifi") { value(link.onWifi ? "On" : "Off") }
                 TRow("Connection", icon: "point.3.connected.trianglepath.dotted") { value(link.link.capitalized) }
                 TRow("Requests sent", icon: "arrow.up") { value("\(link.sent)") }
-                TRow("Messages received", icon: "arrow.down", last: link.lastError == nil && link.problem == nil) { value("\(link.frames)") }
+                TRow("Messages received", icon: "arrow.down") { value("\(link.frames)") }
+                TRow("Cell voltages seen", icon: "battery.100percent", last: link.lastError == nil && link.problem == nil) { value("\(link.cells)") }
                 if let pr = link.problem {
                     TRow("Why not connected", icon: "questionmark.circle", subtitle: pr, last: link.lastError == nil) { EmptyView() }
                 }

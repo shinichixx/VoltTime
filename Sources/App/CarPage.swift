@@ -638,6 +638,12 @@ struct CarView2: View {
     }
 
     private var chargingSub: String? {
+        // Away from home the modes wait: nothing starts at a hotel, so no start time is shown.
+        if c.lat != nil, !model.isHome, let m = home.chargingMode {
+            if let lim = c.limit, let soc = c.soc, soc >= lim - 0.5 { return "Ready to go · at \(Int(lim.rounded()))% limit" }
+            if m == "Off" { return "Off · no charging required" }
+            return "Away · " + m + " resumes at home"
+        }
         if let t = home.trip, t.ready > Date() {
             if let soc = c.soc, soc >= t.limit - 0.5 { return "Ready to go · at \(Int(t.limit.rounded()))% limit" }
             // An old or already passed start time isn't shown.
@@ -790,6 +796,7 @@ struct CarDetailPage: View {
     @ObservedObject private var history = BatteryHistory.shared
     @State private var healthRange = 2
     @State private var cellRange = 2
+    @State private var editCell = false
     private var c: CarSnapshot { model.car }
 
     var body: some View {
@@ -1045,6 +1052,19 @@ struct CarDetailPage: View {
                     .background(Color.white.opacity(0.12), in: Capsule())
                     .padding(.bottom, 12)
                 Spacer()
+                Button { editCell = true } label: {
+                    Text("Edit").font(.app(size: 13, weight: .semibold)).foregroundStyle(TyreRanges.blue)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Edit Cell balance")
+                .padding(.trailing, 21).padding(.bottom, 4)
+            }
+            .sheet(isPresented: $editCell) {
+                NavigationStack { CellEditPage() }
+                    .presentationDragIndicator(.visible)
+                    .preferredColorScheme(.dark)
             }
             VStack(alignment: .leading, spacing: 0) {
                 if let r = last {
@@ -1063,7 +1083,7 @@ struct CarDetailPage: View {
                     Group {
                         Text("Parked · " + Self.stamp.string(from: r.date))
                         Text((r.soc.map { "SoC \(Int($0.rounded()))% · " } ?? "")
-                             + String(format: "Highest %.3f V · Lowest %.3f V", r.maxV, r.minV))
+                             + (r.isManual ? "Manual" : String(format: "Highest %.3f V · Lowest %.3f V", r.maxV, r.minV)))
                     }
                     .font(.app(size: 12.5, weight: .medium)).foregroundStyle(K.grey)
                     .lineLimit(1).minimumScaleFactor(0.8).padding(.bottom, 3)

@@ -173,7 +173,7 @@ struct ImpactView: View {
     // Self-Powered: legend left, ring right.
     private func selfPoweredCard(_ t: DaySummary) -> some View {
         let sp = t.selfPowered
-        return card("Self-Powered", info: { withAnimation { showInfo.toggle() } }) {
+        return card("Self-Powered", info: { showInfo = true }) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 12) {
                     row(Self.solarColor, sp, "Solar")
@@ -194,11 +194,8 @@ struct ImpactView: View {
                 .padding(.trailing, 8)
             }
             .padding(.top, 14)
-            if showInfo {
-                Text("Share of your use not bought from TNB.\n= 1 − TNB import ÷ Used\nUsed = solar + import − export.")
-                    .font(.app(size: 11)).foregroundStyle(TeslaDark.dim)
-                    .padding(.top, 12)
-            }
+            Color.clear.frame(height: 0).infoSheet($showInfo, title: "Self-Powered",
+                text: "Share of your use not bought from TNB.\n= 1 − TNB import ÷ Used\nUsed = solar + import − export.")
         }
     }
 
@@ -248,7 +245,7 @@ struct ImpactView: View {
                 .frame(height: 6)
             }
         }
-        return card("Time-of-Use", info: { withAnimation { showTouInfo.toggle() } }) {
+        return card("Time-of-Use", info: { showTouInfo = true }) {
             HStack(spacing: 0) {
                 tab("Peak", pTotal, touPeak, true)
                 tab("Off-Peak", oTotal, !touPeak, false)
@@ -266,20 +263,17 @@ struct ImpactView: View {
                     .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
                     .frame(maxWidth: .infinity).padding(.vertical, 22)
             }
-            if showTouInfo {
-                Text(touPeak
+            Color.clear.frame(height: 0).infoSheet($showTouInfo, title: "Time-of-Use",
+                text: touPeak
                      ? "Peak: Monday to Friday, 2pm to 10pm, except public holidays · RM\(String(format: "%.4f", Tariff.rates(rateDay).importPeak))/kWh.\nHouse + car use, split by source. Solar serves the house first, then the car; the rest is Grid."
                      : "Off-Peak: Monday to Friday 10pm to 2pm, and all day Saturday, Sunday and public holidays · RM\(String(format: "%.4f", Tariff.rates(rateDay).importOff))/kWh.\nHouse + car use, split by source. Solar serves the house first, then the car; the rest is Grid.")
-                    .font(.app(size: 11)).foregroundStyle(TeslaDark.dim)
-                    .padding(.top, 14)
-            }
         }
     }
 
     // Energy Value: RM saved, bars per hour / day / month.
     private func valueCard(_ r: PeriodRange, _ bars: (values: [Double], labels: [String?])) -> some View {
         let total = bars.values.reduce(0, +)
-        return card("Energy Value", info: { withAnimation { showValueInfo.toggle() } }) {
+        return card("Energy Value", info: { showValueInfo = true }) {
             Text("Estimated Value").font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 2)
             ValueBarsView(values: bars.values, labels: bars.labels).padding(.top, 16)
             VStack(spacing: 2) {
@@ -288,11 +282,8 @@ struct ImpactView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 14)
-            if showValueInfo {
-                Text("= TNB bill without solar − TNB bill with solar.\nSame maths as Utility Bill (AFA, threshold, incentive,\ntaxes, NEM: peak import offset first).")
-                    .font(.app(size: 11)).foregroundStyle(TeslaDark.dim)
-                    .padding(.top, 12)
-            }
+            Color.clear.frame(height: 0).infoSheet($showValueInfo, title: "Energy Value",
+                text: "= TNB bill without solar − TNB bill with solar.\nSame maths as Utility Bill (AFA, threshold, incentive, taxes, NEM: peak import offset first).")
             divider().padding(.top, 16)
             NavigationLink { UtilityRatePlanPage(firstDay: model.firstDay) } label: {
                 HStack {
@@ -315,7 +306,7 @@ struct ImpactView: View {
     private func offsetCard(_ t: DaySummary) -> some View {
         let solar = t.solar, used = t.used
         let pct = used > 0 ? solar / used : nil
-        return card("Solar Offset", info: { withAnimation { showOffsetInfo.toggle() } }) {
+        return card("Solar Offset", info: { showOffsetInfo = true }) {
             GeometryReader { g in
                 let mx = max(solar, used, 0.001)
                 let H = g.size.height
@@ -347,9 +338,8 @@ struct ImpactView: View {
                 label(kwh(used), "Used", Self.offsetBlue).frame(maxWidth: .infinity)
             }
             .padding(.top, 10)
-            if showOffsetInfo {
-                infoText("Energy Offset = solar generated ÷ Used\nUsed = solar + TNB import − export (house + car).\nSolar includes what you exported, so it can exceed 100%.")
-            }
+            Color.clear.frame(height: 0).infoSheet($showOffsetInfo, title: "Solar Offset",
+                text: "Energy Offset = solar generated ÷ Used\nUsed = solar + TNB import − export (house + car).\nSolar includes what you exported, so it can exceed 100%.")
         }
     }
 
@@ -361,7 +351,7 @@ struct ImpactView: View {
     // Vehicle on Solar: the Model 3 fills yellow from the front by the solar share.
     private func carCard(_ t: DaySummary) -> some View {
         let share = t.carSolarShare
-        return card("Vehicle on Solar", info: { withAnimation { showCarInfo.toggle() } }) {
+        return card("Vehicle on Solar", info: { showCarInfo = true }) {
             HStack(alignment: .center, spacing: 8) {
                 SolarCarView(fraction: share ?? 0)
                     .frame(maxWidth: .infinity)
@@ -389,9 +379,8 @@ struct ImpactView: View {
                 statColumn(dot: nil, km.map { "\(Num.whole($0)) km" } ?? "—", "Driven on sunshine", valueColor: Self.solarColor)
             }
             .padding(.top, 14)
-            if showCarInfo {
-                infoText("% = solar into the car ÷ all home charging.\nChecked every 5 minutes (hourly for older days): solar serves the house first, the car gets what's left. Grid = the rest.\nkm = solar kWh × 93% charging efficiency ÷ the car's lifetime kWh per km.")
-            }
+            Color.clear.frame(height: 0).infoSheet($showCarInfo, title: "Vehicle on Solar",
+                text: "% = solar into the car ÷ all home charging.\nChecked every 5 minutes (hourly for older days): solar serves the house first, the car gets what's left. Grid = the rest.\nkm = solar kWh × 93% charging efficiency ÷ the car's lifetime kWh per km.")
         }
     }
 
@@ -425,7 +414,7 @@ struct ImpactView: View {
         let n = Int(trees.rounded())
         let per = max(1, Int((Double(n) / 39).rounded(.up)))
         let icons = trees < 1 ? 1 : Int((Double(n) / Double(per)).rounded(.up))
-        return card("CO₂ Avoided", info: { withAnimation { showCarbonInfo.toggle() } }) {
+        return card("CO₂ Avoided", info: { showCarbonInfo = true }) {
             bigNumber(kg >= 1000 ? String(format: "%.2f", kg / 1000) : String(format: "%.0f", kg),
                       kg >= 1000 ? "tonnes" : "kg", Self.green)
                 .padding(.top, 4)
@@ -442,11 +431,8 @@ struct ImpactView: View {
                     .font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
             }
             .padding(.top, 8)
-            if showCarbonInfo {
-                Text("CO₂ = solar generated × 0.740 kg/kWh (Energy Commission 2024, Peninsular Malaysia).\nTrees = CO₂ ÷ 60 kg per tree over 10 years (US EPA).")
-                    .font(.app(size: 11)).foregroundStyle(TeslaDark.dim)
-                    .padding(.top, 12)
-            }
+            Color.clear.frame(height: 0).infoSheet($showCarbonInfo, title: "CO₂ Avoided",
+                text: "CO₂ = solar generated × 0.740 kg/kWh (Energy Commission 2024, Peninsular Malaysia).\nTrees = CO₂ ÷ 60 kg per tree over 10 years (US EPA).")
             divider().padding(.top, 12)
             Text("\(kwh(t.solar)) solar × \(String(format: "%.3f", ImpactStat.gridKgPerKWh)) kg/kWh")
                 .font(.app(size: 10)).foregroundStyle(TeslaDark.labelGrey)
