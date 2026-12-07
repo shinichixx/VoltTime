@@ -197,7 +197,31 @@ enum CarColors {
 final class CarModel: ObservableObject {
     /// Tessie's names for the driver's and passenger's seats (right-hand drive).
     static let seatIDs = ["front_right", "front_left"]
-    @Published var car = CarSnapshot()
+    @Published var car = CarSnapshot() {
+        didSet {
+            // While driving you're in the car: the phone's position replaces Tessie's slower one.
+            let d = ["D", "R", "N"].contains(car.gear)
+            if d != drivePhone.on { d ? drivePhone.start() : drivePhone.stop() }
+            if d, let f = drivePhone.fix { overlay(f) }
+        }
+    }
+    private lazy var drivePhone: DrivePhone = {
+        let p = DrivePhone()
+        p.onFix = { [weak self] f in
+            guard let self, self.driving else { return }
+            var c = self.car; c.lat = f.coordinate.latitude; c.lon = f.coordinate.longitude
+            if f.course >= 0 { c.heading = f.course }
+            self.car = c
+        }
+        p.onTown = { [weak self] t in self?.phoneTown = t }
+        return p
+    }()
+    @Published var phoneTown: String?
+    private func overlay(_ f: CLLocation) {
+        guard car.lat != f.coordinate.latitude || car.lon != f.coordinate.longitude else { return }
+        car.lat = f.coordinate.latitude; car.lon = f.coordinate.longitude
+        if f.course >= 0 { car.heading = f.course }
+    }
     @Published var health = BatteryHealth()
     @Published var loaded = false
     @Published var refreshing = false
@@ -765,6 +789,7 @@ final class CarModel: ObservableObject {
 
     /// Town the car is in, from Tessie's address ("Kemaman, Terengganu, Malaysia" → "Kemaman").
     var townWord: String? {
+        if driving, let t = phoneTown { return t }
         guard let a = car.address, let first = a.split(separator: ",").first else { return nil }
         let t = first.trimmingCharacters(in: .whitespaces)
         return t.isEmpty ? nil : t
@@ -850,5 +875,49 @@ final class CarModel: ObservableObject {
     }
     nonisolated func locationManager(_ m: CLLocationManager, didFailWithError e: Error) {
         Task { @MainActor in finish(m.location) }
+    }
+}
+
+
+/// The phone's position while the car is driving; the town is looked up every 1 km.
+@MainActor final class DrivePhone: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private let geocoder = CLGeocoder()
+    private var lastTownAt: CLLocation?
+    private(set) var on = false
+    var fix: CLLocation? { manager.location.flatMap { Date().timeIntervalSince($0.timestamp) < 15 ? $0 : nil } }
+    var onFix: (CLLocation) -> Void = { _ in }
+    var onTown: (String?) -> Void = { _ in }
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.distanceFilter = 20
+        manager.activityType = .automotiveNavigation
+    }
+    func start() {
+        on = true
+        if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
+        manager.startUpdatingLocation()
+    }
+    func stop() { on = false; manager.stopUpdatingLocation(); lastTownAt = nil; onTown(nil) }
+
+    private func got(_ l: CLLocation) {
+        guard on, l.horizontalAccuracy >= 0, l.horizontalAccuracy < 100 else { return }
+        onFix(l)
+        if let a = lastTownAt, l.distance(from: a) < 1000 { return }
+        lastTownAt = l
+        geocoder.reverseGeocodeLocation(l) { [weak self] p, _ in
+            let t = p?.first.flatMap { $0.locality ?? $0.subAdministrativeArea }
+            Task { @MainActor in if let t, self?.on == true { self?.onTown(t) } }
+        }
+    }
+    nonisolated func locationManager(_ m: CLLocationManager, didUpdateLocations l: [CLLocation]) {
+        guard let last = l.last else { return }
+        Task { @MainActor in self.got(last) }
+    }
+    nonisolated func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
+        Task { @MainActor in if self.on { m.startUpdatingLocation() } }
     }
 }
