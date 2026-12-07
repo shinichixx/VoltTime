@@ -70,6 +70,7 @@ struct ContentView: View {
                 let w = g.size.width
                 CarScene(car: car.car, meterW: car.isHome ? myHome.liveCarW : nil,
                          moving: page == 0 && path.isEmpty)
+                    .environment(\.sceneLive, path.isEmpty && PagerFX.swipe(fx.carX, w) > 0)
                     .frame(width: w * 1.095)
                     .frame(width: w, height: 215)
                     .clipped()
@@ -78,6 +79,7 @@ struct ContentView: View {
                     .padding(.top, 120)   // clear of the header, with room to fade (build 113)
                     .allowsHitTesting(false)
                 MyHomeView(model: myHome, path: $path, layer: .backdrop)
+                    .environment(\.sceneLive, path.isEmpty && PagerFX.swipe(fx.homeX, w) > 0)
                     .opacity(min(PagerFX.swipe(fx.homeX, w), PagerFX.scrolled(fx.homeScroll)))
                     .allowsHitTesting(false)
             }
@@ -95,7 +97,7 @@ struct ContentView: View {
                         CarPage(car: car, home: home, myHome: myHome, path: $path, active: page == 0, topInset: top)
                             .pagerPage(top: top)
                             .id(0)
-                        MyHomeView(model: myHome, path: $path)
+                        MyHomeView(model: myHome, path: $path, active: page == 1)
                             .pagerPage(top: top)
                             .id(1)
                         SimulationPage(home: home)
@@ -213,7 +215,7 @@ struct ContentView: View {
             await VehicleHistory.shared.refreshToday()   // new Charge Level readings and the latest charge limit
         }
         .onChange(of: phase) { old, p in
-            if p == .background { S3XYLink.shared.stop() }
+            if p == .background { S3XYLink.shared.stop(); HALive.shared.stop() }
             guard p == .active else { return }
             Task { await HARoute.shared.reset() }
             S3XYLink.shared.start()

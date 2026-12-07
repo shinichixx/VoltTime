@@ -294,6 +294,13 @@ final class CarModel: ObservableObject {
 
     private var liveUntil: Date?          // straight after a command: read the car itself, not Tessie's cache
     private var liveTask: Task<Void, Never>?
+    // One Tessie loop however many pages are open (My Car, Controls, Climate, the detail pages).
+    private var pollUsers = 0
+    private var pollTask: Task<Void, Never>?
+    /// Detail pages open now (Battery reads /battery and Location /location on every poll).
+    private var openDetails: [CarDetail] = []
+    private var batteryReadAt: Date?
+    private var locatedAt: CLLocation?
     private var toastTask: Task<Void, Never>?
     private var limitTask: Task<Void, Never>?
 
@@ -340,10 +347,52 @@ final class CarModel: ObservableObject {
 
     func reloadControls() { controls = CarControl.load() }
 
-    /// How often the page reads the car: 15 s just after a command, 20 s while charging, else 60 s.
+    /// How often the page reads the car: 15 s just after a command, 20 s while charging,
+    /// 5 min while it sleeps (nothing changes; Tessie's copy is read, the car is never woken), else 60 s.
     var pollInterval: Double {
         if let u = liveUntil, u > Date() { return 15 }
-        return car.charging ? 20 : 60
+        if car.charging { return 20 }
+        return car.state == "asleep" ? 300 : 60
+    }
+
+    /// Keeps the car's readings coming until the calling task is cancelled. `detail`: the page asking.
+    func keepPolling(_ detail: CarDetail? = nil) async {
+        pollUsers += 1
+        if let detail { openDetails.append(detail) }
+        if pollTask == nil {
+            pollTask = Task { [weak self] in await self?.pollLoop() }
+        } else if detail == .battery || detail == .location {
+            await refresh()   // that page's extra reading straight away
+        }
+        while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
+        if let detail, let i = openDetails.firstIndex(of: detail) { openDetails.remove(at: i) }
+        pollUsers -= 1
+        if pollUsers == 0 { pollTask?.cancel(); pollTask = nil }
+    }
+
+    private func pollLoop() async {
+        var backoff = RetryBackoff()
+        while !Task.isCancelled {
+            await refresh()
+            if error != nil { backoff.failed() } else { backoff.succeeded() }
+            try? await Task.sleep(for: .seconds(backoff.seconds(normal: pollInterval)))
+        }
+    }
+
+    /// /battery (pack temperature, voltage, energy left): on the Battery page, while charging or warming
+    /// the pack, else every 5 min.
+    private var needsBattery: Bool {
+        openDetails.contains(.battery) || car.charging || car.preconditioning
+            || (batteryReadAt.map { Date().timeIntervalSince($0) > 300 } ?? true)
+    }
+
+    /// /location (street address, saved place): on the Location page, while driving, once the car has
+    /// moved 150 m since the last one, else every 10 min.
+    private func needsLocation(_ c: CarSnapshot) -> Bool {
+        if openDetails.contains(.location) || ["D", "R", "N"].contains(c.gear) { return true }
+        if let la = c.lat, let lo = c.lon, let at = locatedAt,
+           CLLocation(latitude: la, longitude: lo).distance(from: at) > 150 { return true }
+        return c.located.map { Date().timeIntervalSince($0) > 600 } ?? true
     }
 
     func refresh(live: Bool = false) async {
@@ -356,13 +405,15 @@ final class CarModel: ObservableObject {
         refreshing = true
         defer { refreshing = false }
         do {
-            async let s = t.state(vin, live: useLive)
-            async let b = try? t.battery(vin)
-            async let l = try? t.location(vin)
+            let wantBattery = needsBattery
+            let batteryRead: Task<[String: Any]?, Never>? = wantBattery ? Task { try? await t.battery(vin) } : nil
             var c = car
-            c.apply(state: try await s)
-            if let b = await b { c.apply(battery: b) }
-            if let l = await l { c.apply(location: l) }
+            c.apply(state: try await t.state(vin, live: useLive))
+            if let b = (await batteryRead?.value) ?? nil { c.apply(battery: b); batteryReadAt = Date() }
+            if needsLocation(c), let l = try? await t.location(vin) {
+                c.apply(location: l)
+                if let la = c.lat, let lo = c.lon { locatedAt = CLLocation(latitude: la, longitude: lo) }
+            }
             car = c
             error = nil
             loaded = true
@@ -377,9 +428,16 @@ final class CarModel: ObservableObject {
         }
     }
 
+    private var savedCopy: (car: CarSnapshot, health: BatteryHealth, at: Date)?
+
+    /// Writes the cache only when something changed (or every 10 min), not on every read (build 253).
     private func save() {
+        var key = car
+        key.updated = nil
+        if let s = savedCopy, s.car == key, s.health == health, Date().timeIntervalSince(s.at) < 600 { return }
         if let d = try? JSONEncoder().encode(Cached(car: car, health: health)) {
             try? d.write(to: Self.cacheURL, options: .atomic)
+            savedCopy = (key, health, Date())
         }
     }
 
@@ -892,8 +950,9 @@ final class CarModel: ObservableObject {
     override init() {
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyBest
-        manager.distanceFilter = 20
+        // ~10 m fixes every 100 m: plenty for the map pin, the town and chargers within 5 km (build 253).
+        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        manager.distanceFilter = 100
         manager.activityType = .automotiveNavigation
     }
     func start() {

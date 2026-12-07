@@ -106,6 +106,31 @@ final class MyHomeModel: ObservableObject {
     static let fadeSeconds = 1.0
     @Published var loaded = false
 
+    // One refresh loop however many pages want live readings (My Home, My Car while charging, Controls).
+    private var liveUsers = 0
+    private var liveTask: Task<Void, Never>?
+
+    /// Keeps the readings live until the calling task is cancelled.
+    func keepLive() async {
+        liveUsers += 1
+        if liveTask == nil { liveTask = Task { [weak self] in await self?.liveLoop() } }
+        while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
+        liveUsers -= 1
+        if liveUsers == 0 { liveTask?.cancel(); liveTask = nil }
+    }
+
+    /// Reads on every change Home Assistant reports (at least every 30 s); without the live link every 5 s,
+    /// waiting longer (15, 30, 60 s) while Home Assistant can't be reached.
+    private func liveLoop() async {
+        var backoff = RetryBackoff()
+        while !Task.isCancelled {
+            await refresh()
+            if offline { backoff.failed() } else { backoff.succeeded() }
+            if HALive.shared.isLive { await HALive.shared.nextChange(orAfter: 30) }
+            else { try? await Task.sleep(for: .seconds(backoff.seconds(normal: 5))) }
+        }
+    }
+
 
     func refresh() async {
         guard let ha = HAClient.configured() else {
@@ -268,6 +293,8 @@ struct MyHomeView: View {
     /// are drawn behind / above the pager by ContentView, so they stay put and fade instead of sliding.
     enum Layer { case page, backdrop, labels }
     var layer: Layer = .page
+    /// False while another page is in front: no live readings for this one.
+    var active = true
     @Environment(\.scenePhase) private var phase
     @EnvironmentObject private var fx: PagerFX
     @State private var scroll: CGFloat = 0
@@ -333,13 +360,10 @@ struct MyHomeView: View {
 
             if firstOffline { noConnectionPage }
         }
-        .task(id: phase) {
-            // Live while the page is on screen, like the HA card (every 5 s).
-            guard phase == .active else { return }
-            while !Task.isCancelled {
-                await model.refresh()
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
-            }
+        .task(id: phase == .active && active) {
+            // Live while the page is in front (Home Assistant reports each change).
+            guard phase == .active, active else { return }
+            await model.keepLive()
         }
     }
 
@@ -347,8 +371,7 @@ struct MyHomeView: View {
 
     private var lastUpdateText: String {
         guard let d = model.lastUpdate else { return "" }
-        let f = DateFormatter(); f.dateFormat = "HH:mm"
-        return f.string(from: d)
+        return SharedFormat.date("HH:mm").string(from: d)
     }
 
     /// First open, nothing loaded yet: replaces the old red error line.

@@ -10,6 +10,7 @@ struct PowerFlowOverlay: View {
     @ObservedObject var model: MyHomeModel
     let width: CGFloat
     @Environment(\.scenePhase) private var phase
+    @Environment(\.sceneLive) private var live
     @State private var visible = false
     @State private var flow = FlowStreaks()
 
@@ -39,7 +40,7 @@ struct PowerFlowOverlay: View {
         ZStack {
             // The conduits, drawn once over the colours baked into the photo.
             Canvas { ctx, _ in drawConduits(&ctx) }
-            TimelineView(.animation(minimumInterval: nil, paused: !visible || phase != .active)) { tl in
+            TimelineView(.animation(minimumInterval: AnimationRate.normal, paused: !visible || !live || phase != .active)) { tl in
                 Canvas { ctx, _ in
                     let t = tl.date.timeIntervalSinceReferenceDate
                     for k in flow.advance(lines, to: t, unit: Double(width / 393)) { draw(k, &ctx) }

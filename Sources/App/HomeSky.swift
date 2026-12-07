@@ -146,6 +146,7 @@ extension HAState {
 struct RainOverlay: View {
     let width: CGFloat
     @Environment(\.scenePhase) private var phase
+    @Environment(\.sceneLive) private var live
     @State private var visible = false
 
     private struct Drop { let x, y0, len, alpha: Double; let speed: Double; let lw: Double }
@@ -175,7 +176,8 @@ struct RainOverlay: View {
     private static let colour = Color(red: 205 / 255, green: 220 / 255, blue: 235 / 255)
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: !visible || phase != .active)) { tl in
+        // Rain stays at 120 fps (fast drops); it rests when the house can't be seen.
+        TimelineView(.animation(minimumInterval: nil, paused: !visible || !live || phase != .active)) { tl in
             Canvas { ctx, _ in
                 let t = tl.date.timeIntervalSinceReferenceDate
                 let k = width / 1179

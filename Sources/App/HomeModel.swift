@@ -331,9 +331,7 @@ final class HomeModel: ObservableObject {
 
     /// Evening key for "tonight" (dismissing the card hides it until tomorrow evening).
     private var nightKey: String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: Date())
+        SharedFormat.date("yyyy-MM-dd").string(from: Date())
     }
 
     /// Trip charge on and its ready time still ahead: the night plan is paused.

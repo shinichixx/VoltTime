@@ -12,10 +12,7 @@ struct TripChargePage: View {
 
     /// "06:00" today, otherwise "Sat 06:00".
     private var readyText: String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_GB")
-        f.dateFormat = Calendar.current.isDateInToday(ready) ? "HH:mm" : "EEE HH:mm"
-        return f.string(from: ready)
+        SharedFormat.date(Calendar.current.isDateInToday(ready) ? "HH:mm" : "EEE HH:mm", locale: "en_GB").string(from: ready)
     }
 
     private static func tomorrow8() -> Date {

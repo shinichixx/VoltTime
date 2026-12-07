@@ -6,6 +6,12 @@ iPhone app for Ultra Rouge (Tesla Model 3 LR RWD) charging, built from
 
 Dark, Tesla-app style. Three pages, swiped left and right (no tab bar):
 
+Power saving (build 253): Home Assistant values come over one live link (websocket `subscribe_entities`, closed
+after a minute unused and in the background), falling back to plain requests only when it is down; one refresh
+loop per source, only for the page in front; retries wait 5 / 15 / 30 / 60 s while a server can't be reached;
+drawn animations at 60 fps (rain 120) and resting while hidden; Tessie /battery and /location only when needed;
+S3XY Commander listens hard only for a minute after opening, a Wi-Fi change, or on the Battery page.
+
 - **My Home** – the "Home IM2 Kuantan" page (was the Tesla dashboard in Home Assistant): scenario photo with live
   Model 3 / Solar / Home / Grid power with animated pulses along the wires (direction = power flow, green = solar,
   yellow = grid, one speed rule for every line and for My Car,

@@ -130,9 +130,10 @@ struct DrivingMotion<Photo: View>: View {
     var moving: Bool
     @ViewBuilder var photo: () -> Photo
     @Environment(\.scenePhase) private var phase
+    @Environment(\.sceneLive) private var live
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: !moving || phase != .active)) { tl in
+        TimelineView(.animation(minimumInterval: AnimationRate.normal, paused: !moving || !live || phase != .active)) { tl in
             let loop = 1.44   // seconds
             let p = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: loop) / loop
             photo().visualEffect { content, geo in
@@ -153,6 +154,7 @@ struct ChargeFlow: View {
     /// Line weight and speed scale when `route` is given: screen width ÷ 393.
     var scale: CGFloat = 1
     @Environment(\.scenePhase) private var phase
+    @Environment(\.sceneLive) private var live
     @State private var clock = FlowClock()
 
     var body: some View {
@@ -164,7 +166,7 @@ struct ChargeFlow: View {
             if solid {
                 Canvas { ctx, _ in drawSolid(poly, width, &ctx) }
             } else {
-                TimelineView(.animation(minimumInterval: nil, paused: phase != .active)) { tl in
+                TimelineView(.animation(minimumInterval: AnimationRate.normal, paused: !live || phase != .active)) { tl in
                     Canvas { ctx, _ in draw(poly, width, tl.date.timeIntervalSinceReferenceDate, &ctx) }
                 }
             }

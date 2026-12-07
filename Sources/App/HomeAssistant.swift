@@ -203,7 +203,9 @@ struct HAClient {
 
     /// Reads many entities in parallel; missing ones are simply left out.
     func states(_ entities: [String]) async -> [String: HAState] {
-        await withTaskGroup(of: (String, HAState?).self) { group in
+        // The live link first (no network at all while it's up); plain requests only when it's down.
+        if let live = await HALive.shared.read(entities, ha: self) { return live }
+        return await withTaskGroup(of: (String, HAState?).self) { group in
             for e in entities {
                 group.addTask { (e, try? await self.state(e)) }
             }
@@ -275,9 +277,14 @@ struct HAClient {
     }
 
     /// "2026-11-15T06:44:58.123456+00:00" (any number of fraction digits, or none).
+    private static let isoPlain: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
     static func parseISO(_ s: String) -> Date? {
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
+        let plain = isoPlain
         if let d = plain.date(from: s) { return d }
         if let r = s.range(of: #"\.\d+"#, options: .regularExpression) {
             var t = s
@@ -293,11 +300,7 @@ struct HAClient {
 
     /// "2026-11-11 00:33:00" (input_datetime state, local time).
     static func parseLocal(_ s: String) -> Date? {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .current
-        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return f.date(from: s)
+        SharedFormat.date("yyyy-MM-dd HH:mm:ss", locale: "en_US_POSIX").date(from: s)
     }
 
     /// "05:45:00" → 345

@@ -199,7 +199,33 @@ final class S3XYLink: ObservableObject {
 
     var enabled: Bool { UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true }
 
+    // Build 253: listens hard (every second) only for a minute after Teslar opens or the Wi-Fi changes, while
+    // the Commander answers, or while the Battery page is open; otherwise a quiet try every 15 s.
+    private var fastUntil = Date()
+    private var quiet = false
+    var batteryPageOpen = false { didSet { if batteryPageOpen { wakeUp() } } }
+
+    /// Teslar opened (or the switch turned on): listen hard for a minute.
     func start() {
+        guard enabled else { return }
+        fastUntil = Date().addingTimeInterval(60)
+        begin()
+        if quiet { quiet = false; setHeartbeat(1) }
+    }
+
+    private func wakeUp() {
+        fastUntil = max(fastUntil, Date().addingTimeInterval(60))
+        if quiet, conn != nil { quiet = false; setHeartbeat(1) }
+    }
+
+    private func setHeartbeat(_ seconds: Double) {
+        heartbeat?.invalidate()
+        heartbeat = Timer.scheduledTimer(withTimeInterval: seconds, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+    }
+
+    private func begin() {
         guard enabled else { return }
         watchWifi()
         guard conn == nil else { return }
@@ -242,6 +268,7 @@ final class S3XYLink: ObservableObject {
 
     func stop() {
         heartbeat?.invalidate(); heartbeat = nil
+        quiet = false
         monitor?.cancel(); monitor = nil
         conn?.cancel(); conn = nil
         state = .off
@@ -256,7 +283,7 @@ final class S3XYLink: ObservableObject {
         start()
     }
 
-    private func restart() { conn?.cancel(); conn = nil; start() }
+    private func restart() { conn?.cancel(); conn = nil; begin() }
 
     /// Start again whenever the iPhone joins or leaves a Wi-Fi network.
     private func watchWifi() {
@@ -268,7 +295,7 @@ final class S3XYLink: ObservableObject {
                 guard let self else { return }
                 let wifi = path.availableInterfaces.contains { $0.type == .wifi }
                 let sig = wifi ? "wifi" : "none"
-                if sig != (self.onWifi ? "wifi" : "none") { self.onWifi = wifi; self.restart() }
+                if sig != (self.onWifi ? "wifi" : "none") { self.onWifi = wifi; self.restart(); self.wakeUp() }
             }
         }
         m.start(queue: .global(qos: .utility))
@@ -297,13 +324,18 @@ final class S3XYLink: ObservableObject {
             else if problem == nil || !(problem?.hasPrefix("Local") ?? false) {
                 problem = "Joined Wi-Fi, no reply from the Commander. Check ScanMyTesla support is on (and Always ON), and that the vehicle is awake."
             }
-            // The Commander serves one client, so the link is kept steady: a fresh one only after 20 s of silence.
-            if let s = started, Date().timeIntervalSince(s) > 20, Date().timeIntervalSince(lastFrame ?? .distantPast) > 20 {
+            // The Commander serves one client, so the link is kept steady: a fresh one only after 20 s of silence
+            // (not while quiet: a Wi-Fi change starts a fresh one anyway).
+            if !quiet, let s = started, Date().timeIntervalSince(s) > 20, Date().timeIntervalSince(lastFrame ?? .distantPast) > 20 {
                 if frames == 0 { useAllMode.toggle() }
                 restart()   // restart sets started again
             }
         }
         evaluate()
+        // Nothing heard, nobody looking: drop to a quiet try every 15 s (back to every second on a Wi-Fi change).
+        let hearing = lastFrame.map { Date().timeIntervalSince($0) < 6 } ?? false
+        let shouldQuiet = !hearing && !batteryPageOpen && Date() > fastUntil
+        if shouldQuiet != quiet, heartbeat != nil { quiet = shouldQuiet; setHeartbeat(quiet ? 15 : 1) }
     }
 
     private nonisolated func receive(on c: NWConnection) {

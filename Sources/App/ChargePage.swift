@@ -60,9 +60,12 @@ struct ChargePage: View {
         }
         .task(id: phase) {
             guard phase == .active else { return }
+            var backoff = RetryBackoff()
             while !Task.isCancelled {
                 await model.refresh()
-                try? await Task.sleep(nanoseconds: (wantCharging == nil ? 5 : 2) * 1_000_000_000)
+                if model.offline { backoff.failed() } else { backoff.succeeded() }
+                if HALive.shared.isLive { await HALive.shared.nextChange(orAfter: wantCharging == nil ? 30 : 2) }
+                else { try? await Task.sleep(for: .seconds(backoff.seconds(normal: wantCharging == nil ? 5 : 2))) }
             }
         }
     }

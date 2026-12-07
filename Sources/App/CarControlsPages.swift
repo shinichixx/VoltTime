@@ -101,19 +101,10 @@ struct ControlsPage: View {
         } message: {
             Text("The cable is released so you can unplug it.")
         }
-        .task(id: phase) {
-            guard phase == .active else { return }
-            while !Task.isCancelled {
-                await model.refresh()
-                try? await Task.sleep(for: .seconds(model.pollInterval))
-            }
-        }
+        // Readings: CarDetailPage keeps the shared Tessie loop going while this page is open.
         .task(id: meterLive) {
             guard meterLive else { myHome.liveCarW = nil; return }
-            while !Task.isCancelled {
-                await myHome.refresh()
-                try? await Task.sleep(for: .seconds(5))
-            }
+            await myHome.keepLive()
         }
     }
 
@@ -363,13 +354,7 @@ struct ClimateControlsPage: View {
             seatTasks = [:]; seats = [:]
         }
         .ignoresSafeArea(.container)
-        .task(id: phase) {
-            guard phase == .active else { return }
-            while !Task.isCancelled {
-                await model.refresh()
-                try? await Task.sleep(for: .seconds(model.pollInterval))
-            }
-        }
+        // Readings: CarDetailPage keeps the shared Tessie loop going while this page is open.
     }
 
     /// A point of the original photo on the 1179 px screen (the car is drawn 1.123 × the Controls size).
