@@ -335,6 +335,15 @@ struct ControlStrip: View {
                                 if c == .gate && model.gateSent {
                                     GateGlyph(size: 21 * 1.15, color: TSurface.green)   // signal sent: glows green for a moment
                                         .shadow(color: TSurface.green.opacity(0.7), radius: 6)
+                                } else if c == .gate, let km = model.kmFromHome {
+                                    // Away: dimmed, with how far the vehicle is from home.
+                                    VStack(spacing: 2) {
+                                        ControlIcon(control: c, car: model.car, size: 21, color: TeslaApp.icon, weight: .medium)
+                                            .opacity(0.4)
+                                        Text(CarModel.kmText(km)).font(.app(size: 9.5, weight: .medium))
+                                            .foregroundStyle(TeslaApp.icon.opacity(0.6)).lineLimit(1).fixedSize()
+                                    }
+                                    .offset(y: 6)
                                 } else {
                                     ControlIcon(control: c, car: model.car, size: 21,
                                                 color: TeslaApp.icon,

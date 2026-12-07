@@ -746,6 +746,18 @@ final class CarModel: ObservableObject {
         return car.atHome
     }
 
+    /// Outside the home zone; nil until the vehicle's location is known.
+    var away: Bool? { car.lat == nil ? nil : !isHome }
+
+    /// Straight-line distance from home in km, when away and the home zone is known.
+    var kmFromHome: Double? {
+        guard away == true, let z = homeZone, let la = car.lat, let lo = car.lon else { return nil }
+        return CLLocation(latitude: la, longitude: lo).distance(from: CLLocation(latitude: z.lat, longitude: z.lon)) / 1000
+    }
+
+    /// "290 km", "4.2 km" under 10 km.
+    static func kmText(_ km: Double) -> String { km < 10 ? String(format: "%.1f km", km) : "\(Int(km.rounded())) km" }
+
     /// Town the car is in, from Tessie's address ("Kemaman, Terengganu, Malaysia" → "Kemaman").
     var townWord: String? {
         guard let a = car.address, let first = a.split(separator: ",").first else { return nil }

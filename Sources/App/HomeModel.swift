@@ -21,6 +21,15 @@ final class HomeModel: ObservableObject {
     /// Simulation › Home charging: the start level picked by hand. nil = follow the car (LIVE).
     /// Kept while on the Simulation page; cleared when swiping away to My Home.
     @Published var simStartSoc: Double?
+    /// The vehicle is outside the home zone (set by the app from My Car's location).
+    @Published var vehicleAway = false { didSet { if !vehicleAway, let liveSoc { noteHomeSoc(liveSoc) } } }
+    /// The last battery level seen while the vehicle was home: Simulation › Home charging starts from it while away.
+    @Published private(set) var lastHomeSoc: Double? = UserDefaults.standard.object(forKey: "home.lastHomeSoc") as? Double
+    private func noteHomeSoc(_ v: Double) {
+        guard lastHomeSoc != v else { return }
+        lastHomeSoc = v
+        UserDefaults.standard.set(v, forKey: "home.lastHomeSoc")
+    }
     @Published var liveLimit: Double?
     @Published var scheduledStart: Date?
     @Published var destination = ""
@@ -154,7 +163,7 @@ final class HomeModel: ObservableObject {
         message = s[Entity.readyTime] == nil ? "Teslar's helpers aren't in Home Assistant yet. Install the package volttime.yaml." : nil
 
         applying = true
-        if let v = s[Entity.battery]?.number { liveSoc = v; startSoc = v.rounded() }
+        if let v = s[Entity.battery]?.number { liveSoc = v; startSoc = v.rounded(); if !vehicleAway { noteHomeSoc(v) } }
         if let v = s[Entity.limit]?.number { liveLimit = v; if !settingLimit { limit = v } }
         if let v = s[Entity.readyTime].flatMap({ HAClient.parseTimeOfDay($0.state) }) { readyMinutes = v }
         if let v = s[Entity.buffer]?.number { bufferMinutes = Int(v) }

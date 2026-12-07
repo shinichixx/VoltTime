@@ -115,6 +115,10 @@ struct ContentView: View {
             .onChange(of: pageID) { _, v in
                 if let v, v != page { page = v }
             }
+            .onChange(of: car.away, initial: true) { _, v in
+                myHome.carAway = v
+                home.vehicleAway = v == true
+            }
             .onChange(of: page) { _, v in
                 if v != 2 { home.simStartSoc = nil }   // leaving Simulation: back to LIVE next visit
                 if pageID != v { withAnimation(.easeInOut(duration: 0.3)) { pageID = v } }
@@ -133,7 +137,7 @@ struct ContentView: View {
                 switch route {
                 case .energy: EnergyView(store: energy)
                 case .energyView(let c): EnergyView(store: energy, start: c)
-                case .settings: SettingsPage(energy: energy, path: $path)
+                case .settings: SettingsPage(energy: energy, myHome: myHome, path: $path)
                 case .energyGraph: EnergyGraphPage()
                 case .calibration: CalibrationListPage(energy: energy)
                 case .ratePlan: UtilityRatePlanPage(firstDay: energy.firstDay)
@@ -151,7 +155,7 @@ struct ContentView: View {
                 case .chargeDetails: ChargeDetailsPage(model: home)
                 case .homeAssistant: HomeAssistantPage()
                 case .charge: ChargePage(model: myHome)
-                case .impact: ImpactView(model: energy)
+                case .impact: ImpactView(model: energy, carAway: myHome.carAway == true)
                 case .menu: MenuPage(car: car, energy: energy, home: home) { i in
                     // My Products: put the pager on that page at once, behind the menu, then close the
                     // menu, so no sliding across the other pages is ever seen (build 100).

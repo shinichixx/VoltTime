@@ -8,7 +8,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: 248
+    CURRENT_PROJECT_VERSION: 249
 targets:
   VoltTime:
     type: application
@@ -30,7 +30,7 @@ targets:
               - volttime
         UIFileSharingEnabled: true               # On My iPhone › Teslar (old CSV backups are cleared from here)
         LSSupportsOpeningDocumentsInPlace: true  # open picked backup files in place
-        VTReleaseDate: 4 Dec 2026
+        VTReleaseDate: 7 Dec 2026
         UIAppFonts:                              # Albert Sans (SIL OFL), closest free match to the Tesla app's Universal Sans
           - AlbertSans-Light.ttf
           - AlbertSans-Regular.ttf

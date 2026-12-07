@@ -10,7 +10,9 @@ struct SimulateView: View {
     @AppStorage("sim.target") private var target = 100.0
     @AppStorage("sim.buffer") private var bufferMinutes = 15
 
-    private var startSoc: Double { model.simStartSoc ?? min(99, (model.liveSoc ?? model.startSoc).rounded()) }
+    /// The level LIVE follows: the vehicle's own, or while it is away, the last one seen at home.
+    private var followSoc: Double? { model.vehicleAway ? (model.lastHomeSoc ?? model.liveSoc) : model.liveSoc }
+    private var startSoc: Double { model.simStartSoc ?? min(99, (followSoc ?? model.startSoc).rounded()) }
 
     private static let targets = [63, 73, 80, 90, 100]
 
@@ -75,7 +77,7 @@ struct SimulateView: View {
     }
 
     private var isLive: Bool {
-        guard let live = model.liveSoc else { return false }
+        guard let live = followSoc else { return false }
         return abs(live - startSoc) < 0.5
     }
 
@@ -84,13 +86,16 @@ struct SimulateView: View {
     }
 
     private var socBadge: AnyView? {
-        guard let live = model.liveSoc else { return nil }
-        if abs(live - startSoc) < 0.5 { return AnyView(Badge(text: "LIVE", color: TSurface.green)) }
+        guard let live = followSoc else { return nil }
+        if abs(live - startSoc) < 0.5 {
+            return model.vehicleAway ? AnyView(Badge(text: "VEHICLE IS AWAY", color: Color(white: 0.66)))
+                                     : AnyView(Badge(text: "LIVE", color: TSurface.green))
+        }
         return AnyView(
             Button { model.simStartSoc = nil } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "arrow.counterclockwise").font(.system(size: 10, weight: .semibold))
-                    Text("Use vehicle \(Int(live.rounded()))%").font(.app(size: 12, weight: .semibold))
+                    Text(model.vehicleAway ? "Use last home \(Int(live.rounded()))%" : "Use vehicle \(Int(live.rounded()))%").font(.app(size: 12, weight: .semibold))
                 }
                 .foregroundStyle(TeslaDark.labelGrey)
                 .padding(.horizontal, 9).padding(.vertical, 4)

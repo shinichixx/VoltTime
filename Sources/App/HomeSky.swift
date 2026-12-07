@@ -6,7 +6,9 @@ import SwiftUI
 ///   2. Raining (and solar under 2 kW, so a wrong forecast can't rain on a sunny roof) → rain.
 ///   3. Sun under 15° → sunrise / sunset, or a cloudy low-sun sky when it's cloudy.
 ///   4. Sun higher → solar kW (3-minute average, like the Excess Solar automation) sets the sky: ≤2 overcast, ≤3 mostly cloudy, ≤4 partly cloudy, ≤5 mostly sunny, above clear.
-/// Each sky has 3 photos (car charging / car plugged in / garage shut): Sources/Photos/home_skyN_K.jpg.
+/// Each sky has 4 photos (car charging / plugged in / garage shut / home, unplugged). To keep the app small
+/// (build 249) only the garage-shut photo is whole (Sources/Photos/home_skyN_3.heic); the other three are the
+/// garage part only (home_skyN_1/2/4.heic), laid over it at `patchOrigin`.
 enum HomeSky: Int, CaseIterable {
     /// Solar averaging window and the least time a sky stays up, both 3 minutes like the Excess Solar automation.
     static let window: TimeInterval = 180
@@ -91,13 +93,31 @@ enum HomeSky: Int, CaseIterable {
         return bandSkies[band]
     }
 
-    /// 1 = car charging, 2 = car plugged in / parked, 3 = garage shut (from the 9 scenario numbers).
-    static func carState(scenario: Int) -> Int {
-        (1...9).contains(scenario) ? (scenario - 1) % 3 + 1 : 3
+    /// 1 = car charging, 2 = car plugged in, 3 = garage shut (vehicle away), 4 = vehicle home, unplugged.
+    /// The Wall Connector only says plugged or not, so `carAway` (from the vehicle's location) splits unplugged:
+    /// home shows the car in the garage with the cable coiled; away (or not known yet) the garage is shut.
+    static func carState(scenario: Int, carAway: Bool?) -> Int {
+        let k = (1...9).contains(scenario) ? (scenario - 1) % 3 + 1 : 3
+        return k == 3 && carAway == false ? 4 : k
     }
 
+    /// Where the garage-part photos sit on the whole one, in photo pixels.
+    static let patchOrigin = CGPoint(x: 240, y: 850)
+
     func photo(carState k: Int) -> UIImage? {
-        guard let u = Bundle.main.url(forResource: "home_sky\(rawValue)_\(k)", withExtension: "jpg"),
+        guard let base = Self.load("home_sky\(rawValue)_3") else { return nil }
+        guard k != 3, let patch = Self.load("home_sky\(rawValue)_\(k)") else { return base }
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = 1
+        f.opaque = true
+        return UIGraphicsImageRenderer(size: base.size, format: f).image { _ in
+            base.draw(at: .zero)
+            patch.draw(at: Self.patchOrigin)
+        }
+    }
+
+    private static func load(_ name: String) -> UIImage? {
+        guard let u = Bundle.main.url(forResource: name, withExtension: "heic"),
               let d = try? Data(contentsOf: u) else { return nil }
         return ScenarioPhotos.decode(d)
     }

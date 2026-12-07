@@ -752,7 +752,17 @@ struct ControlsTopButtons: View {
                 Image(systemName: "power").font(.system(size: 21.7, weight: .medium)).foregroundStyle(Color(white: 0.59))
             }
             button(.gate, "Autogate") {
-                GateGlyph(size: 22.5, color: model.gateSent ? TSurface.green : Color(white: 0.59))
+                if let km = model.kmFromHome, !model.gateSent {
+                    // Away: dimmed, with how far the vehicle is from home.
+                    VStack(spacing: 1) {
+                        GateGlyph(size: 22.5, color: Color(white: 0.59)).opacity(0.4)
+                        Text(CarModel.kmText(km)).font(.app(size: 9, weight: .medium))
+                            .foregroundStyle(Color(white: 0.5)).lineLimit(1).fixedSize()
+                    }
+                    .offset(y: 5)
+                } else {
+                    GateGlyph(size: 22.5, color: model.gateSent ? TSurface.green : Color(white: 0.59))
+                }
             }
         }
     }

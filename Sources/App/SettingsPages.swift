@@ -154,6 +154,7 @@ private struct ChargeHowSheet: View {
 /// My Home → Settings, laid out like the Tesla app.
 struct SettingsPage: View {
     @ObservedObject var energy: EnergyStore
+    @ObservedObject var myHome: MyHomeModel
     @Binding var path: [Route]
     @AppStorage(Tariff.revKey) private var tariffRev = 0
     @AppStorage(EnergyGraphSetting.key) private var graphStep = 5
@@ -184,7 +185,9 @@ struct SettingsPage: View {
                                 .foregroundStyle(SettingsRow.grey)),
                             subtitle: EnergyGraphSetting.label(graphStep)) { path.append(.energyGraph) }
                 caption("YOUR PRODUCTS").padding(.top, 30.3)
-                SettingsRow(title: "Vehicle Charging", icon: AnyView(VehicleFrontGlyph())) { path.append(.vehicleCharging) }
+                SettingsRow(title: "Vehicle Charging", icon: AnyView(VehicleFrontGlyph()),
+                            subtitle: myHome.carAway == true && (myHome.mode ?? "Routine") != "Off"
+                                ? "Away · " + (myHome.mode ?? "Routine") + " resumes at home" : nil) { path.append(.vehicleCharging) }
                     .padding(.top, 10.7)
             }
         }
@@ -775,6 +778,9 @@ struct VehicleChargingPage: View {
     private var routine: Bool { (myHome.mode ?? "Routine") == "Routine" }
     /// The vehicle is somewhere else (a hotel, say): the modes wait until it is home again.
     private var away: Bool { car.car.lat != nil && !car.isHome && (myHome.mode ?? "Routine") != "Off" }
+    /// Away in any mode: the page shows only what applies wherever the vehicle is.
+    private var vehicleAway: Bool { car.away == true }
+    @State private var awayLimit: Double?
 
     var body: some View {
         ScrollView {
@@ -798,6 +804,9 @@ struct VehicleChargingPage: View {
                         .padding(.top, 6)
                 }
 
+                if vehicleAway {
+                    awaySection
+                } else {
                 if routine {
                     TNavRow(title: "Trip charge", icon: "road.lanes",
                             subtitle: home.activeTrip.map { "On · Ready \(tripTime($0.ready)) · \(Int($0.limit.rounded()))%" }
@@ -820,6 +829,7 @@ struct VehicleChargingPage: View {
                         path.append(.chargeDetails)
                     }
                 }
+                }
 
                 Spacer(minLength: 12)
             }
@@ -834,6 +844,77 @@ struct VehicleChargingPage: View {
             await home.refresh()
             await myHome.refresh()
         }
+    }
+
+    // MARK: Away
+
+    /// The vehicle is away from home (a hotel, say): no night plan, just its level, the limit and any charging there.
+    private var awaySection: some View {
+        let c = car.car
+        let soc = c.soc ?? home.liveSoc ?? 0
+        let limit = awayLimit ?? car.pendingLimit ?? c.limit ?? home.limit
+        return VStack(spacing: 0) {
+            if routine {
+                TNavRow(title: "Trip charge", icon: "road.lanes",
+                        subtitle: home.activeTrip.map { "Away · Trip charge ready \(tripTime($0.ready))" }
+                            ?? "Be ready on time, any night") { path.append(.tripCharge) }
+            }
+            TCaption(text: "Away" + (car.townWord.map { " · " + $0 } ?? ""), trailing: c.charging ? "Charging" : "Parked")
+            VStack(spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("\(Int(soc.rounded()))%").font(.app(size: 28, weight: .light)).foregroundStyle(.white)
+                    Text("now").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+                    Spacer()
+                    Text("Limit").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+                    Text("\(Int(limit.rounded()))%").font(.app(size: 15, weight: .medium)).foregroundStyle(.white)
+                }
+                TBatteryBar(now: soc, limit: limit)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 14)
+
+            if c.charging {
+                TRow("Charging here", icon: "bolt.fill",
+                     subtitle: c.minutesToLimit.flatMap { $0 > 0 ? Fmt.longDuration(Int($0)) + " to limit" : nil }) {
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text(c.chargerPowerKW.map { String(format: "%.0f kW", $0) } ?? "—")
+                            .font(.app(size: 22, weight: .light)).foregroundStyle(TSurface.green)
+                        if let e = c.energyAddedKWh {
+                            Text(String(format: "+%.1f kWh", e)).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+                        }
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Charge limit").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+                    Spacer()
+                    Text("\(Int(limit.rounded()))%").font(.app(size: 13, weight: .semibold)).foregroundStyle(.white)
+                }
+                Slider(value: Binding(get: { limit }, set: { awayLimit = $0.rounded() }), in: 50...100, step: 1, onEditingChanged: { editing in
+                    if !editing, let v = awayLimit {
+                        car.setLimit(v)
+                        awayLimit = nil
+                    }
+                })
+                .tint(.white)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+
+            TRow("Ready by", icon: "clock", subtitle: "Applies when you're home") {
+                Text(String(format: "%02d:%02d", home.readyMinutes / 60, home.readyMinutes % 60))
+                    .font(.app(size: 15)).foregroundStyle(.white)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Capsule().fill(TSurface.field))
+            }
+            TNavRow(title: "Charge details", icon: "list.bullet.rectangle",
+                    subtitle: "Reminders, safety buffer, charger settings", last: true) {
+                path.append(.chargeDetails)
+            }
+        }
+        .padding(.top, 8)
     }
 
     // MARK: Mode tiles

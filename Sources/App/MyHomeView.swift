@@ -75,6 +75,8 @@ final class MyHomeModel: ObservableObject {
     @Published var currentNow: Double?      // what the Wall Connector delivers now
     @Published var chargeLimit: Double?
     @Published var scenario = 0
+    /// The vehicle is outside the home zone (nil until its location is known). Set by the app from My Car.
+    @Published var carAway: Bool? { didSet { if oldValue != carAway, loaded { showPhoto(scenario) } } }
     @Published var dailyYield: Double?
     @Published var selfPowered: Double?
     @Published var importToday: Double?
@@ -198,7 +200,7 @@ final class MyHomeModel: ObservableObject {
     }
 
     private func showPhoto(_ n: Int) {
-        let k = HomeSky.carState(scenario: n)
+        let k = HomeSky.carState(scenario: n, carAway: carAway)
         // No sky reading yet: night photo when there's no solar, else partly cloudy.
         let sk = sky ?? ((7...9).contains(n) ? .night : .partlyCloudy)
         let key = sk.rawValue * 10 + k

@@ -21,6 +21,8 @@ enum ImpactPeriod: String, CaseIterable, Identifiable {
 /// Opened from the Impact row on My Home. Tesla-app style: period menu top right, cards below.
 struct ImpactView: View {
     @ObservedObject var model: EnergyStore
+    /// The vehicle is away from home now: today's Vehicle on Solar says so instead of just "no home charging".
+    var carAway = false
     @AppStorage("impact.period") private var periodRaw = ImpactPeriod.month.rawValue
     @State private var offset = 0
     @AppStorage(Tariff.revKey) private var tariffRev = 0
@@ -108,7 +110,7 @@ struct ImpactView: View {
                 touCard(n.tou)
                 valueCard(r, n.bars)
                 offsetCard(t)   // nothing recorded: no zeros that look like readings
-                carCard(t)
+                carCard(t, today: r.start <= Date() && Date() < r.end)
                 carbonCard(t)
             }
             SolarForecastCard(model: model, period: period, range: r)
@@ -349,7 +351,7 @@ struct ImpactView: View {
     }
 
     // Vehicle on Solar: the Model 3 fills yellow from the front by the solar share.
-    private func carCard(_ t: DaySummary) -> some View {
+    private func carCard(_ t: DaySummary, today: Bool) -> some View {
         let share = t.carSolarShare
         return card("Vehicle on Solar", info: { showCarInfo = true }) {
             HStack(alignment: .center, spacing: 8) {
@@ -360,7 +362,7 @@ struct ImpactView: View {
                         Text(t.car < 0.05 ? "—" : pctNum(share)).font(.app(size: 36, weight: .medium))
                         if t.car >= 0.05 { Text("%").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel) }
                     }
-                    Text(t.car < 0.05 ? "no home charging" : "of home charging")
+                    Text(t.car < 0.05 ? (carAway && today && period == .day ? "away today, no home charging" : "no home charging") : "of home charging")
                         .font(.app(size: 10)).foregroundStyle(TeslaDark.rowLabel)
                 }
                 .frame(width: 110)

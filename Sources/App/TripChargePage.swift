@@ -10,6 +10,14 @@ struct TripChargePage: View {
     @State private var message: String?
     @State private var busy = false
 
+    /// "06:00" today, otherwise "Sat 06:00".
+    private var readyText: String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB")
+        f.dateFormat = Calendar.current.isDateInToday(ready) ? "HH:mm" : "EEE HH:mm"
+        return f.string(from: ready)
+    }
+
     private static func tomorrow8() -> Date {
         let c = Calendar.current
         return c.nextDate(after: Date(), matching: DateComponents(hour: 8, minute: 0), matchingPolicy: .nextTime) ?? Date()
@@ -18,7 +26,8 @@ struct TripChargePage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                TRow("Trip charge", icon: "road.lanes", subtitle: on ? "On" : "Off") {
+                TRow("Trip charge", icon: "road.lanes",
+                     subtitle: on ? (home.vehicleAway ? "Away · Trip charge ready " + readyText : "On") : "Off") {
                     Toggle("", isOn: Binding(get: { on }, set: { v in Task { await save(v) } }))
                         .labelsHidden().disabled(busy)
                 }
@@ -36,7 +45,8 @@ struct TripChargePage: View {
                     }
                     .padding(.top, 24)
                 }
-                Text(message ?? (on ? "Sent to the vehicle when changed, and at 7:30 PM if needed. Keep the vehicle plugged in. Turn off to change."
+                Text(message ?? (on && home.vehicleAway ? "The vehicle is away. Trip charge waits until it is home and plugged in, then charges to \(Int(limit))% by \(readyText)."
+                                : on ? "Sent to the vehicle when changed, and at 7:30 PM if needed. Keep the vehicle plugged in. Turn off to change."
                                     : "Set the time and limit, then turn on. Turns itself off at the ready time and restores your limit."))
                     .font(.app(size: 12))
                     .foregroundStyle(message == nil ? TeslaDark.rowLabel : TeslaDark.importing)
