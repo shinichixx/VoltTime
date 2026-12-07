@@ -391,9 +391,9 @@ final class CarModel: ObservableObject {
         if c == .gate, let away = gateAway {
             if let m = away.meters {
                 let dist = m < 1000 ? "\(Int((m / 10).rounded() * 10)) m" : String(format: "%.1f km", m / 1000)
-                return ("You're not at home", "\(ProductNames.car(car.name)) is \(dist) away.\nOpen the front gate anyway?", "Open Gate", true)
+                return ("You're not at home", "You're \(dist) from home.\nOpen the front gate anyway?", "Open Gate", true)
             }
-            return ("Open the front gate?", "Couldn't check where the vehicle is.", "Yes", false)
+            return ("Open the front gate?", "Couldn't check where you are.", "Yes", false)
         }
         let q = c.question(car)
         return (q.title, q.message, q.action, false)
@@ -423,15 +423,20 @@ final class CarModel: ObservableObject {
 
     private func tapGate() async {
         busy = .gate
-        // A fresh position if the last one is more than 2 minutes old.
-        let fresh = car.located.map { Date().timeIntervalSince($0) < 120 } ?? false
-        if !fresh, let t = TessieClient.configured(), let vin, let l = try? await t.location(vin) {
-            var c = car; c.apply(location: l); car = c
-        }
+        // The phone's own position (you drive the car); Tessie only if the phone can't tell.
+        async let phoneFix = PhoneFix.current()
         let zone = await loadZone()
+        var here = await phoneFix
+        if here == nil {
+            let fresh = car.located.map { Date().timeIntervalSince($0) < 120 } ?? false
+            if !fresh, let t = TessieClient.configured(), let vin, let l = try? await t.location(vin) {
+                var c = car; c.apply(location: l); car = c
+            }
+            if let la = car.lat, let lo = car.lon { here = CLLocation(latitude: la, longitude: lo) }
+        }
         busy = nil
-        if let zone, let la = car.lat, let lo = car.lon {
-            let m = CLLocation(latitude: la, longitude: lo).distance(from: CLLocation(latitude: zone.lat, longitude: zone.lon))
+        if let zone, let here {
+            let m = here.distance(from: CLLocation(latitude: zone.lat, longitude: zone.lon))
             gateAway = m > zone.radius ? GateAway(meters: m) : nil
         } else {
             gateAway = GateAway(meters: nil)
@@ -798,5 +803,52 @@ final class CarModel: ObservableObject {
     static var releaseLine: String {
         let s = Bundle.main.object(forInfoDictionaryKey: "VTReleaseDate") as? String ?? ""
         return s.isEmpty ? "" : "Released \(s)"
+    }
+}
+
+
+/// One quick position fix from the phone (≤ 6 s); nil if location is off or denied.
+@MainActor final class PhoneFix: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private var cont: CheckedContinuation<CLLocation?, Never>?
+    private static var live: PhoneFix?
+
+    static func current() async -> CLLocation? {
+        let f = PhoneFix(); live = f
+        defer { live = nil }
+        return await f.fetch()
+    }
+
+    private func fetch() async -> CLLocation? {
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        if let l = manager.location, Date().timeIntervalSince(l.timestamp) < 15, l.horizontalAccuracy < 100 { return l }
+        return await withCheckedContinuation { c in
+            cont = c
+            switch manager.authorizationStatus {
+            case .notDetermined: manager.requestWhenInUseAuthorization()
+            case .denied, .restricted: finish(nil); return
+            default: manager.requestLocation()
+            }
+            Task { @MainActor in try? await Task.sleep(for: .seconds(6)); self.finish(self.manager.location) }
+        }
+    }
+
+    private func finish(_ l: CLLocation?) { cont?.resume(returning: l); cont = nil }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
+        Task { @MainActor in
+            switch m.authorizationStatus {
+            case .denied, .restricted: finish(nil)
+            case .authorizedWhenInUse, .authorizedAlways: if cont != nil { m.requestLocation() }
+            default: break
+            }
+        }
+    }
+    nonisolated func locationManager(_ m: CLLocationManager, didUpdateLocations l: [CLLocation]) {
+        Task { @MainActor in finish(l.last) }
+    }
+    nonisolated func locationManager(_ m: CLLocationManager, didFailWithError e: Error) {
+        Task { @MainActor in finish(m.location) }
     }
 }

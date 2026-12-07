@@ -8,7 +8,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: 250
+    CURRENT_PROJECT_VERSION: 251
 targets:
   VoltTime:
     type: application
@@ -38,7 +38,7 @@ targets:
           - AlbertSans-SemiBold.ttf
           - AlbertSans-Bold.ttf
         NSLocalNetworkUsageDescription: Connects to Home Assistant on your network, and in the vehicle to the S3XY Commander's Wi-Fi to read the battery cells.
-        NSLocationWhenInUseUsageDescription: Shows where you are on the vehicle's Location map.
+        NSLocationWhenInUseUsageDescription: Shows where you are on the Location map and checks you are home before opening the gate.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
     settings:
