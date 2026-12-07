@@ -105,9 +105,11 @@ struct PowerFlowOverlay: View {
     /// The live lines, the same split as the rest of the app: solar serves the house first, then the car,
     /// then the grid. A line with nothing to carry gets no new streak (the one on it still finishes).
     private var lines: [FlowLine] {
-        let s = max(model.solarW ?? 0, 0)
-        let g = model.gridW ?? 0
-        let c = model.connected ? max(model.carW ?? 0, 0) : 0
+        // Offline: the last figures are stale, so nothing flows (streaks already on a line still finish).
+        let live = !model.offline
+        let s = live ? max(model.solarW ?? 0, 0) : 0
+        let g = live ? model.gridW ?? 0 : 0
+        let c = live && model.connected ? max(model.carW ?? 0, 0) : 0
         let house = max(s + g - c, 0)
         let houseSolar = min(house, s)
         let houseGrid = max(house - houseSolar, 0)

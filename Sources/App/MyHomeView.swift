@@ -332,7 +332,6 @@ struct MyHomeView: View {
             header(width: w)
 
             if firstOffline { noConnectionPage }
-            else if model.offline { offlineBanner }
         }
         .task(id: phase) {
             // Live while the page is on screen, like the HA card (every 5 s).
@@ -350,26 +349,6 @@ struct MyHomeView: View {
         guard let d = model.lastUpdate else { return "" }
         let f = DateFormatter(); f.dateFormat = "HH:mm"
         return f.string(from: d)
-    }
-
-    /// Photo already loaded: a banner under the title, two lines, left-aligned.
-    private var offlineBanner: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "wifi.slash").font(.system(size: 13, weight: .semibold)).padding(.top, 2)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("No connection to Home Assistant")
-                if model.lastUpdate != nil { Text("Last update \(lastUpdateText)") }
-            }
-            .font(.app(size: 13))
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(TeslaDark.importing)
-        .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .padding(.horizontal, 16)
-        .padding(.top, 108)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .allowsHitTesting(false)
     }
 
     /// First open, nothing loaded yet: replaces the old red error line.
@@ -497,12 +476,29 @@ struct MyHomeView: View {
             .frame(width: w, alignment: .trailing)
             .padding(.top, 24 + 16 - 23)
 
-            Text(model.loaded ? model.status.text : " ")
-                .font(.app(size: 15))
-                .foregroundStyle(model.status.color)
-                .shadow(color: .black.opacity(0.65), radius: 3, x: 0, y: 1)
-                .padding(.leading, w * 0.07 + PageTitle.inset)
-                .padding(.top, 54)
+            Group {
+                if model.offline && model.loaded {
+                    // Home Assistant unreachable: said here instead of a banner over the figures; tap to try again.
+                    Button { Task { await model.refresh() } } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "wifi.slash").font(.system(size: 13, weight: .semibold))
+                            Text("Offline" + (lastUpdateText.isEmpty ? "" : " · last update \(lastUpdateText)"))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .font(.app(size: 15))
+                    .foregroundStyle(TeslaDark.importing)
+                    .accessibilityHint("Tries Home Assistant again")
+                } else {
+                    Text(model.loaded ? model.status.text : " ")
+                        .font(.app(size: 15))
+                        .foregroundStyle(model.status.color)
+                }
+            }
+            .shadow(color: .black.opacity(0.65), radius: 3, x: 0, y: 1)
+            .padding(.leading, w * 0.07 + PageTitle.inset)
+            .padding(.top, 54)
         }
         .frame(width: w, alignment: .topLeading)
     }
@@ -527,7 +523,7 @@ struct MyHomeView: View {
             }
             anchored(x: w * 0.5064 + 12, y: labelY, bottom: true) {
                 Button { openEnergy(.solar) } label: {
-                    FlowLabel(title: "SOLAR", value: Text("\(MyHomeModel.kw(model.solarW)) kW"))
+                    FlowLabel(title: "SOLAR", value: Text("\(MyHomeModel.kw(model.solarW)) kW"), dim: model.offline)
                         .padding(.horizontal, 14).padding(.vertical, 8).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -535,7 +531,7 @@ struct MyHomeView: View {
             }
             anchored(x: w * 0.7863, y: labelY, bottom: true) {
                 Button { openEnergy(.home) } label: {
-                    FlowLabel(title: "HOME", value: Text("\(MyHomeModel.kw(model.homeW)) kW"))
+                    FlowLabel(title: "HOME", value: Text("\(MyHomeModel.kw(model.homeW)) kW"), dim: model.offline)
                         .padding(.horizontal, 14).padding(.vertical, 8).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -543,7 +539,7 @@ struct MyHomeView: View {
             }
             anchored(x: w * 0.7947, y: Self.photoY + w * 1.20, bottom: false) {
                 Button { openEnergy(.grid) } label: {
-                    FlowLabel(title: "GRID", value: Text("\(MyHomeModel.kw(model.gridW)) kW"))
+                    FlowLabel(title: "GRID", value: Text("\(MyHomeModel.kw(model.gridW)) kW"), dim: model.offline)
                         .padding(.horizontal, 14).padding(.vertical, 8).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -598,7 +594,7 @@ struct MyHomeView: View {
         } else {
             value = Text("Idle")
         }
-        return FlowLabel(title: model.connected ? "MODEL 3" : "WALL CONNECTOR", value: value)
+        return FlowLabel(title: model.connected ? "MODEL 3" : "WALL CONNECTOR", value: value, dim: model.offline)
     }
 
     /// Puts a label so its bottom-centre (or top-centre) sits on the point, like translate(-50%, -100%).
@@ -641,17 +637,19 @@ struct MyHomeView: View {
 struct FlowLabel: View {
     let title: String
     let value: Text
+    /// Offline: the last figures stay, greyed, so they don't read as live.
+    var dim = false
 
     var body: some View {
         VStack(spacing: 1) {
             Text(title)
                 .font(.app(size: 9))
                 .kerning(0.3)
-                .foregroundStyle(TeslaDark.labelGrey)
+                .foregroundStyle(dim ? TeslaDark.rowLabel : TeslaDark.labelGrey)
             value
                 .font(.app(size: 13, weight: .semibold))
                 .lineLimit(1)
-                .foregroundStyle(.white) // view-level, so the green charging arrow keeps its colour
+                .foregroundStyle(dim ? Color(white: 0.63) : .white) // view-level, so the green charging arrow keeps its colour
         }
         .multilineTextAlignment(.center)
         .shadow(color: .black.opacity(0.65), radius: 3, x: 0, y: 1)
