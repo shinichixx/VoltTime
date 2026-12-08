@@ -25,7 +25,9 @@ struct ChargeSession: Codable, Identifiable {
     var usedExact: Bool? = nil        // true: power readings; false: 5-minute / hourly energy (older than HA keeps)
     var onAt: Double? = nil           // power on / off seen by the meter
     var offAt: Double? = nil
-    var powerKW: [Float]? = nil       // 5-minute average power from onAt (or start)
+    var powerKW: [Float]? = nil       // build 254 only: 5-minute average power (now powerCW)
+    var powerCW: [Int]? = nil         // build 255: 5-minute average power from onAt (or start), in 10 W steps
+    var noReadings: Bool? = nil       // Home Assistant answered but had no meter readings: not asked again
     var capacityKWh: Double? = nil    // Tessie's pack capacity nearest the session (buffer included)
     var id: Double { start }
     var date: Date { Date(timeIntervalSince1970: start) }

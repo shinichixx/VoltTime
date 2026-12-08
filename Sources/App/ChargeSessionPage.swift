@@ -26,6 +26,8 @@ extension ChargeSession {
     }
     /// Energy from the wall: the Tuya meter where measured, else Tessie's figure.
     var wallKWh: Double { usedKWh ?? kWh }
+    /// 5-minute average power, kW.
+    var power: [Double] { powerCW.map { $0.map { Double($0) / 100 } } ?? (powerKW ?? []).map { Double($0) } }
 
     /// Keeps what was worked out before, unless the session has changed (it was still running).
     mutating func keep(_ old: ChargeSession) {
@@ -34,8 +36,9 @@ extension ChargeSession {
         guard abs(old.end - end) < 1 else { return }
         if usedKWh == nil {
             usedKWh = old.usedKWh; usedExact = old.usedExact
-            onAt = old.onAt; offAt = old.offAt; powerKW = old.powerKW
+            onAt = old.onAt; offAt = old.offAt; powerKW = old.powerKW; powerCW = old.powerCW
         }
+        if noReadings == nil { noReadings = old.noReadings }
         if capacityKWh == nil { capacityKWh = old.capacityKWh }
     }
 }
@@ -52,7 +55,7 @@ extension ChargeLog {
         var exact: Bool
         var on: Double
         var off: Double
-        var power: [Float]
+        var power: [Int]
     }
 
     /// Home sessions not worked out yet, and Tessie's capacity readings (once a day, only what's new).
@@ -77,21 +80,35 @@ extension ChargeLog {
         let readings = capacity.compactMap { k, v in Double(k).map { ($0, v) } }
         func nearest(_ t: Double) -> Double? { readings.min { abs($0.0 - t) < abs($1.0 - t) }?.1 }
 
-        let ha = HAClient.configured()
+        var ha = HAClient.configured()   // nil once it fails: the rest wait for the next visit, not a timeout each
         var changed: [ChargeSession] = []
         let todo = saved.sessions.filter {
-            HomePlace.isHome($0) == true && $0.end > $0.start && $0.end < now - 180 && ($0.usedKWh == nil || $0.capacityKWh == nil)
+            HomePlace.isHome($0) == true && $0.end > $0.start && $0.end < now - 180
+                && (($0.usedKWh == nil && $0.noReadings != true) || $0.capacityKWh == nil || $0.powerKW != nil)
         }
         for var s in todo {
             var dirty = false
             if s.capacityKWh == nil, let c = nearest(s.end) ?? capacityNow { s.capacityKWh = c; dirty = true }
-            if s.usedKWh == nil {
+            if let old = s.powerKW {   // build 254's power graph: to 10 W steps
+                s.powerCW = old.map { Int((Double($0) * 100).rounded()) }
+                s.powerKW = nil
+                dirty = true
+            }
+            if s.usedKWh == nil && s.noReadings != true {
                 var m: Measured?
-                if now - s.start < Self.haKeeps, let ha { m = try? await Self.fromPower(ha, s) }
+                if now - s.start < Self.haKeeps, let client = ha {
+                    do {
+                        m = try await Self.fromPower(client, s)
+                        if m == nil, now - s.start < 8 * 86400 { s.noReadings = true; dirty = true }
+                    } catch {
+                        ha = nil
+                    }
+                }
                 if m == nil, now - s.start > 8 * 86400 { m = Self.fromEnergy(energy, s) }
                 if let m {
                     s.usedKWh = m.used; s.usedExact = m.exact
-                    s.onAt = m.on; s.offAt = m.off; s.powerKW = m.power
+                    s.onAt = m.on; s.offAt = m.off; s.powerCW = m.power
+                    s.noReadings = nil
                     dirty = true
                 }
             }
@@ -104,7 +121,7 @@ extension ChargeLog {
     /// power-off the fall nearest its end (within 3 minutes; Tessie's times otherwise).
     private static func fromPower(_ ha: HAClient, _ s: ChargeSession) async throws -> Measured? {
         let a = Date(timeIntervalSince1970: s.start - 300), b = Date(timeIntervalSince1970: s.end + 300)
-        let h = try await ha.history([Entity.carPower], since: a, until: b, allChanges: true)
+        let h = try await ha.history([Entity.carPower], since: a, until: b, allChanges: true, timeout: 15)
         var pts = (h[Entity.carPower] ?? []).map { ($0.0.timeIntervalSince1970, max($0.1, 0)) }.sorted { $0.0 < $1.0 }
         guard pts.count >= 2 else { return nil }
         if (pts.map(\.1).max() ?? 0) > 100 { pts = pts.map { ($0.0, $0.1 / 1000) } }   // W -> kW
@@ -170,10 +187,11 @@ extension ChargeLog {
         }
     }
 
-    private static func average(_ bins: [Double], _ t0: Double, _ t1: Double) -> [Float] {
+    /// Average power per bin, in 10 W steps (kW × 100).
+    private static func average(_ bins: [Double], _ t0: Double, _ t1: Double) -> [Int] {
         bins.enumerated().map { i, e in
             let len = min(step, t1 - (t0 + Double(i) * step))
-            return Float(len > 1 ? e / (len / 3600) : 0)
+            return len > 1 ? Int((e / (len / 3600) * 100).rounded()) : 0
         }
     }
 }
@@ -253,7 +271,7 @@ struct ChargeSessionPage: View {
         .padding(.top, 30)
         let loss = s.addedKWh.flatMap { a in s.usedKWh.map { max($0 - a, 0) } }
         grid {
-            stat(Self.icon("ev.charger"), "USED", s.usedKWh.map { "\(Num.one($0)) kWh" } ?? "Measuring…")
+            stat(Self.icon("ev.charger"), "USED", s.usedKWh.map { "\(Num.one($0)) kWh" } ?? (s.noReadings == true ? "No meter data" : "Measuring…"))
             stat(Self.battery(60, green: false), "ADDED", s.addedKWh.map { "\(Num.one($0)) kWh" } ?? "–")
             stat(Self.icon("leaf", Self.green), "EFFICIENCY", s.efficiency.map { "\(Int(($0 * 100).rounded()))%" } ?? "–",
                  color: s.efficiency == nil ? .white : Self.green)
@@ -288,7 +306,7 @@ struct ChargeSessionPage: View {
         let soc: [(Date, Double)] = saved.count >= 2 ? saved
             : [s.startSoc.map { (a, $0) }, s.endSoc.map { (b, $0) }].compactMap { $0 }
         let t0 = s.onAt ?? s.start
-        let power = (s.powerKW ?? []).enumerated().map { (Date(timeIntervalSince1970: t0 + Double($0.offset) * 300 + 150), Double($0.element)) }
+        let power = s.power.enumerated().map { (Date(timeIntervalSince1970: t0 + Double($0.offset) * 300 + 150), $0.element) }
         let top = max(8, power.map(\.1).max() ?? 0)
         Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.top, 30)
         Text("Charge Level").font(.app(size: 17, weight: .semibold)).padding(.horizontal, 24).padding(.top, 22)
@@ -421,11 +439,16 @@ struct ChargeSessionPage: View {
 
     private static func rm(_ v: Double) -> String { "RM " + v.formatted(.number.locale(Num.en).precision(.fractionLength(2))) }
 
-    private static func clock(_ t: Double, seconds: Bool = false) -> String {
+    private static let hm = formatter("HH:mm")
+    private static let hms = formatter("HH:mm:ss")
+    private static func formatter(_ pattern: String) -> DateFormatter {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = seconds ? "HH:mm:ss" : "HH:mm"
-        return f.string(from: Date(timeIntervalSince1970: t))
+        f.dateFormat = pattern
+        return f
+    }
+    private static func clock(_ t: Double, seconds: Bool = false) -> String {
+        (seconds ? hms : hm).string(from: Date(timeIntervalSince1970: t))
     }
 
     private static func icon(_ name: String, _ color: Color = .white) -> AnyView {
