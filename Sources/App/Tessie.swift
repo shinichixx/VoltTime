@@ -61,6 +61,20 @@ struct TessieClient {
         return all.first { ($0["vin"] as? String) == vin } ?? all.first
     }
 
+    /// Battery health readings over a timeframe (Tessie takes one after each charge over 5 kWh):
+    /// (time, capacity kWh, the buffer included). Build 254: the charge sessions' usable capacity.
+    func capacityHistory(_ vin: String, from: Date, to: Date) async throws -> [(Double, Double)] {
+        let obj = json(try await get("/\(vin)/battery_health", query: [
+            "from": "\(Int(from.timeIntervalSince1970))", "to": "\(Int(to.timeIntervalSince1970))", "distance_format": "km"]))
+        let list = obj["results"] as? [[String: Any]] ?? []
+        return list.compactMap { r in
+            guard var t = (r["timestamp"] as? NSNumber)?.doubleValue,
+                  let c = (r["capacity"] as? NSNumber)?.doubleValue, c > 20 else { return nil }
+            if t > 1e12 { t /= 1000 }
+            return (t, c)
+        }
+    }
+
     /// The car's past states over a timeframe (Tessie keeps them; Tesla doesn't). One state every `interval`
     /// seconds, km, in the phone's time zone. Returns one dictionary per state, whichever shape Tessie sends.
     func history(_ vin: String, from: Date, to: Date, interval: Int) async throws -> [[String: Any]] {

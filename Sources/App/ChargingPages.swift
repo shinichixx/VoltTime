@@ -4,7 +4,8 @@ import CoreLocation
 // My Car › Charging: Vehicle Charging, Charge History (Tessie's sessions) and Charge Cost (home, public, total).
 // Home cost = the vehicle's share of the TNB bill + the solar instalment × (solar the vehicle used directly
 // + its share of grid import × solar exported). The running month counts the instalment day by day.
-// Charge History shares a month's home cost across its home sessions by kWh.
+// Charge History shares a month's home cost across its home sessions by kWh drawn from the wall (Tuya meter,
+// Tessie's kWh until measured). Tapping a session opens its page (ChargeSessionPage.swift).
 
 /// One charge as Tessie recorded it.
 struct ChargeSession: Codable, Identifiable {
@@ -16,6 +17,16 @@ struct ChargeSession: Codable, Identifiable {
     var place: String
     var lat: Double?
     var lon: Double?
+    // Build 254: battery % at start and end (Tessie), and for home sessions what the Wall Connector's Tuya meter
+    // measured (kept for good, worked out once in ChargeSessionPage.swift).
+    var startSoc: Double? = nil
+    var endSoc: Double? = nil
+    var usedKWh: Double? = nil        // from the wall, between the exact power-on and power-off
+    var usedExact: Bool? = nil        // true: power readings; false: 5-minute / hourly energy (older than HA keeps)
+    var onAt: Double? = nil           // power on / off seen by the meter
+    var offAt: Double? = nil
+    var powerKW: [Float]? = nil       // 5-minute average power from onAt (or start)
+    var capacityKWh: Double? = nil    // Tessie's pack capacity nearest the session (buffer included)
     var id: Double { start }
     var date: Date { Date(timeIntervalSince1970: start) }
     var minutes: Int { max(Int(((end - start) / 60).rounded()), 0) }
@@ -58,6 +69,7 @@ final class ChargeLog: ObservableObject {
     struct Saved: Codable {
         var sessions: [ChargeSession] = []
         var drives: [String: Double] = [:]    // start time -> km
+        var capacity: [String: Double]? = nil // Tessie battery health readings: time -> capacity kWh (build 254)
     }
 
     nonisolated static var file: URL { AppData.support.appendingPathComponent("charges-history.json") }
@@ -103,13 +115,20 @@ final class ChargeLog: ObservableObject {
             defer { loading = false }
             let now = Date()
             // A day and a half back: a charge or drive that was still running at the last update.
-            let from = redownload ? nil : SyncMark.get("charges")?.addingTimeInterval(-36 * 3600)
+            // Build 254: everything once more, to pick up each session's start and end battery %.
+            let soc = SyncMark.get("charges.soc") != nil || saved.sessions.isEmpty
+            let from = redownload || !soc ? nil : SyncMark.get("charges")?.addingTimeInterval(-36 * 3600)
             do {
                 let charges = try await t.charges(vin, from: from, to: now)
                 let drives = try await t.drives(vin, from: from, to: now)
                 var s = redownload && !charges.isEmpty ? Saved() : saved
                 var byStart = Dictionary(s.sessions.map { ($0.start, $0) }, uniquingKeysWith: { _, b in b })
-                for c in charges { byStart[c.start] = c }
+                let before = Dictionary(saved.sessions.map { ($0.start, $0) }, uniquingKeysWith: { _, b in b })
+                for var c in charges {
+                    if let old = before[c.start] { c.keep(old) }
+                    byStart[c.start] = c
+                }
+                if s.capacity == nil { s.capacity = saved.capacity }
                 s.sessions = byStart.values.sorted { $0.start < $1.start }
                 if redownload && s.drives.isEmpty && drives.isEmpty { s.drives = saved.drives }
                 for d in drives { s.drives[String(Int(d.start))] = d.km }
@@ -117,6 +136,7 @@ final class ChargeLog: ObservableObject {
                 write()
                 SyncMark.set("charges", now)
                 SyncMark.set("charges.ok", now)
+                SyncMark.set("charges.soc", now)
                 syncedAt = now
                 message = nil
             } catch {
@@ -128,8 +148,19 @@ final class ChargeLog: ObservableObject {
         task = nil
     }
 
-    private func write() {
+    func write() {
         if let d = try? JSONEncoder().encode(saved) { DiskWriter.write(d, to: Self.file) }
+    }
+
+    /// Puts measured sessions and capacity readings back (ChargeSessionPage.swift works them out).
+    func store(_ sessions: [ChargeSession], capacity: [String: Double]?) {
+        var s = saved
+        var byStart = Dictionary(s.sessions.map { ($0.start, $0) }, uniquingKeysWith: { _, b in b })
+        for c in sessions { byStart[c.start] = c }
+        s.sessions = byStart.values.sorted { $0.start < $1.start }
+        if let capacity { s.capacity = capacity }
+        saved = s
+        write()
     }
 
     /// Restore: adds charges and drives the phone doesn't have.
@@ -137,8 +168,12 @@ final class ChargeLog: ObservableObject {
         guard let s = try? JSONDecoder().decode(Saved.self, from: data) else { return 0 }
         let have = Set(saved.sessions.map(\.start))
         let new = s.sessions.filter { !have.contains($0.start) }
-        saved.sessions = (saved.sessions + new).sorted { $0.start < $1.start }
+        let backed = Dictionary(s.sessions.map { ($0.start, $0) }, uniquingKeysWith: { _, b in b })
+        var mine = saved.sessions
+        for i in mine.indices { if let b = backed[mine[i].start] { mine[i].keep(b) } }
+        saved.sessions = (mine + new).sorted { $0.start < $1.start }
         saved.drives.merge(s.drives) { old, _ in old }
+        if let c = s.capacity { saved.capacity = (saved.capacity ?? [:]).merging(c) { old, _ in old } }
         write()
         return new.count
     }
@@ -166,13 +201,14 @@ extension TessieClient {
             guard let s = n("started_at") else { return nil }
             return ChargeSession(start: s, end: n("ended_at") ?? s, kWh: n("energy_added") ?? 0, cost: n("cost"),
                                  supercharger: r["is_supercharger"] as? Bool ?? false, place: r["location"] as? String ?? "",
-                                 lat: n("latitude"), lon: n("longitude"))
+                                 lat: n("latitude"), lon: n("longitude"),
+                                 startSoc: n("starting_battery"), endSoc: n("ending_battery"))
         }
     }
 }
 
 /// Whether a session was at home: inside the Home-Outer zone (remembered on the phone for when HA can't be reached).
-private enum HomePlace {
+enum HomePlace {
     static let key = "car.homeZoneSaved"     // [lat, lon, radius]
     static func remember(_ z: [Double]) { UserDefaults.standard.set(z, forKey: key) }
     static func isHome(_ s: ChargeSession) -> Bool? {
@@ -198,9 +234,10 @@ struct ChargeCost {
     var home: Double { gridBill + directRM + exportRM }
 
     var homeSessionKWh = 0.0
-    /// A home session's part of the month's home cost.
+    var homeWallKWh = 0.0     // the same sessions, by energy from the wall (Tuya meter where measured)
+    /// A home session's part of the month's home cost, by its energy from the wall.
     func homeCost(_ s: ChargeSession) -> Double? {
-        hasHome && homeSessionKWh > 0 ? home * s.kWh / homeSessionKWh : nil
+        hasHome && homeWallKWh > 0 ? home * s.wallKWh / homeWallKWh : nil
     }
 
     var publicSessions: [ChargeSession] = []
@@ -234,7 +271,9 @@ struct ChargeCost {
         if let all = log.sessions(r) {
             o.publicKnown = true
             o.publicSessions = all.filter { HomePlace.isHome($0) == false }
-            o.homeSessionKWh = all.filter { HomePlace.isHome($0) == true }.reduce(0) { $0 + $1.kWh }
+            let home = all.filter { HomePlace.isHome($0) == true }
+            o.homeSessionKWh = home.reduce(0) { $0 + $1.kWh }
+            o.homeWallKWh = home.reduce(0) { $0 + $1.wallKWh }
         }
         return o
     }
@@ -398,7 +437,9 @@ struct ChargeHistoryPage: View {
             ChargeMonthSwitcher(offset: $offset)
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(list ?? []) { s in row(s, c) }
+                    ForEach(list ?? []) { s in
+                        NavigationLink(value: Route.chargeSession(s.start)) { row(s, c) }.buttonStyle(.plain)
+                    }
                     if list?.isEmpty ?? true {
                         if log.loading { ProgressView().tint(.white).padding(.top, 40) }
                         else if list != nil { note("No charging this month.") }
@@ -423,6 +464,7 @@ struct ChargeHistoryPage: View {
             if let z = await car.loadZone() { HomePlace.remember([z.lat, z.lon, z.radius]) }
             await log.sync()
             await energy.refresh()
+            await log.measure(energy: energy, capacityNow: car.health.capacityKWh)
         }
         .sheet(item: $export) { f in ChargeShareSheet(url: f.url).presentationDetents([.medium, .large]) }
     }
@@ -442,7 +484,7 @@ struct ChargeHistoryPage: View {
                 HStack {
                     Text("\(Self.day.string(from: s.date)) · \(Self.time.string(from: s.date))")
                     Spacer(minLength: 8)
-                    Text(Num.one(s.kWh) + " kWh")
+                    Text(Num.one(HomePlace.isHome(s) == true ? s.wallKWh : s.kWh) + " kWh")
                 }
                 .font(.app(size: 12.5, weight: .semibold))
                 HStack(spacing: 4) {
@@ -460,6 +502,7 @@ struct ChargeHistoryPage: View {
         .frame(height: 51)
         .padding(.leading, 30)
         .padding(.trailing, 30.5)
+        .contentShape(Rectangle())
     }
 
     private func note(_ t: String) -> some View {
@@ -468,10 +511,11 @@ struct ChargeHistoryPage: View {
     }
 
     private func share(_ list: [ChargeSession], _ r: PeriodRange) {
-        var csv = "date,time,minutes,kWh added,cost,location\n"
+        var csv = "date,time,minutes,kWh added (Tessie),kWh used (wall),kWh added (battery %),efficiency,cost,location\n"
         for s in list {
             let place = s.place.replacingOccurrences(of: "\"", with: "\"\"")
-            csv += "\(Self.day.string(from: s.date)),\(Self.time.string(from: s.date)),\(s.minutes),\(s.kWh),\(s.cost.map { String($0) } ?? ""),\"\(place)\"\n"
+            func f(_ v: Double?, _ d: Int = 2) -> String { v.map { String(format: "%.\(d)f", $0) } ?? "" }
+            csv += "\(Self.day.string(from: s.date)),\(Self.time.string(from: s.date)),\(s.minutes),\(s.kWh),\(f(s.usedKWh)),\(f(s.addedKWh)),\(f(s.efficiency, 3)),\(s.cost.map { String($0) } ?? ""),\"\(place)\"\n"
         }
         let name = "Teslar-charges-" + Self.day.string(from: r.start).prefix(7) + ".csv"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(String(name))

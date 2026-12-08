@@ -23,8 +23,12 @@ S3XY Commander listens hard only for a minute after opening, a Wi-Fi change, or 
   - **Utility Bill** (All, Home, Vehicle and Grid views; Home and Vehicle show their share by grid energy used, All adds the savings from solar, and the Solar view shows each saving in Energy Flow) – TNB Domestic ToU / NEM 3.0 bill worked out like the real one, with the AFA
     and threshold of each month and public holidays off-peak. Day / Week are shares of the month's bill (estimates),
     Month shows so far and the full-month estimate, Year / Lifetime add the monthly bills. The eye shows the breakdown.
-  - **My Car › Charging** – Charge History shows each session's cost (home: the month's home cost shared by kWh);
-    the running month counts the solar instalment day by day.
+  - **My Car › Charging** – Charge History shows each session's cost (home: the month's home cost shared by kWh
+    from the wall); the running month counts the solar instalment day by day. Tap a session for its page
+    (build 254): start / end battery %, duration, average power, and for home sessions Used (Tuya meter power
+    between the exact power-on and power-off, read once from Home Assistant while it still keeps the readings,
+    else its 5-minute / hourly energy), Added (battery % gained × Tessie capacity × 95.5%), Efficiency and Loss,
+    with an (i) explaining them, and the Charge Level graph with wall power.
   - **My Car › Charging › Charge Cost › Total** shows the month's km driven (Tessie drives) and RM/km.
   - **Utility Bill Calibration** (My Home › Settings) – enter each TNB bill from September 2026; months with
     *Apply to future estimates* on correct estimates. Utility Bill: every

@@ -151,6 +151,7 @@ struct ContentView: View {
                         .toolbar(.hidden, for: .navigationBar)
                         .modifier(CarConfirm(model: car))
                 case .chargeHistory: ChargeHistoryPage(energy: energy, car: car)
+                case .chargeSession(let start): ChargeSessionPage(start: start, energy: energy, car: car)
                 case .chargeCost: ChargeCostPage(energy: energy, car: car, path: $path)
                 case .costDetail(let k): ChargeCostPage(kind: k, energy: energy, car: car, path: $path)
                 case .tripCharge: TripChargePage(home: home)

@@ -1,0 +1,440 @@
+import SwiftUI
+import Charts
+
+// Build 254: one charge session, opened from Charge History.
+// Home sessions: Used = what the Wall Connector's Tuya meter measured between the exact power-on and power-off
+// (so preconditioning before or after the charge is left out); Added = battery % gained × usable capacity
+// (Tessie's capacity, which includes the 4.5% buffer, × 95.5%); Efficiency = Added ÷ Used.
+// Worked out once per session and kept for good in charges-history.json (and backups).
+
+extension ChargeSession {
+    /// Model 3 / Y: the car keeps 4.5% of the pack as a buffer.
+    static let usableShare = 0.955
+    var usableKWh: Double? { capacityKWh.map { $0 * Self.usableShare } }
+    var socGain: Double? {
+        guard let a = startSoc, let b = endSoc else { return nil }
+        return b - a
+    }
+    var addedKWh: Double? {
+        guard let g = socGain, g > 0, let u = usableKWh else { return nil }
+        return g / 100 * u
+    }
+    /// Only for charges big enough that whole battery % steps don't swamp it.
+    var efficiency: Double? {
+        guard let a = addedKWh, let u = usedKWh, u >= 2, (socGain ?? 0) >= 5 else { return nil }
+        return a / u
+    }
+    /// Energy from the wall: the Tuya meter where measured, else Tessie's figure.
+    var wallKWh: Double { usedKWh ?? kWh }
+
+    /// Keeps what was worked out before, unless the session has changed (it was still running).
+    mutating func keep(_ old: ChargeSession) {
+        if startSoc == nil { startSoc = old.startSoc }
+        if endSoc == nil { endSoc = old.endSoc }
+        guard abs(old.end - end) < 1 else { return }
+        if usedKWh == nil {
+            usedKWh = old.usedKWh; usedExact = old.usedExact
+            onAt = old.onAt; offAt = old.offAt; powerKW = old.powerKW
+        }
+        if capacityKWh == nil { capacityKWh = old.capacityKWh }
+    }
+}
+
+// MARK: - Measuring
+
+extension ChargeLog {
+    private static var measuring = false
+    private static let step = 300.0          // power graph: 5-minute averages
+    private static let haKeeps = 9.5 * 86400 // Home Assistant keeps 10 days of readings
+
+    private struct Measured {
+        var used: Double
+        var exact: Bool
+        var on: Double
+        var off: Double
+        var power: [Float]
+    }
+
+    /// Home sessions not worked out yet, and Tessie's capacity readings (once a day, only what's new).
+    func measure(energy: EnergyStore, capacityNow: Double?) async {
+        guard !Self.measuring else { return }
+        Self.measuring = true
+        defer { Self.measuring = false }
+        let now = Date().timeIntervalSince1970
+        var capacity = saved.capacity ?? [:]
+        let before = capacity
+
+        if !(SyncMark.get("capacity").map(Calendar.current.isDateInToday) ?? false),
+           let t = TessieClient.configured(),
+           let vin = UserDefaults.standard.string(forKey: TessieClient.vinKey), !vin.isEmpty {
+            let from = SyncMark.get("capacity")?.addingTimeInterval(-2 * 86400)
+                ?? (firstRecord ?? Date()).addingTimeInterval(-30 * 86400)
+            if let list = try? await t.capacityHistory(vin, from: from, to: Date()) {
+                for (ts, c) in list { capacity[String(Int(ts))] = c }
+                SyncMark.set("capacity", Date())
+            }
+        }
+        let readings = capacity.compactMap { k, v in Double(k).map { ($0, v) } }
+        func nearest(_ t: Double) -> Double? { readings.min { abs($0.0 - t) < abs($1.0 - t) }?.1 }
+
+        let ha = HAClient.configured()
+        var changed: [ChargeSession] = []
+        let todo = saved.sessions.filter {
+            HomePlace.isHome($0) == true && $0.end > $0.start && $0.end < now - 180 && ($0.usedKWh == nil || $0.capacityKWh == nil)
+        }
+        for var s in todo {
+            var dirty = false
+            if s.capacityKWh == nil, let c = nearest(s.end) ?? capacityNow { s.capacityKWh = c; dirty = true }
+            if s.usedKWh == nil {
+                var m: Measured?
+                if now - s.start < Self.haKeeps, let ha { m = try? await Self.fromPower(ha, s) }
+                if m == nil, now - s.start > 8 * 86400 { m = Self.fromEnergy(energy, s) }
+                if let m {
+                    s.usedKWh = m.used; s.usedExact = m.exact
+                    s.onAt = m.on; s.offAt = m.off; s.powerKW = m.power
+                    dirty = true
+                }
+            }
+            if dirty { changed.append(s) }
+        }
+        if !changed.isEmpty || capacity != before { store(changed, capacity: capacity) }
+    }
+
+    /// The Tuya meter's power readings: each holds until the next. Power-on is the rise nearest Tessie's start,
+    /// power-off the fall nearest its end (within 3 minutes; Tessie's times otherwise).
+    private static func fromPower(_ ha: HAClient, _ s: ChargeSession) async throws -> Measured? {
+        let a = Date(timeIntervalSince1970: s.start - 300), b = Date(timeIntervalSince1970: s.end + 300)
+        let h = try await ha.history([Entity.carPower], since: a, until: b, allChanges: true)
+        var pts = (h[Entity.carPower] ?? []).map { ($0.0.timeIntervalSince1970, max($0.1, 0)) }.sorted { $0.0 < $1.0 }
+        guard pts.count >= 2 else { return nil }
+        if (pts.map(\.1).max() ?? 0) > 100 { pts = pts.map { ($0.0, $0.1 / 1000) } }   // W -> kW
+        let drawing = 0.2   // kW
+        var rises: [Double] = [], falls: [Double] = []
+        for i in 1..<pts.count {
+            let was = pts[i - 1].1 > drawing, now = pts[i].1 > drawing
+            if !was && now { rises.append(pts[i].0) }
+            if was && !now { falls.append(pts[i].0) }
+        }
+        func closest(_ list: [Double], to t: Double) -> Double? {
+            list.filter { abs($0 - t) <= 180 }.min { abs($0 - t) < abs($1 - t) }
+        }
+        let t0 = closest(rises, to: s.start) ?? s.start
+        let t1 = closest(falls, to: s.end) ?? s.end
+        guard t1 > t0 else { return nil }
+        var bins = [Double](repeating: 0, count: max(1, Int(ceil((t1 - t0) / step))))
+        var kwh = 0.0
+        for i in pts.indices {
+            let from = max(pts[i].0, t0)
+            let to = min(i + 1 < pts.count ? pts[i + 1].0 : b.timeIntervalSince1970, t1)
+            guard to > from else { continue }
+            kwh += pts[i].1 * (to - from) / 3600
+            add(&bins, t0, from, to, kw: pts[i].1)
+        }
+        guard kwh > 0.1 || s.kWh < 0.5 else { return nil }   // no readings while it charged
+        return Measured(used: kwh, exact: true, on: t0, off: t1, power: average(bins, t0, t1))
+    }
+
+    /// Older than Home Assistant keeps: the saved 5-minute (or hourly) car energy, slots cut by the session
+    /// counted in proportion.
+    private static func fromEnergy(_ energy: EnergyStore, _ s: ChargeSession) -> Measured? {
+        let cal = Calendar.current
+        var bins = [Double](repeating: 0, count: max(1, Int(ceil((s.end - s.start) / step))))
+        var kwh = 0.0
+        var d = cal.startOfDay(for: Date(timeIntervalSince1970: s.start))
+        while d.timeIntervalSince1970 < s.end {
+            guard let next = cal.date(byAdding: .day, value: 1, to: d), let c = energy.curve(d) else { return nil }
+            let len = Double(c.minutes * 60)
+            for i in 0..<c.count {
+                let s0 = d.timeIntervalSince1970 + Double(i) * len
+                let from = max(s.start, s0), to = min(s.end, s0 + len)
+                guard to > from else { continue }
+                let kw = Double(c.car[i]) / (len / 3600)
+                kwh += kw * (to - from) / 3600
+                add(&bins, s.start, from, to, kw: kw)
+            }
+            d = next
+        }
+        guard kwh > 0.1 else { return nil }
+        return Measured(used: kwh, exact: false, on: s.start, off: s.end, power: average(bins, s.start, s.end))
+    }
+
+    /// Adds `kw` held from `from` to `to` into 5-minute bins (kWh) starting at `t0`.
+    private static func add(_ bins: inout [Double], _ t0: Double, _ from: Double, _ to: Double, kw: Double) {
+        var x = from
+        while x < to {
+            let i = min(max(Int((x - t0) / step), 0), bins.count - 1)
+            let edge = i == bins.count - 1 ? to : min(to, t0 + Double(i + 1) * step)
+            guard edge > x else { break }
+            bins[i] += kw * (edge - x) / 3600
+            x = edge
+        }
+    }
+
+    private static func average(_ bins: [Double], _ t0: Double, _ t1: Double) -> [Float] {
+        bins.enumerated().map { i, e in
+            let len = min(step, t1 - (t0 + Double(i) * step))
+            return Float(len > 1 ? e / (len / 3600) : 0)
+        }
+    }
+}
+
+// MARK: - Page
+
+struct ChargeSessionPage: View {
+    let start: Double
+    @ObservedObject var energy: EnergyStore
+    @ObservedObject var car: CarModel
+    @ObservedObject private var log = ChargeLog.shared
+    @ObservedObject private var vehicle = VehicleHistory.shared
+    @AppStorage(Tariff.revKey) private var tariffRev = 0
+    @State private var showInfo = false
+
+    private static let green = TeslaApp.green
+    private static let orange = Color(red: 1, green: 159 / 255, blue: 10 / 255)
+    private static let tile = Color(white: 0.15)
+
+    var body: some View {
+        let _ = tariffRev
+        let s = log.saved.sessions.first { $0.start == start }
+        ScrollView {
+            if let s { content(s) } else {
+                Text("This session is no longer in the history.").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+                    .padding(.top, 40)
+            }
+        }
+        .teslaPage(s.map(HomePlace.name) ?? "Charge", subtitle: s.map(subtitle), tesla: true)
+        .task {
+            await vehicle.sync()
+            await log.measure(energy: energy, capacityNow: car.health.capacityKWh)
+        }
+        .infoSheet($showInfo, title: "How energy is measured", text: s.map(explanation) ?? "")
+    }
+
+    // MARK: Pieces
+
+    @ViewBuilder private func content(_ s: ChargeSession) -> some View {
+        let home = HomePlace.isHome(s) == true
+        let cost = sessionCost(s, home: home)
+        let kWh = home ? s.wallKWh : s.kWh
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(spacing: 6) {
+                Text(cost.map(Self.rm) ?? (s.supercharger ? "Free" : "–")).font(.app(size: 34, weight: .semibold))
+                Text("\(Num.one(kWh)) kWh \(home ? "from the wall" : "added")" + (cost.map { kWh > 0.05 ? " · \(Self.rm($0 / kWh))/kWh" : "" } ?? ""))
+                    .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 18)
+
+            grid {
+                stat(Self.battery(s.startSoc, green: true), "START · \(Self.clock(s.start))", s.startSoc.map { "\(Int($0))%" } ?? "–")
+                stat(Self.battery(s.endSoc, green: true), "END · \(Self.clock(s.end))", s.endSoc.map { "\(Int($0))%" } ?? "–")
+                stat(Self.icon("clock"), "DURATION", "\(s.minutes / 60) hr \(s.minutes % 60) min")
+                stat(Self.icon("bolt"), "AVG POWER", avgPower(s, home: home).map { "\(Num.one($0)) kW" } ?? "–")
+            }
+            .padding(.top, 26)
+
+            if home { energySection(s) }
+            chargeLevel(s)
+        }
+        .padding(.bottom, 34)
+    }
+
+    @ViewBuilder private func energySection(_ s: ChargeSession) -> some View {
+        HStack(spacing: 8) {
+            Text("Energy").font(.app(size: 17, weight: .semibold))
+            Button { showInfo = true } label: {
+                Image(systemName: "info.circle").font(.system(size: 15)).foregroundStyle(TeslaDark.rowLabel)
+                    .contentShape(Rectangle().inset(by: -12))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("How energy is measured")
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 30)
+        let loss = s.addedKWh.flatMap { a in s.usedKWh.map { max($0 - a, 0) } }
+        grid {
+            stat(Self.icon("ev.charger"), "USED", s.usedKWh.map { "\(Num.one($0)) kWh" } ?? "Measuring…")
+            stat(Self.battery(60, green: false), "ADDED", s.addedKWh.map { "\(Num.one($0)) kWh" } ?? "–")
+            stat(Self.icon("leaf", Self.green), "EFFICIENCY", s.efficiency.map { "\(Int(($0 * 100).rounded()))%" } ?? "–",
+                 color: s.efficiency == nil ? .white : Self.green)
+            stat(Self.icon("drop", Self.orange), "LOSS", s.efficiency != nil ? loss.map { "\(Num.one($0)) kWh" } ?? "–" : "–")
+        }
+        .padding(.top, 16)
+        if let e = s.efficiency, let a = s.addedKWh, let l = loss {
+            VStack(spacing: 7) {
+                GeometryReader { g in
+                    HStack(spacing: 0) {
+                        Self.green.frame(width: g.size.width * min(max(e, 0), 1))
+                        Self.orange
+                    }
+                    .clipShape(Capsule())
+                }
+                .frame(height: 6)
+                HStack {
+                    Text("Into battery \(Num.one(a)) kWh")
+                    Spacer()
+                    Text("Loss \(Num.one(l)) kWh")
+                }
+                .font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 18)
+        }
+    }
+
+    @ViewBuilder private func chargeLevel(_ s: ChargeSession) -> some View {
+        let a = Date(timeIntervalSince1970: s.start), b = Date(timeIntervalSince1970: max(s.end, s.start + 60))
+        let saved = vehicle.soc(from: a.addingTimeInterval(-150), to: b.addingTimeInterval(150))
+        let soc: [(Date, Double)] = saved.count >= 2 ? saved
+            : [s.startSoc.map { (a, $0) }, s.endSoc.map { (b, $0) }].compactMap { $0 }
+        let t0 = s.onAt ?? s.start
+        let power = (s.powerKW ?? []).enumerated().map { (Date(timeIntervalSince1970: t0 + Double($0.offset) * 300 + 150), Double($0.element)) }
+        let top = max(8, power.map(\.1).max() ?? 0)
+        Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.top, 30)
+        Text("Charge Level").font(.app(size: 17, weight: .semibold)).padding(.horizontal, 24).padding(.top, 22)
+        if soc.isEmpty {
+            Text("No battery readings for this session.").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+                .padding(.horizontal, 24).padding(.top, 12)
+        } else {
+            Chart {
+                if let limit = s.endSoc {
+                    RuleMark(y: .value("Limit", limit)).foregroundStyle(Self.green.opacity(0.25)).lineStyle(StrokeStyle(lineWidth: 3))
+                }
+                ForEach(power, id: \.0) { p in
+                    AreaMark(x: .value("Time", p.0), yStart: .value("Lo", 0), yEnd: .value("Power", p.1 / top * 55), series: .value("S", "power"))
+                        .foregroundStyle(LinearGradient(colors: [EnergyColor.grid.opacity(0.3), EnergyColor.grid.opacity(0)], startPoint: .top, endPoint: .bottom))
+                        .interpolationMethod(.stepCenter)
+                    LineMark(x: .value("Time", p.0), y: .value("Power", p.1 / top * 55), series: .value("S", "power"))
+                        .foregroundStyle(EnergyColor.grid)
+                        .lineStyle(StrokeStyle(lineWidth: 1.3, dash: [3, 3]))
+                        .interpolationMethod(.stepCenter)
+                }
+                ForEach(soc, id: \.0) { p in
+                    AreaMark(x: .value("Time", p.0), yStart: .value("Lo", 0), yEnd: .value("SoC", p.1), series: .value("S", "soc"))
+                        .foregroundStyle(LinearGradient(colors: [Self.green.opacity(0.45), Self.green.opacity(0)], startPoint: .top, endPoint: .bottom))
+                    LineMark(x: .value("Time", p.0), y: .value("SoC", p.1), series: .value("S", "soc"))
+                        .foregroundStyle(Self.green)
+                        .lineStyle(StrokeStyle(lineWidth: 2.2))
+                }
+            }
+            .chartYScale(domain: 0...100)
+            .chartXScale(domain: a...b)
+            .chartYAxis {
+                AxisMarks(position: .trailing, values: [0, 50, 100]) { v in
+                    AxisGridLine().foregroundStyle(Color(white: 0.18))
+                    AxisValueLabel { Text("\(v.as(Int.self) ?? 0)%").font(.app(size: 10.5)).foregroundStyle(TeslaDark.rowLabel) }
+                }
+            }
+            .chartXAxis {
+                AxisMarks(values: [a, b]) { v in
+                    AxisValueLabel(anchor: v.index == 0 ? .topLeading : .topTrailing) {
+                        Text(v.as(Date.self).map { Self.clock($0.timeIntervalSince1970) } ?? "")
+                            .font(.app(size: 10.5)).foregroundStyle(TeslaDark.rowLabel)
+                    }
+                }
+            }
+            .frame(height: 180)
+            .padding(.horizontal, 24)
+            .padding(.top, 14)
+            HStack(spacing: 18) {
+                HStack(spacing: 5) { Capsule().fill(Self.green).frame(width: 12, height: 3); Text("Charge level") }
+                if let first = power.first(where: { $0.1 > 0.2 })?.1, let last = power.last(where: { $0.1 > 0.2 })?.1 {
+                    HStack(spacing: 5) {
+                        Capsule().fill(EnergyColor.grid).frame(width: 12, height: 2)
+                        Text("Wall power (\(Num.one(first)) → \(Num.one(last)) kW)")
+                    }
+                }
+            }
+            .font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel)
+            .padding(.horizontal, 24)
+            .padding(.top, 10)
+        }
+    }
+
+    private func grid<C: View>(@ViewBuilder _ c: () -> C) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 18) { c() }
+            .padding(.horizontal, 24)
+    }
+
+    private func stat(_ icon: AnyView, _ label: String, _ value: String, color: Color = .white) -> some View {
+        HStack(spacing: 12) {
+            Circle().fill(Self.tile).frame(width: 46, height: 46).overlay(icon)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(label).font(.app(size: 10.5, weight: .medium)).kerning(0.8).foregroundStyle(TeslaDark.rowLabel)
+                Text(value).font(.app(size: 15.5, weight: .semibold)).foregroundStyle(color)
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+        }
+    }
+
+    // MARK: Figures
+
+    private func sessionCost(_ s: ChargeSession, home: Bool) -> Double? {
+        if home {
+            let r = PeriodRange.make(.month, offset: monthOffset(s.date), firstDay: nil)
+            return ChargeCost.make(r, energy: energy, log: log).homeCost(s)
+        }
+        if let v = s.cost, v > 0 { return v }
+        return nil
+    }
+
+    private func monthOffset(_ d: Date) -> Int {
+        let c = Calendar.current
+        let a = c.dateComponents([.year, .month], from: d), b = c.dateComponents([.year, .month], from: Date())
+        return ((a.year ?? 0) - (b.year ?? 0)) * 12 + (a.month ?? 0) - (b.month ?? 0)
+    }
+
+    private func avgPower(_ s: ChargeSession, home: Bool) -> Double? {
+        let from = s.onAt ?? s.start, to = s.offAt ?? s.end
+        guard to - from > 60 else { return nil }
+        return (home ? s.wallKWh : s.kWh) / ((to - from) / 3600)
+    }
+
+    private func subtitle(_ s: ChargeSession) -> String {
+        let day = s.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year())
+        if HomePlace.isHome(s) == true { return day + " · Wall Connector" }
+        if s.supercharger { return day + " · Supercharger" }
+        return day
+    }
+
+    private func explanation(_ s: ChargeSession) -> String {
+        var used = "USED\nFrom the Tuya meter at the Wall Connector"
+        if s.usedExact == false {
+            used += ", from its 5-minute / hourly energy between \(Self.clock(s.start)) and \(Self.clock(s.end)) (Home Assistant no longer had the second-by-second readings)."
+        } else if let on = s.onAt, let off = s.offAt {
+            used += ", counted only between \(Self.clock(on, seconds: true)) and \(Self.clock(off, seconds: true)), when it switched on and off, so preconditioning outside the charge is left out."
+        } else {
+            used += ", counted only while the vehicle charged."
+        }
+        var added = "ADDED\n"
+        if let g = s.socGain, let u = s.usableKWh, let c = s.capacityKWh {
+            added += "\(Int(g))% × \(Num.one(u)) kWh usable. Usable = Tessie capacity \(String(format: "%.2f", c)) kWh × 95.5% (the vehicle keeps 4.5% as a buffer)."
+        } else {
+            added += "Battery % gained × usable capacity (Tessie capacity × 95.5%)."
+        }
+        var eff = "EFFICIENCY\nAdded ÷ Used. The rest is lost as heat in the charger and battery."
+        if s.efficiency == nil { eff += " Shown for charges of at least 5% and 2 kWh: smaller ones are too coarse in whole battery %." }
+        return [used, added, eff].joined(separator: "\n\n")
+    }
+
+    // MARK: Formatting
+
+    private static func rm(_ v: Double) -> String { "RM " + v.formatted(.number.locale(Num.en).precision(.fractionLength(2))) }
+
+    private static func clock(_ t: Double, seconds: Bool = false) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = seconds ? "HH:mm:ss" : "HH:mm"
+        return f.string(from: Date(timeIntervalSince1970: t))
+    }
+
+    private static func icon(_ name: String, _ color: Color = .white) -> AnyView {
+        AnyView(Image(systemName: name).font(.system(size: 19, weight: .regular)).foregroundStyle(color))
+    }
+
+    private static func battery(_ soc: Double?, green: Bool) -> AnyView {
+        let level = soc ?? 50
+        let name = level >= 88 ? "battery.100" : level >= 63 ? "battery.75" : level >= 38 ? "battery.50" : level >= 13 ? "battery.25" : "battery.0"
+        return icon(name, green ? Self.green : .white)
+    }
+}

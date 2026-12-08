@@ -251,12 +251,14 @@ struct HAClient {
     }
 
     /// Numeric history since `start` for several entities: entity -> [(time, value)], oldest first.
-    func history(_ entities: [String], since start: Date, until end: Date? = nil) async throws -> [String: [(Date, Double)]] {
+    /// `allChanges`: every reading, not only the significant ones (a charge session's power, build 254).
+    func history(_ entities: [String], since start: Date, until end: Date? = nil, allChanges: Bool = false) async throws -> [String: [(Date, Double)]] {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]
         f.timeZone = TimeZone(identifier: "UTC")
         var path = "/api/history/period/\(f.string(from: start))?filter_entity_id=\(entities.joined(separator: ","))&minimal_response&no_attributes"
         if let end { path += "&end_time=" + (f.string(from: end).addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") }
+        if allChanges { path += "&significant_changes_only=0" }
         let data = try await send(path, timeout: 60)
         guard let lists = try JSONSerialization.jsonObject(with: data) as? [[[String: Any]]] else {
             throw APIError(message: "Unreadable history from Home Assistant")
