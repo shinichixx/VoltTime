@@ -155,6 +155,10 @@ struct MenuPage: View {
                     }
                 }.buttonStyle(.plain)
 
+                NavigationLink { DocumentationPage() } label: {
+                    MenuRow(title: "Documentation", compact: true) { MenuSymbol(name: "book.closed.fill", size: 19) }
+                }.buttonStyle(.plain)
+
                 versionPanel.padding(.top, 34)
             }
         }

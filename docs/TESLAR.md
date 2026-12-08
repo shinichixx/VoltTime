@@ -1,11 +1,11 @@
 # Teslar – how the app works
 
-**Current build: 257 · 8 Dec 2026**
+**Current build: 258 · 8 Dec 2026**
 This document is updated with every build. Repo: `shinichixx/VoltTime` (bundle and build ID stay "VoltTime"; the app and the .ipa are named Teslar).
 
 ---
 
-## 1. What Teslar is
+## 1. About Teslar
 
 An iPhone app for the Tesla Model 3 "Ultra Rouge" and the home in Kuantan, styled like the Tesla app. Three pages, swiped left and right:
 
@@ -15,14 +15,43 @@ An iPhone app for the Tesla Model 3 "Ultra Rouge" and the home in Kuantan, style
 | **My Home** ("Home IM2 Kuantan") | Live house photo with solar / home / grid / vehicle power flow, weather sky, Energy, Impact and Settings (rate plan, vehicle charging modes, bill calibration) |
 | **Simulation** | What-if calculators for home and public charging; nothing is sent anywhere |
 
-The ☰ Menu (on My Car and My Home) holds My Products, **Connection**, Notifications and **Backup**.
+The ☰ Menu (on My Car and My Home) holds My Products, **Connection**, Notifications, **Backup** and **Documentation** (this text).
 
 ---
 
-## 2. Connections at a glance
+## 2. Connections
 
-| # | Connection | Used for | How it connects | Credential, where kept |
-|---|---|---|---|---|
+### Car
+
+| Connection | What it's for | Credential |
+|---|---|---|
+| **Tessie** | Everything about the car: state, battery, location, tyres, drives, charges, history, battery health, commands. Reads Tessie's saved copy, so opening Teslar never wakes the car; only buttons do. HTTPS to api.tessie.com | Token · Keychain |
+| **Tesla Fleet API** | Supercharger history only: the meter's Energy Delivered and the amount billed. Own sign-in, separate from Home Assistant's | Client ID · Keychain |
+| **S3XY Commander** | Cell balance, over the car's Wi-Fi "S3XY_OBD" (UDP 192.168.4.1:1338) while Teslar is open | Car Wi-Fi |
+
+### Home
+
+| Connection | What it's for | Credential |
+|---|---|---|
+| **Home Assistant** | Solar, grid, home and Wall Connector power, energy history, weather, solar forecast, Tuya meter, charging automations. Home Wi-Fi address first (http://192.168.0.211:8123), Tailscale when away | Token · Keychain |
+
+Home Assistant itself reaches Tessie, the Tuya meter, the Wall Connector, the Huawei inverter, Solcast and Pirate Weather; Teslar only reads Home Assistant for those.
+
+### Maps & trips
+
+| Connection | What it's for | Credential |
+|---|---|---|
+| **Open Charge Map** | Charger sites on the map, the nearby count, charging stops on trips | API key · Keychain |
+| **Open-Meteo** | Elevation along a trip route | No key |
+| **Waze** | Navigation to the vehicle (opens the Waze app) | App link |
+
+### Backup
+
+| Connection | What it's for | Credential |
+|---|---|---|
+| **iCloud Drive** | One backup file you save or restore, with a weekly reminder | Files |
+
+---|---|---|---|---|
 | 1 | **Tessie** (api.tessie.com) | Everything about the car: state, battery, location, tyres, drives, charges, state history, battery health, commands | HTTPS REST | Tessie token, **Keychain** |
 | 2 | **Home Assistant** | House power (solar, grid, home, Wall Connector), energy history, weather, solar forecast, charging-mode automations, Tuya meter | HTTPS / WebSocket. Home Wi-Fi address first (`http://192.168.0.211:8123`), Tailscale address when away | HA long-lived token, **Keychain** |
 | 3 | **Tesla Fleet API** (build 256) | Supercharger history only: meter "Energy Delivered" and amount billed | HTTPS REST, OAuth sign-in with your own developer app | Client ID / Secret / tokens, **Keychain** |
@@ -36,7 +65,7 @@ Home Assistant itself reaches Tessie, the Tuya meter, the Wall Connector, the Hu
 
 ---
 
-## 3. What each connection fetches, and how often
+## 3. Data fetched
 
 ### 3.1 Tessie
 
@@ -83,7 +112,7 @@ Reads use Tessie's saved copy of the car, so **opening Teslar never wakes the ca
 
 ---
 
-## 4. Data kept on the iPhone
+## 4. Data on this iPhone
 
 All in **Application Support** (private to the app), following Apple's guideline. History is **read once and kept for good**; each source remembers how far it got (`sync.*` marks) and only reads what came after.
 
@@ -104,7 +133,7 @@ All in **Application Support** (private to the app), following Apple's guideline
 
 ---
 
-## 5. How the main figures are worked out
+## 5. How figures are worked out
 
 | Figure | Method |
 |---|---|
@@ -118,7 +147,9 @@ All in **Application Support** (private to the app), following Apple's guideline
 
 ---
 
-## 6. Home Assistant package (`homeassistant/volttime.yaml`)
+## 6. Home Assistant package
+
+File: `homeassistant/volttime.yaml`.
 
 Helpers `input_*.volttime_*` and automations that do the actual charging work: plan tonight's charge, ask where you're going tomorrow (10 pm default = destination 1), reminders, re-plan on limit change, make sure charging started, re-arm on unplug, Trip charge (plan / start / check by Wall Connector power / finish), morning reset. The Tesla Charging – Controller automation runs the Off / Routine / Excess Solar / Fast modes. Teslar only sets the helpers.
 
@@ -130,10 +161,11 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 ---
 
-## 8. Recent builds
+## 8. Build history
 
 | Build | Date | Change |
 |---|---|---|
+| 258 | 8 Dec 2026 | Documentation in the app (Menu › Documentation, read from this file shipped with each build). Charge Curve: charge level and temperature drawn as smooth ramps, home / AC amps kept in real steps, DC kW averaged over ~3 min and smoothed |
 | 257 | 8 Dec 2026 | Charge Curve: one graph (charge level, kW on DC / A on home and AC, hottest-module temperature) for every session, Peak tiles only, tap and hold; Supercharger "Session" tile (plug-in to unplug, Tesla); averages removed |
 | 256 | 8 Dec 2026 | Public sessions: Energy (Used from Supercharger meter or Tessie, Added, Efficiency), Power Curve, Battery Temperature. Tesla Fleet sign-in (Menu › Connection › Tesla). Public cost uses Tesla's bill when read. This documentation |
 | 255 | 8 Dec 2026 | Leaner measuring: one HA failure stops the rest, no retry for sessions without readings, power graph in 10 W steps, shared formatters |

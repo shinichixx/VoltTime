@@ -499,6 +499,11 @@ struct ChargeSessionPage: View {
         let yt: (Double) -> Double = { ($0 - lo) / max(hi - lo, 1) * 100 }
         let a = pts.first!.t, b = pts.last!.t
         let near = hold.flatMap { h in pts.min { abs($0.t.timeIntervalSince(h)) < abs($1.t.timeIntervalSince(h)) } }
+        // Charge level and temperature come in whole steps (1 %, 1 °C): drawn as a smooth ramp through the middle
+        // of each step. Amps at home are set in real steps, so they stay stepped; DC kW is averaged and smoothed.
+        let socLine = Self.levels(pts.map { ($0.t, $0.soc) })
+        let tempLine = Self.levels(pts.compactMap { p in p.temp.map { (p.t, $0) } })
+        let mainLine: [(Date, Double)] = dc ? Self.average(pts.map { ($0.t, $0.main) }) : pts.map { ($0.t, $0.main) }
         HStack {
             if let n = near {
                 Text(Self.clock(n.t.timeIntervalSince1970)).foregroundStyle(TeslaDark.rowLabel)
@@ -511,22 +516,26 @@ struct ChargeSessionPage: View {
         .padding(.horizontal, 24)
         .padding(.top, 20)
         Chart {
-            ForEach(Array(pts.enumerated()), id: \.offset) { _, p in
-                AreaMark(x: .value("Time", p.t), yStart: .value("Lo", 0), yEnd: .value("SoC", p.soc), series: .value("S", "soc"))
+            ForEach(Array(socLine.enumerated()), id: \.offset) { _, p in
+                AreaMark(x: .value("Time", p.0), yStart: .value("Lo", 0), yEnd: .value("SoC", p.1), series: .value("S", "soc"))
                     .foregroundStyle(LinearGradient(colors: [Self.green.opacity(0.35), Self.green.opacity(0)], startPoint: .top, endPoint: .bottom))
-                LineMark(x: .value("Time", p.t), y: .value("SoC", p.soc), series: .value("S", "soc"))
+                    .interpolationMethod(.monotone)
+                LineMark(x: .value("Time", p.0), y: .value("SoC", p.1), series: .value("S", "soc"))
                     .foregroundStyle(Self.green).lineStyle(StrokeStyle(lineWidth: 2.2))
-                AreaMark(x: .value("Time", p.t), yStart: .value("Lo", 0), yEnd: .value("Main", y(p.main)), series: .value("S", "main"))
+                    .interpolationMethod(.monotone)
+            }
+            ForEach(Array(mainLine.enumerated()), id: \.offset) { _, p in
+                AreaMark(x: .value("Time", p.0), yStart: .value("Lo", 0), yEnd: .value("Main", y(p.1)), series: .value("S", "main"))
                     .foregroundStyle(LinearGradient(colors: [EnergyColor.vehicle.opacity(0.28), EnergyColor.vehicle.opacity(0)], startPoint: .top, endPoint: .bottom))
-                    .interpolationMethod(.stepEnd)
-                LineMark(x: .value("Time", p.t), y: .value("Main", y(p.main)), series: .value("S", "main"))
+                    .interpolationMethod(dc ? .monotone : .stepEnd)
+                LineMark(x: .value("Time", p.0), y: .value("Main", y(p.1)), series: .value("S", "main"))
                     .foregroundStyle(EnergyColor.vehicle).lineStyle(StrokeStyle(lineWidth: 2))
-                    .interpolationMethod(.stepEnd)
-                if let t = p.temp {
-                    LineMark(x: .value("Time", p.t), y: .value("Temp", yt(t)), series: .value("S", "temp"))
-                        .foregroundStyle(Self.orange).lineStyle(StrokeStyle(lineWidth: 1.8, dash: [4, 3]))
-                        .interpolationMethod(.stepEnd)
-                }
+                    .interpolationMethod(dc ? .monotone : .stepEnd)
+            }
+            ForEach(Array(tempLine.enumerated()), id: \.offset) { _, p in
+                LineMark(x: .value("Time", p.0), y: .value("Temp", yt(p.1)), series: .value("S", "temp"))
+                    .foregroundStyle(Self.orange).lineStyle(StrokeStyle(lineWidth: 1.8, dash: [4, 3]))
+                    .interpolationMethod(.monotone)
             }
             if let n = near {
                 RuleMark(x: .value("Hold", n.t)).foregroundStyle(.white).lineStyle(StrokeStyle(lineWidth: 1))
@@ -593,6 +602,32 @@ struct ChargeSessionPage: View {
             Text(text)
         }
         .font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel)
+    }
+
+    /// A whole-number reading as a ramp: one point in the middle of each level, plus the first and last reading.
+    private static func levels(_ v: [(Date, Double)]) -> [(Date, Double)] {
+        guard v.count > 2 else { return v }
+        var out = [v[0]]
+        var i = 0
+        while i < v.count {
+            var j = i
+            while j + 1 < v.count && v[j + 1].1 == v[i].1 { j += 1 }
+            if i > 0 && j < v.count - 1 {
+                out.append((v[i].0.addingTimeInterval(v[j].0.timeIntervalSince(v[i].0) / 2), v[i].1))
+            }
+            i = j + 1
+        }
+        out.append(v[v.count - 1])
+        return out
+    }
+
+    /// Centred moving average over `window` readings (7 × 30 s ≈ 3 minutes).
+    private static func average(_ v: [(Date, Double)], window: Int = 7) -> [(Date, Double)] {
+        let h = window / 2
+        return v.indices.map { i in
+            let part = v[max(0, i - h)...min(v.count - 1, i + h)]
+            return (v[i].0, part.reduce(0) { $0 + $1.1 } / Double(part.count))
+        }
     }
 
     /// Axis top: kW in steps of 50 (at least 100), A in steps of 10 (at least 40).

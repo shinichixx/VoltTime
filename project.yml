@@ -8,13 +8,15 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: 257
+    CURRENT_PROJECT_VERSION: 258
 targets:
   VoltTime:
     type: application
     platform: iOS
     sources:
       - path: Sources
+      - path: docs/TESLAR.md               # Menu › Documentation reads it (updated with every build)
+        buildPhase: resources
     info:
       path: Sources/Info.plist
       properties:
