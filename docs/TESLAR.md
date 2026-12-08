@@ -1,6 +1,6 @@
 # Teslar – how the app works
 
-**Current build: 259 · 8 Dec 2026**
+**Current build: 260 · 8 Dec 2026**
 This document is updated with every build. Repo: `shinichixx/VoltTime` (bundle and build ID stay "VoltTime"; the app and the .ipa are named Teslar).
 
 ---
@@ -92,7 +92,7 @@ Reads use Tessie's saved copy of the car, so **opening Teslar never wakes the ca
 | Live values (power, grid current, charging mode, weather, sun…) | One WebSocket link (`subscribe_entities`) | Pushed on every change while a page needs it; link closes after 1 min unused and when Teslar goes to the background. Without the link: plain requests every 5 s (backing off to 60 s when unreachable) |
 | Energy history (solar, import, export, vehicle) | Recorder statistics | Last ~10 days in **5-minute** steps, older in hourly steps; read once and kept; each refresh (≥ 60 s apart) reads only what's new |
 | Tuya meter power for a home charge (build 254) | History API, every reading | **Once per home session**, within 10 days of it (HA keeps 10 days). 15 s timeout; one failure stops the rest until next visit; sessions with no readings aren't asked again. Older sessions use the saved 5-min / hourly energy |
-| Grid current peaks (build 259) | Recorder statistics of `sensor.grid_current` (max / min): 5-minute for a day in the last 10 days, else hourly / daily / monthly | Once per period viewed in Energy › Grid; finished periods kept for the session, the running one read again after a minute |
+| Grid current peaks (build 259) | Recorder statistics of `sensor.grid_current` (max / min): 5-minute for a day in the last 10 days, else hourly / daily / monthly | A finished period (2 h after it ends) is read **once and kept for good**; only the running period is read again, at most once a minute while it is viewed in Energy › Grid |
 | Solar forecast | Solcast sensors | One forecast a day, kept for good |
 | Charging plan / helpers | Services on the `volttime_*` helpers | When you change a setting |
 
@@ -125,12 +125,12 @@ All in **Application Support** (private to the app), following Apple's guideline
 | `battery-history.json` | Battery health and cell balance | small | ✔ |
 | `solar-forecast.json` | One forecast a day | small | ✔ |
 | `recents.json`, `elevation.json`, `car-state.json` | Location recents, trip elevation, last car state | small | rebuildable |
-| Settings (`tariff.`, `home.`, `car.`, `profile.`…) | Rate plan, AFA, holidays, destinations, tyre log… | small | ✔ |
+| Settings (`tariff.`, `home.`, `car.`, `profile.`, `gridPeaks.`…) | Rate plan, AFA, holidays, destinations, tyre log, grid current peaks… | small | ✔ |
 | **Keychain** | Tessie, Home Assistant, Open Charge Map, Tesla Fleet credentials | — | ✘ never |
 
 **Backup:** one compressed file saved to iCloud Drive (weekly reminder). On the phone: one compressed snapshot a day (last 3) and one before every restore, in `Application Support/Snapshots`, excluded from iCloud backup.
 
-**Re-download History** (Menu › Connection) reads everything again from the start.
+**Re-download History** (Menu › Connection) reads everything again from the start (Home Energy also clears the grid current peaks).
 
 ---
 
@@ -167,6 +167,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 260 | 8 Dec 2026 | Grid current peaks of finished periods read once and kept for good (in backups); only the running period is re-read |
 | 259 | 8 Dec 2026 | Grid amps: shown beside GRID kW on My Home from 40 A (orange above 50 A, red above 60 A); Energy › Grid "Grid Current" section with peak import / export and main DB 63 A bar |
 | 258 | 8 Dec 2026 | Documentation in the app (Menu › Documentation, read from this file shipped with each build). Charge Curve: charge level and temperature drawn as smooth ramps, home / AC amps kept in real steps, DC kW averaged over ~3 min and smoothed |
 | 257 | 8 Dec 2026 | Charge Curve: one graph (charge level, kW on DC / A on home and AC, hottest-module temperature) for every session, Peak tiles only, tap and hold; Supercharger "Session" tile (plug-in to unplug, Tesla); averages removed |

@@ -653,7 +653,7 @@ struct RedownloadPage: View {
 
     private func start(_ s: Source) {
         Task {
-            if s == .home || s == .all { await energy.refresh(redownload: true) }
+            if s == .home || s == .all { GridPeakStore.clear(); await energy.refresh(redownload: true) }
             if s == .charges || s == .all { await log.sync(redownload: true); await RecentPlaces.shared.sync(redownload: true) }
             if s == .vehicle || s == .all { TyreLog.shared.rescan(); await vehicle.sync(redownload: true) }
         }

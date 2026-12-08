@@ -2,7 +2,8 @@ import SwiftUI
 
 // Build 259: grid current against the main DB's 63 A. My Home's GRID shows the amps from 40 A (MyHomeView);
 // Energy › Grid shows the period's peak import and export from Home Assistant's long-term statistics of
-// sensor.grid_current (Huawei meter; import +, export −), read once per period viewed.
+// sensor.grid_current (Huawei meter; import +, export −). Build 260: a finished period is read once and kept for good
+// (GridPeakStore, in backups); only the running period is read again, at most once a minute while it is viewed.
 
 enum GridLimit {
     static let mainDB = 63.0
@@ -14,12 +15,33 @@ enum GridLimit {
     static func color(_ a: Double) -> Color { a > danger ? red : a > warn ? orange : .white }
 }
 
-struct GridPeaks {
+struct GridPeaks: Codable {
     var importA: Double?
     var importAt: Date?
     var exportA: Double?
     var exportAt: Date?
     var step: String   // statistics period the times come from
+}
+
+/// Peaks of finished periods, kept for good. A settings key ("gridPeaks." prefix), so it goes into backups.
+enum GridPeakStore {
+    static let key = "gridPeaks.saved"
+
+    private static func all() -> [String: GridPeaks] {
+        guard let d = UserDefaults.standard.data(forKey: key) else { return [:] }
+        return (try? JSONDecoder().decode([String: GridPeaks].self, from: d)) ?? [:]
+    }
+
+    static func get(_ k: String) -> GridPeaks? { all()[k] }
+
+    static func put(_ k: String, _ p: GridPeaks) {
+        var a = all()
+        a[k] = p
+        if let d = try? JSONEncoder().encode(a) { UserDefaults.standard.set(d, forKey: key) }
+    }
+
+    /// Re-download History (Home Energy): read again from Home Assistant.
+    static func clear() { UserDefaults.standard.removeObject(forKey: key) }
 }
 
 struct GridCurrentSection: View {
@@ -30,8 +52,8 @@ struct GridCurrentSection: View {
     @State private var failed = false
     @State private var showInfo = false
 
-    /// Finished periods never change: kept for the session. The running one is read again after a minute.
-    @MainActor private static var cache: [String: (GridPeaks, Date)] = [:]
+    /// The running period, read again at most once a minute.
+    @MainActor private static var running: [String: (GridPeaks, Date)] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -154,8 +176,10 @@ struct GridCurrentSection: View {
 
     @MainActor private func load() async {
         let key = "\(period.rawValue)|\(range.start.timeIntervalSince1970)"
-        let finished = range.end <= Date()
-        if let c = Self.cache[key], finished || Date().timeIntervalSince(c.1) < 60 { peaks = c.0; return }
+        // Finished once Home Assistant has compiled its statistics (2 h after the period ends): read once, kept for good.
+        let finished = range.end < Date().addingTimeInterval(-7200)
+        if finished, let p = GridPeakStore.get(key) { peaks = p; return }
+        if !finished, let c = Self.running[key], Date().timeIntervalSince(c.1) < 60 { peaks = c.0; return }
         peaks = nil
         failed = false
         guard let ha = HAClient.configured(), let ws = try? await HAWebSocket.connect(ha) else { failed = true; return }
@@ -180,7 +204,7 @@ struct GridCurrentSection: View {
                 p.exportA = low.min.map(abs); p.exportAt = low.start
             }
             if p.importA == nil { p.importA = 0 }
-            Self.cache[key] = (p, Date())
+            if finished { GridPeakStore.put(key, p) } else { Self.running[key] = (p, Date()) }
             peaks = p
             return
         }
