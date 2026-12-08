@@ -280,7 +280,9 @@ struct ChargeSessionPage: View {
     @ObservedObject private var log = ChargeLog.shared
     @AppStorage(Tariff.revKey) private var tariffRev = 0
     @State private var showInfo = false
-    @State private var hold: Date?
+    // Worked out once (and again only when the session or a rate changes), not on every redraw while scrolling.
+    @State private var cost: Double?
+    @State private var curve: CurveData?
 
     private static let green = TeslaApp.green
     private static let orange = Color(red: 1, green: 159 / 255, blue: 10 / 255)
@@ -300,6 +302,12 @@ struct ChargeSessionPage: View {
             await log.readCurve(start)
             await log.measure(energy: energy, capacityNow: car.health.capacityKWh)
         }
+        .task(id: "\(tariffRev)|\(s?.wallKWh ?? 0)|\(s?.teslaCost ?? -1)") {
+            if let s { cost = sessionCost(s, home: HomePlace.isHome(s) == true) }
+        }
+        .task(id: "\(s?.curveVersion ?? 0)|\(s?.curveT?.count ?? 0)") {
+            if let s { curve = makeCurve(s) }
+        }
         .infoSheet($showInfo, title: "How energy is measured", text: s.map(explanation) ?? "")
     }
 
@@ -307,7 +315,6 @@ struct ChargeSessionPage: View {
 
     @ViewBuilder private func content(_ s: ChargeSession) -> some View {
         let home = HomePlace.isHome(s) == true
-        let cost = sessionCost(s, home: home)
         let kWh = home ? s.wallKWh : s.teslaKWh ?? s.kWh
         let what = home ? "from the wall" : s.teslaKWh != nil ? "delivered" : "added"
         VStack(alignment: .leading, spacing: 0) {
@@ -384,12 +391,14 @@ struct ChargeSessionPage: View {
             .padding(.horizontal, 24)
     }
 
-    private func stat(_ icon: AnyView, _ label: String, _ value: String, color: Color = .white) -> some View {
+    private func stat(_ icon: AnyView, _ label: String, _ value: String, color: Color = .white, extra: String? = nil) -> some View {
         HStack(spacing: 12) {
             Circle().fill(Self.tile).frame(width: 46, height: 46).overlay(icon)
             VStack(alignment: .leading, spacing: 3) {
                 Text(label).font(.app(size: 10.5, weight: .medium)).kerning(0.8).foregroundStyle(TeslaDark.rowLabel)
-                Text(value).font(.app(size: 15.5, weight: .semibold)).foregroundStyle(color)
+                (Text(value).foregroundColor(color)
+                    + Text(extra.map { " · " + $0 } ?? "").font(.app(size: 12.5, weight: .medium)).foregroundColor(TeslaDark.rowLabel))
+                    .font(.app(size: 15.5, weight: .semibold))
             }
             .lineLimit(1).minimumScaleFactor(0.8)
         }
@@ -448,160 +457,52 @@ struct ChargeSessionPage: View {
 
     // MARK: Charge Curve (Tessie's states): battery %, kW (DC) or A (home and AC), hottest module
 
-    private struct CurvePoint {
-        let t: Date
-        let soc: Double
-        let main: Double      // kW on DC, A otherwise
-        let temp: Double?
-    }
-
     /// DC: a Supercharger, or power above what AC can give.
     private func isDC(_ s: ChargeSession) -> Bool { s.supercharger || (s.curveKW?.max() ?? 0) > 220 }
 
-    private func points(_ s: ChargeSession) -> [CurvePoint] {
-        guard let t = s.curveT, let soc = s.curveSoc, soc.count == t.count else { return [] }
-        let dc = isDC(s)
-        let main = (dc ? s.curveKW?.map { Double($0) / 10 } : s.curveA?.map(Double.init)) ?? []
-        let temp = s.curveTemp ?? []
-        return t.indices.map { i in
-            CurvePoint(t: Date(timeIntervalSince1970: s.start + Double(t[i])), soc: Double(soc[i]) / 10,
-                       main: i < main.count ? main[i] : 0,
-                       temp: i < temp.count && temp[i] > -9000 ? Double(temp[i]) / 10 : nil)
-        }
-    }
-
     @ViewBuilder private func chargeCurve(_ s: ChargeSession) -> some View {
-        let pts = points(s)
-        let dc = isDC(s), unit = dc ? "kW" : "A"
-        let peak = pts.max { $0.main < $1.main }
         Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.top, 30)
         Text("Charge Curve").font(.app(size: 17, weight: .semibold)).padding(.horizontal, 24).padding(.top, 22)
-        if pts.count < 2 {
-            Text(s.curveVersion == 2 ? "No readings from Tessie for this session." : "Reading from Tessie…")
-                .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).padding(.horizontal, 24).padding(.top, 12)
-        } else {
+        if let d = curve {
             grid {
-                stat(Self.icon("bolt", EnergyColor.vehicle), dc ? "PEAK POWER" + (peak.map { " · \(Int($0.soc))%" } ?? "") : "PEAK AMPS",
-                     peak.map { "\(Int($0.main.rounded())) \(unit)" } ?? "–")
+                stat(Self.icon("bolt", EnergyColor.vehicle), d.dc ? "PEAK POWER" : "PEAK AMPS",
+                     d.peak.map { "\(Int($0.rounded())) \(d.unit)" } ?? "–", extra: d.dc ? d.peakSoc.map { "\(Int($0))%" } : nil)
                 stat(Self.icon("thermometer.high", Self.orange), "PEAK TEMP", s.tempMax.map { "\(Num.one($0)) °C" } ?? "–")
             }
             .padding(.top, 16)
-            curveChart(s, pts, dc: dc)
+            ChargeCurveChart(data: d).equatable().padding(.top, 20)
+        } else {
+            Text(s.curveVersion == 2 ? "No readings from Tessie for this session." : "Reading from Tessie…")
+                .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).padding(.horizontal, 24).padding(.top, 12)
         }
     }
 
-    @ViewBuilder private func curveChart(_ s: ChargeSession, _ pts: [CurvePoint], dc: Bool) -> some View {
-        let unit = dc ? "kW" : "A"
-        let top = Self.niceTop(pts.map(\.main).max() ?? 0, dc: dc)
-        let temps = pts.compactMap(\.temp)
-        let lo = ((temps.min() ?? 20) - 5).rounded(.down), hi = ((temps.max() ?? 40) + 5).rounded(.up)
-        let y: (Double) -> Double = { $0 / top * 100 }
-        let yt: (Double) -> Double = { ($0 - lo) / max(hi - lo, 1) * 100 }
-        let a = pts.first!.t, b = pts.last!.t
-        let near = hold.flatMap { h in pts.min { abs($0.t.timeIntervalSince(h)) < abs($1.t.timeIntervalSince(h)) } }
-        // Charge level and temperature come in whole steps (1 %, 1 °C): drawn as a smooth ramp through the middle
-        // of each step. Amps at home are set in real steps, so they stay stepped; DC kW is averaged and smoothed.
-        let socLine = Self.levels(pts.map { ($0.t, $0.soc) })
-        let tempLine = Self.levels(pts.compactMap { p in p.temp.map { (p.t, $0) } })
-        let mainLine: [(Date, Double)] = dc ? Self.average(pts.map { ($0.t, $0.main) }) : pts.map { ($0.t, $0.main) }
-        HStack {
-            if let n = near {
-                Text(Self.clock(n.t.timeIntervalSince1970)).foregroundStyle(TeslaDark.rowLabel)
-                Spacer()
-                Text("\(Int(n.soc))% · \(Int(n.main.rounded())) \(unit)" + (n.temp.map { " · \(Num.one($0)) °C" } ?? ""))
-            }
+    /// Everything the graph needs, worked out once (not on every redraw while scrolling).
+    private func makeCurve(_ s: ChargeSession) -> CurveData? {
+        guard let t = s.curveT, let soc = s.curveSoc, soc.count == t.count, t.count >= 2 else { return nil }
+        let dc = isDC(s)
+        let mainAll = (dc ? s.curveKW?.map { Double($0) / 10 } : s.curveA?.map(Double.init)) ?? []
+        let tempAll = s.curveTemp ?? []
+        let raw: [CurvePoint] = t.indices.map { i in
+            CurvePoint(t: Date(timeIntervalSince1970: s.start + Double(t[i])), soc: Double(soc[i]) / 10,
+                       main: i < mainAll.count ? mainAll[i] : 0,
+                       temp: i < tempAll.count && tempAll[i] > -9000 ? Double(tempAll[i]) / 10 : nil)
         }
-        .font(.app(size: 12.5, weight: .semibold))
-        .frame(height: 18)
-        .padding(.horizontal, 24)
-        .padding(.top, 20)
-        Chart {
-            ForEach(Array(socLine.enumerated()), id: \.offset) { _, p in
-                AreaMark(x: .value("Time", p.0), yStart: .value("Lo", 0), yEnd: .value("SoC", p.1), series: .value("S", "soc"))
-                    .foregroundStyle(LinearGradient(colors: [Self.green.opacity(0.35), Self.green.opacity(0)], startPoint: .top, endPoint: .bottom))
-                    .interpolationMethod(.monotone)
-                LineMark(x: .value("Time", p.0), y: .value("SoC", p.1), series: .value("S", "soc"))
-                    .foregroundStyle(Self.green).lineStyle(StrokeStyle(lineWidth: 2.2))
-                    .interpolationMethod(.monotone)
-            }
-            ForEach(Array(mainLine.enumerated()), id: \.offset) { _, p in
-                AreaMark(x: .value("Time", p.0), yStart: .value("Lo", 0), yEnd: .value("Main", y(p.1)), series: .value("S", "main"))
-                    .foregroundStyle(LinearGradient(colors: [EnergyColor.vehicle.opacity(0.28), EnergyColor.vehicle.opacity(0)], startPoint: .top, endPoint: .bottom))
-                    .interpolationMethod(dc ? .monotone : .stepEnd)
-                LineMark(x: .value("Time", p.0), y: .value("Main", y(p.1)), series: .value("S", "main"))
-                    .foregroundStyle(EnergyColor.vehicle).lineStyle(StrokeStyle(lineWidth: 2))
-                    .interpolationMethod(dc ? .monotone : .stepEnd)
-            }
-            ForEach(Array(tempLine.enumerated()), id: \.offset) { _, p in
-                LineMark(x: .value("Time", p.0), y: .value("Temp", yt(p.1)), series: .value("S", "temp"))
-                    .foregroundStyle(Self.orange).lineStyle(StrokeStyle(lineWidth: 1.8, dash: [4, 3]))
-                    .interpolationMethod(.monotone)
-            }
-            if let n = near {
-                RuleMark(x: .value("Hold", n.t)).foregroundStyle(.white).lineStyle(StrokeStyle(lineWidth: 1))
-                PointMark(x: .value("Hold", n.t), y: .value("SoC", n.soc)).foregroundStyle(Self.green).symbolSize(45)
-                PointMark(x: .value("Hold", n.t), y: .value("Main", y(n.main))).foregroundStyle(EnergyColor.vehicle).symbolSize(45)
-                if let t = n.temp {
-                    PointMark(x: .value("Hold", n.t), y: .value("Temp", yt(t))).foregroundStyle(Self.orange).symbolSize(45)
-                }
-            }
-        }
-        .chartYScale(domain: 0...100)
-        .chartXScale(domain: a...max(b, a.addingTimeInterval(60)))
-        .chartLegend(.hidden)
-        .chartYAxis {
-            AxisMarks(position: .trailing, values: [0, 50, 100]) { v in
-                AxisGridLine().foregroundStyle(Color(white: 0.18))
-                AxisValueLabel {
-                    Text("\(Int((v.as(Double.self) ?? 0) / 100 * top)) \(unit)").font(.app(size: 10.5)).foregroundStyle(TeslaDark.rowLabel)
-                }
-            }
-        }
-        .chartXAxis {
-            AxisMarks(values: [a, b]) { v in
-                AxisValueLabel(anchor: v.index == 0 ? .topLeading : .topTrailing) {
-                    Text(v.as(Date.self).map { Self.clock($0.timeIntervalSince1970) } ?? "")
-                        .font(.app(size: 10.5)).foregroundStyle(TeslaDark.rowLabel)
-                }
-            }
-        }
-        .chartOverlay { proxy in
-            GeometryReader { g in
-                Rectangle().fill(.clear).contentShape(Rectangle())
-                    .gesture(LongPressGesture(minimumDuration: 0.2).sequenced(before: DragGesture(minimumDistance: 0))
-                        .onChanged { v in
-                            guard case .second(true, let drag?) = v, let frame = proxy.plotFrame else { return }
-                            let x = drag.location.x - g[frame].origin.x
-                            if let d: Date = proxy.value(atX: x) { hold = min(max(d, a), b) }
-                        }
-                        .onEnded { _ in hold = nil })
-            }
-        }
-        .frame(height: 190)
-        .padding(.horizontal, 24)
-        .padding(.top, 4)
-        let socs = pts.map(\.soc)
-        HStack(spacing: 14) {
-            legend(Self.green, "Charge level \(Int(socs.first ?? 0)) → \(Int(socs.max() ?? 0))%")
-            legend(EnergyColor.vehicle, dc ? "Power" : "Amps")
-        }
-        .padding(.horizontal, 24).padding(.top, 10)
-        if let tlo = temps.min(), let thi = temps.max() {
-            legend(Self.orange, "Max temp \(Int(tlo.rounded())) → \(Int(thi.rounded())) °C", dashed: true)
-                .padding(.horizontal, 24).padding(.top, 6)
-        }
-    }
-
-    private func legend(_ c: Color, _ text: String, dashed: Bool = false) -> some View {
-        HStack(spacing: 5) {
-            if dashed {
-                HStack(spacing: 2) { ForEach(0..<2, id: \.self) { _ in Capsule().fill(c).frame(width: 5, height: 3) } }
-            } else {
-                Capsule().fill(c).frame(width: 12, height: 3)
-            }
-            Text(text)
-        }
-        .font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel)
+        let peakPoint = raw.max { $0.main < $1.main }
+        let temps = raw.compactMap(\.temp)
+        let mainPairs = raw.map { ($0.t, $0.main) }
+        // Charge level and temperature come in whole steps: a smooth ramp through the middle of each step.
+        // Amps at home are set in real steps (kept, change points only); DC kW is averaged and smoothed.
+        let main = dc ? Self.thin(Self.average(mainPairs), to: 120) : Self.changes(mainPairs)
+        return CurveData(
+            id: "\(s.start)|\(t.count)", dc: dc, unit: dc ? "kW" : "A",
+            a: raw.first!.t, b: raw.last!.t,
+            top: Self.niceTop(peakPoint?.main ?? 0, dc: dc),
+            lo: ((temps.min() ?? 20) - 5).rounded(.down), hi: ((temps.max() ?? 40) + 5).rounded(.up),
+            soc: Self.thin(Self.levels(raw.map { ($0.t, $0.soc) }), to: 120).map(CurveData.P.init),
+            main: main.map(CurveData.P.init),
+            temp: Self.thin(Self.levels(raw.compactMap { p in p.temp.map { (p.t, $0) } }), to: 120).map(CurveData.P.init),
+            raw: raw, peak: peakPoint?.main, peakSoc: peakPoint?.soc)
     }
 
     /// A whole-number reading as a ramp: one point in the middle of each level, plus the first and last reading.
@@ -628,6 +529,22 @@ struct ChargeSessionPage: View {
             let part = v[max(0, i - h)...min(v.count - 1, i + h)]
             return (v[i].0, part.reduce(0) { $0 + $1.1 } / Double(part.count))
         }
+    }
+
+    /// A stepped line needs only the readings where the value changes (and the last one).
+    private static func changes(_ v: [(Date, Double)]) -> [(Date, Double)] {
+        guard v.count > 2 else { return v }
+        var out = [v[0]]
+        for i in 1..<v.count where v[i].1 != v[i - 1].1 { out.append(v[i]) }
+        if out.last?.0 != v.last?.0 { out.append(v[v.count - 1]) }
+        return out
+    }
+
+    /// At most `n` points, evenly picked, first and last kept.
+    private static func thin(_ v: [(Date, Double)], to n: Int) -> [(Date, Double)] {
+        guard v.count > n, n > 2 else { return v }
+        let step = Double(v.count - 1) / Double(n - 1)
+        return (0..<n).map { v[min(Int((Double($0) * step).rounded()), v.count - 1)] }
     }
 
     /// Axis top: kW in steps of 50 (at least 100), A in steps of 10 (at least 40).
@@ -660,5 +577,179 @@ struct ChargeSessionPage: View {
         let level = soc ?? 50
         let name = level >= 88 ? "battery.100" : level >= 63 ? "battery.75" : level >= 38 ? "battery.50" : level >= 13 ? "battery.25" : "battery.0"
         return icon(name, green ? Self.green : .white)
+    }
+}
+
+
+// MARK: - Charge Curve graph (its own view: tap and hold redraws only the graph)
+
+struct CurvePoint: Equatable {
+    let t: Date
+    let soc: Double
+    let main: Double      // kW on DC, A otherwise
+    let temp: Double?
+}
+
+struct CurveData: Equatable {
+    struct P: Equatable {
+        let t: Date
+        let v: Double
+        init(_ p: (Date, Double)) { t = p.0; v = p.1 }
+    }
+    let id: String
+    let dc: Bool
+    let unit: String
+    let a: Date
+    let b: Date
+    let top: Double          // axis top for kW / A
+    let lo: Double           // temperature range drawn over the height
+    let hi: Double
+    let soc: [P]             // thinned for drawing
+    let main: [P]
+    let temp: [P]
+    let raw: [CurvePoint]    // every reading, for tap and hold
+    let peak: Double?
+    let peakSoc: Double?
+
+    static func == (l: CurveData, r: CurveData) -> Bool { l.id == r.id }
+}
+
+struct ChargeCurveChart: View, Equatable {
+    let data: CurveData
+    @State private var hold: CurvePoint?
+
+    private static let green = TeslaApp.green
+    private static let orange = Color(red: 1, green: 159 / 255, blue: 10 / 255)
+    private static let gridLine = Color(white: 0.17)
+
+    static func == (l: ChargeCurveChart, r: ChargeCurveChart) -> Bool { l.data == r.data }
+
+    private func y(_ v: Double) -> Double { v / data.top * 100 }
+    private func yt(_ v: Double) -> Double { (v - data.lo) / max(data.hi - data.lo, 1) * 100 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            legend.frame(height: 16).padding(.horizontal, 24)
+            chart.frame(height: 210)
+        }
+    }
+
+    /// The legend; while holding, the readings at that moment.
+    @ViewBuilder private var legend: some View {
+        if let n = hold {
+            HStack {
+                Text(SharedFormat.date("HH:mm", locale: "en_US_POSIX").string(from: n.t)).foregroundStyle(TeslaDark.rowLabel)
+                Spacer()
+                Text("\(Int(n.soc))% · \(Int(n.main.rounded())) \(data.unit)" + (n.temp.map { " · \(Num.one($0)) °C" } ?? ""))
+                    .foregroundStyle(.white)
+            }
+            .font(.app(size: 12, weight: .semibold))
+        } else {
+            HStack(spacing: 14) {
+                key(Self.green, "Charge %")
+                key(EnergyColor.vehicle, data.dc ? "Power kW" : "Amps A")
+                key(Self.orange, "Battery temp °C", dashed: true)
+            }
+            .font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel)
+        }
+    }
+
+    private func key(_ c: Color, _ text: String, dashed: Bool = false) -> some View {
+        HStack(spacing: 5) {
+            if dashed {
+                HStack(spacing: 2) { ForEach(0..<2, id: \.self) { _ in Capsule().fill(c).frame(width: 4, height: 3) } }
+            } else {
+                Capsule().fill(c).frame(width: 11, height: 3)
+            }
+            Text(text)
+        }
+    }
+
+    private var ticks: [Date] {
+        let span = data.b.timeIntervalSince(data.a)
+        return [0, 1, 2, 3].map { data.a.addingTimeInterval(span * Double($0) / 3) }
+    }
+
+    private var chart: some View {
+        Chart {
+            ForEach(Array(data.soc.enumerated()), id: \.offset) { _, p in
+                AreaMark(x: .value("Time", p.t), yStart: .value("Lo", 0), yEnd: .value("SoC", p.v), series: .value("S", "soc"))
+                    .foregroundStyle(LinearGradient(colors: [Self.green.opacity(0.3), Self.green.opacity(0)], startPoint: .top, endPoint: .bottom))
+                    .interpolationMethod(.monotone)
+                LineMark(x: .value("Time", p.t), y: .value("SoC", p.v), series: .value("S", "soc"))
+                    .foregroundStyle(Self.green).lineStyle(StrokeStyle(lineWidth: 2.2))
+                    .interpolationMethod(.monotone)
+            }
+            ForEach(Array(data.main.enumerated()), id: \.offset) { _, p in
+                AreaMark(x: .value("Time", p.t), yStart: .value("Lo", 0), yEnd: .value("Main", y(p.v)), series: .value("S", "main"))
+                    .foregroundStyle(LinearGradient(colors: [EnergyColor.vehicle.opacity(0.3), EnergyColor.vehicle.opacity(0)], startPoint: .top, endPoint: .bottom))
+                    .interpolationMethod(data.dc ? .monotone : .stepEnd)
+                LineMark(x: .value("Time", p.t), y: .value("Main", y(p.v)), series: .value("S", "main"))
+                    .foregroundStyle(EnergyColor.vehicle).lineStyle(StrokeStyle(lineWidth: 2.2))
+                    .interpolationMethod(data.dc ? .monotone : .stepEnd)
+            }
+            ForEach(Array(data.temp.enumerated()), id: \.offset) { _, p in
+                LineMark(x: .value("Time", p.t), y: .value("Temp", yt(p.v)), series: .value("S", "temp"))
+                    .foregroundStyle(Self.orange).lineStyle(StrokeStyle(lineWidth: 2, dash: [4, 3]))
+                    .interpolationMethod(.monotone)
+            }
+            if let n = hold {
+                RuleMark(x: .value("Hold", n.t)).foregroundStyle(.white).lineStyle(StrokeStyle(lineWidth: 1))
+                PointMark(x: .value("Hold", n.t), y: .value("SoC", n.soc)).foregroundStyle(Self.green).symbolSize(45)
+                PointMark(x: .value("Hold", n.t), y: .value("Main", y(n.main))).foregroundStyle(EnergyColor.vehicle).symbolSize(45)
+                if let t = n.temp {
+                    PointMark(x: .value("Hold", n.t), y: .value("Temp", yt(t))).foregroundStyle(Self.orange).symbolSize(45)
+                }
+            }
+        }
+        .chartLegend(.hidden)
+        .chartYScale(domain: 0...100)
+        .chartXScale(domain: data.a...max(data.b, data.a.addingTimeInterval(60)))
+        // Edge to edge like the Energy graph: grid lines only; the scale is drawn inside the right edge.
+        .chartYAxis {
+            AxisMarks(values: [0, 25, 50, 75, 100]) { _ in AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Self.gridLine) }
+        }
+        .chartXAxis {
+            AxisMarks(values: ticks) { v in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                    .foregroundStyle(v.index == 0 || v.index == 3 ? .clear : Color(white: 0.25))
+                AxisValueLabel(anchor: v.index == 0 ? .topLeading : v.index == 3 ? .topTrailing : .top) {
+                    Text(v.as(Date.self).map { SharedFormat.date("HH:mm", locale: "en_US_POSIX").string(from: $0) } ?? "")
+                        .font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel)
+                }
+            }
+        }
+        .chartOverlay { proxy in
+            GeometryReader { g in
+                let plot = proxy.plotFrame.map { g[$0] } ?? .zero
+                ZStack(alignment: .topLeading) {
+                    ForEach([0, 25, 50, 75, 100], id: \.self) { v in
+                        let value = Int((Double(v) / 100 * data.top).rounded())
+                        Text(v == 100 ? "\(value) \(data.unit)" : "\(value)")
+                            .font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
+                            .frame(width: 80, alignment: .trailing)
+                            .position(x: plot.maxX - 46, y: plot.minY + (proxy.position(forY: Double(v)) ?? 0) - 9)
+                    }
+                    Rectangle().fill(Color.clear).contentShape(Rectangle())
+                        .holdToRead { x in
+                            guard let x, let d: Date = proxy.value(atX: x - plot.minX) else { hold = nil; return }
+                            hold = nearest(d)
+                        }
+                }
+            }
+        }
+    }
+
+    /// The reading nearest a time (readings are in time order).
+    private func nearest(_ d: Date) -> CurvePoint? {
+        let r = data.raw
+        guard !r.isEmpty else { return nil }
+        var lo = 0, hi = r.count - 1
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if r[mid].t < d { lo = mid + 1 } else { hi = mid }
+        }
+        if lo > 0, abs(r[lo - 1].t.timeIntervalSince(d)) < abs(r[lo].t.timeIntervalSince(d)) { return r[lo - 1] }
+        return r[lo]
     }
 }

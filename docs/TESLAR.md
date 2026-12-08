@@ -1,6 +1,6 @@
 # Teslar – how the app works
 
-**Current build: 260 · 8 Dec 2026**
+**Current build: 261 · 9 Dec 2026**
 This document is updated with every build. Repo: `shinichixx/VoltTime` (bundle and build ID stay "VoltTime"; the app and the .ipa are named Teslar).
 
 ---
@@ -145,7 +145,7 @@ All in **Application Support** (private to the app), following Apple's guideline
 | **Added** | Battery % gained × usable capacity. Usable = Tessie capacity (buffer included) nearest the session × 95.5% |
 | **Efficiency** | Added ÷ Used, for charges of at least 5% and 2 kWh |
 | **Grid current** | Huawei meter on the incoming supply (import +, export −). My Home's GRID adds the amps from 40 A: white, orange above 50 A, red above 60 A (main DB 63 A). Energy › Grid shows the period's peak import (with "vehicle charging" when the Wall Connector was drawing) and peak export, and the share of the 63 A used |
-| **Charge Curve** | One graph over time from Tessie states every 30 s: charge level, **kW** on DC (Superchargers, or any session above 22 kW) or **A** at home and AC chargers, and the hottest module's temperature. Tiles: Peak Power (with battery %) or Peak Amps, and Peak Temp. No averages. Tap and hold reads all three at a moment |
+| **Charge Curve** | One graph over time from Tessie states every 30 s: charge level, **kW** on DC (Superchargers, or any session above 22 kW) or **A** at home and AC chargers, and the hottest module's temperature. Tiles: Peak Power (with battery %) or Peak Amps, and Peak Temp. No averages. Graph runs edge to edge like Energy (scale inside the right edge); legend "Charge % · Power kW (or Amps A) · Battery temp °C" above it, showing the readings while you tap and hold (native long-press, so the page scrolls freely). Drawn from at most ~120 points per curve; worked out once when the page opens |
 
 ---
 
@@ -167,6 +167,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 261 | 9 Dec 2026 | Session page: smoother scrolling (native long-press, curves and cost worked out once, graph thinned and redrawn on its own); Charge Curve edge to edge with legend above; "169 kW · 36%" tile |
 | 260 | 8 Dec 2026 | Grid current peaks of finished periods read once and kept for good (in backups); only the running period is re-read |
 | 259 | 8 Dec 2026 | Grid amps: shown beside GRID kW on My Home from 40 A (orange above 50 A, red above 60 A); Energy › Grid "Grid Current" section with peak import / export and main DB 63 A bar |
 | 258 | 8 Dec 2026 | Documentation in the app (Menu › Documentation, read from this file shipped with each build). Charge Curve: charge level and temperature drawn as smooth ramps, home / AC amps kept in real steps, DC kW averaged over ~3 min and smoothed |
