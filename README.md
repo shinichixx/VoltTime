@@ -1,5 +1,7 @@
 # VoltTime
 
+**Full documentation (connections, data fetched, storage, build history): [docs/TESLAR.md](docs/TESLAR.md)** – updated with every build.
+
 iPhone app for Ultra Rouge (Tesla Model 3 LR RWD) charging, built from
 [tesla-home-charge-planner](https://github.com/shinichixx/tesla-home-charge-planner) and
 [Tesla-M3-Charger-Calculator](https://github.com/shinichixx/Tesla-M3-Charger-Calculator).

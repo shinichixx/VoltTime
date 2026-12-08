@@ -28,6 +28,18 @@ struct ChargeSession: Codable, Identifiable {
     var powerKW: [Float]? = nil       // build 254 only: 5-minute average power (now powerCW)
     var powerCW: [Int]? = nil         // build 255: 5-minute average power from onAt (or start), in 10 W steps
     var noReadings: Bool? = nil       // Home Assistant answered but had no meter readings: not asked again
+    // Build 256: public sessions. Tessie's energy used; Tesla's own Supercharger record (Fleet API, when signed in);
+    // the power curve and pack temperature from Tessie's states (read once when the session is opened).
+    var tessieUsedKWh: Double? = nil
+    var teslaKWh: Double? = nil       // Supercharger meter: "Energy Delivered" in the Tesla app
+    var teslaCost: Double? = nil      // what Tesla billed (0 with credits)
+    var teslaCurrency: String? = nil
+    var teslaMinutes: Int? = nil      // plug-in to unplug, as the Tesla app shows it
+    var curveSoc: [Int]? = nil        // battery % × 10, one per reading while charging
+    var curveKW: [Int]? = nil         // kW × 10, same readings
+    var tempAvg: Double? = nil        // °C, middle of the hottest and coolest module, averaged over the charge
+    var tempMax: Double? = nil
+    var curveRead: Bool? = nil        // Tessie's states read (also when they had nothing)
     var capacityKWh: Double? = nil    // Tessie's pack capacity nearest the session (buffer included)
     var id: Double { start }
     var date: Date { Date(timeIntervalSince1970: start) }
@@ -117,8 +129,8 @@ final class ChargeLog: ObservableObject {
             defer { loading = false }
             let now = Date()
             // A day and a half back: a charge or drive that was still running at the last update.
-            // Build 254: everything once more, to pick up each session's start and end battery %.
-            let soc = SyncMark.get("charges.soc") != nil || saved.sessions.isEmpty
+            // Builds 254 / 256: everything once more, to pick up each session's battery % and Tessie's energy used.
+            let soc = SyncMark.get("charges.v256") != nil || saved.sessions.isEmpty
             let from = redownload || !soc ? nil : SyncMark.get("charges")?.addingTimeInterval(-36 * 3600)
             do {
                 let charges = try await t.charges(vin, from: from, to: now)
@@ -138,7 +150,7 @@ final class ChargeLog: ObservableObject {
                 write()
                 SyncMark.set("charges", now)
                 SyncMark.set("charges.ok", now)
-                SyncMark.set("charges.soc", now)
+                SyncMark.set("charges.v256", now)
                 syncedAt = now
                 message = nil
             } catch {
@@ -204,7 +216,7 @@ extension TessieClient {
             return ChargeSession(start: s, end: n("ended_at") ?? s, kWh: n("energy_added") ?? 0, cost: n("cost"),
                                  supercharger: r["is_supercharger"] as? Bool ?? false, place: r["location"] as? String ?? "",
                                  lat: n("latitude"), lon: n("longitude"),
-                                 startSoc: n("starting_battery"), endSoc: n("ending_battery"))
+                                 startSoc: n("starting_battery"), endSoc: n("ending_battery"), tessieUsedKWh: n("energy_used"))
         }
     }
 }
@@ -244,9 +256,9 @@ struct ChargeCost {
 
     var publicSessions: [ChargeSession] = []
     var publicKnown = false      // the month's sessions have been read
-    var publicRM: Double { publicSessions.reduce(0) { $0 + ($1.cost ?? 0) } }
+    var publicRM: Double { publicSessions.reduce(0) { $0 + ($1.paid ?? 0) } }
     var publicKWh: Double { publicSessions.reduce(0) { $0 + $1.kWh } }
-    var unpriced: Int { publicSessions.filter { !$0.supercharger && ($0.cost ?? 0) <= 0 }.count }
+    var unpriced: Int { publicSessions.filter { !$0.supercharger && ($0.paid ?? 0) <= 0 }.count }
     var total: Double { (hasHome ? home : 0) + publicRM }
     var totalKWh: Double { (hasHome ? homeKWh : 0) + publicKWh }
 
@@ -475,7 +487,7 @@ struct ChargeHistoryPage: View {
         switch HomePlace.isHome(s) {
         case true?: return c.homeCost(s).map(rm)
         default:
-            if let v = s.cost, v > 0 { return rm(v) }
+            if let v = s.paid, v > 0 { return rm(v) }
             return s.supercharger ? "Free" : nil
         }
     }
@@ -513,11 +525,11 @@ struct ChargeHistoryPage: View {
     }
 
     private func share(_ list: [ChargeSession], _ r: PeriodRange) {
-        var csv = "date,time,minutes,kWh added (Tessie),kWh used (wall),kWh added (battery %),efficiency,cost,location\n"
+        var csv = "date,time,minutes,kWh added (Tessie),kWh used (meter),kWh added (battery %),efficiency,cost,location\n"
         for s in list {
             let place = s.place.replacingOccurrences(of: "\"", with: "\"\"")
             func f(_ v: Double?, _ d: Int = 2) -> String { v.map { String(format: "%.\(d)f", $0) } ?? "" }
-            csv += "\(Self.day.string(from: s.date)),\(Self.time.string(from: s.date)),\(s.minutes),\(s.kWh),\(f(s.usedKWh)),\(f(s.addedKWh)),\(f(s.efficiency, 3)),\(s.cost.map { String($0) } ?? ""),\"\(place)\"\n"
+            csv += "\(Self.day.string(from: s.date)),\(Self.time.string(from: s.date)),\(s.minutes),\(s.kWh),\(f(s.energyUsed)),\(f(s.addedKWh)),\(f(s.efficiency, 3)),\(s.paid.map { String($0) } ?? ""),\"\(place)\"\n"
         }
         let name = "Teslar-charges-" + Self.day.string(from: r.start).prefix(7) + ".csv"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(String(name))
@@ -708,8 +720,8 @@ struct ChargeCostPage: View {
                 ForEach(Array(c.publicSessions.enumerated()), id: \.element.id) { i, s in
                     if i > 0 { rule }
                     ChargeCardRow(title: HomePlace.name(s),
-                            subtitle: "\(s.date.formatted(.dateTime.day().month(.abbreviated))) · \(Num.one(s.kWh)) kWh" + ((s.cost ?? 0) > 0 ? rate(s.cost ?? 0, s.kWh) : ""),
-                            value: (s.cost ?? 0) > 0 ? rm(s.cost ?? 0) : s.supercharger ? "Free" : "No cost")
+                            subtitle: "\(s.date.formatted(.dateTime.day().month(.abbreviated))) · \(Num.one(s.kWh)) kWh" + ((s.paid ?? 0) > 0 ? rate(s.paid ?? 0, s.kWh) : ""),
+                            value: (s.paid ?? 0) > 0 ? rm(s.paid ?? 0) : s.supercharger ? "Free" : "No cost")
                 }
             }
             if c.unpriced > 0 { footnote("A session with no cost counts as RM 0.00. Add its cost in Tessie.") }

@@ -84,6 +84,7 @@ struct TessieClient {
             "interval": "\(interval)",
             "condense": "false",
             "distance_format": "km",
+            "temperature_format": "c",
             "timezone": TimeZone.current.identifier,
         ], timeout: 90))
         if let list = obj["results"] as? [[String: Any]] { return list }

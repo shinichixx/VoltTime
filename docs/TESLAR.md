@@ -1,0 +1,140 @@
+# Teslar – how the app works
+
+**Current build: 256 · 8 Dec 2026**
+This document is updated with every build. Repo: `shinichixx/VoltTime` (bundle and build ID stay "VoltTime"; the app and the .ipa are named Teslar).
+
+---
+
+## 1. What Teslar is
+
+An iPhone app for the Tesla Model 3 "Ultra Rouge" and the home in Kuantan, styled like the Tesla app. Three pages, swiped left and right:
+
+| Page | What it shows |
+|---|---|
+| **My Car** (opens first) | The car from Tessie: battery, charging, controls, climate, tyres, security, location, battery health, charging history and cost |
+| **My Home** ("Home IM2 Kuantan") | Live house photo with solar / home / grid / vehicle power flow, weather sky, Energy, Impact and Settings (rate plan, vehicle charging modes, bill calibration) |
+| **Simulation** | What-if calculators for home and public charging; nothing is sent anywhere |
+
+The ☰ Menu (on My Car and My Home) holds My Products, **Connection**, Notifications and **Backup**.
+
+---
+
+## 2. Connections at a glance
+
+| # | Connection | Used for | How it connects | Credential, where kept |
+|---|---|---|---|---|
+| 1 | **Tessie** (api.tessie.com) | Everything about the car: state, battery, location, tyres, drives, charges, state history, battery health, commands | HTTPS REST | Tessie token, **Keychain** |
+| 2 | **Home Assistant** | House power (solar, grid, home, Wall Connector), energy history, weather, solar forecast, charging-mode automations, Tuya meter | HTTPS / WebSocket. Home Wi-Fi address first (`http://192.168.0.211:8123`), Tailscale address when away | HA long-lived token, **Keychain** |
+| 3 | **Tesla Fleet API** (build 256) | Supercharger history only: meter "Energy Delivered" and amount billed | HTTPS REST, OAuth sign-in with your own developer app | Client ID / Secret / tokens, **Keychain** |
+| 4 | **S3XY Commander** | Cell balance (cell voltage gap) | Car's Wi-Fi "S3XY_OBD", UDP `192.168.4.1:1338` (Panda feed) | none |
+| 5 | **Open Charge Map** | Charger sites on the map, nearby count, charging stops on trips | HTTPS REST | API key, **Keychain** |
+| 6 | **Open-Meteo** | Elevation along a trip route | HTTPS REST | none (no key) |
+| 7 | **Waze** | Navigation to the car (opens the Waze app) | App link only | none |
+| 8 | **iCloud Drive** | Backup file you save / restore | iOS "save a file" screen | none |
+
+Home Assistant itself reaches Tessie, the Tuya meter, the Wall Connector, the Huawei inverter, Solcast and Pirate Weather; Teslar only reads Home Assistant for those.
+
+---
+
+## 3. What each connection fetches, and how often
+
+### 3.1 Tessie
+
+Reads use Tessie's saved copy of the car, so **opening Teslar never wakes the car**; only buttons (commands) do.
+
+| Data | Endpoint | When |
+|---|---|---|
+| Car state | `/{vin}/state` | Every **15 s** for a short while after a command, **20 s** while charging, **60 s** while awake, **5 min** while asleep. Only while a car page is open. Waits 5 → 15 → 30 → 60 s while Tessie can't be reached |
+| Battery (pack temp, voltage, energy left) | `/{vin}/battery` | On the Battery page, while charging or warming the pack, otherwise at most every 5 min |
+| Location (address) | `/{vin}/location` | On the Location page, while driving, after moving 150 m, otherwise at most every 10 min |
+| Battery health (today) | `/battery_health` | Once a day |
+| Battery capacity history | `/{vin}/battery_health?from&to` | Once a day, only readings since the last read (build 254) |
+| Charges | `/{vin}/charges` | On launch / return from background (≥ 60 s apart): from 36 h before the last read. Full re-read once in builds 254 and 256 to pick up battery % and Tessie's energy used |
+| Drives | `/{vin}/drives` | Same as charges |
+| State history (5-min) | `/{vin}/states` | Charge Level / vehicle use graphs: only what's new since the last reading; older history once, newest first |
+| Public session curve (build 256) | `/{vin}/states` (30 s steps) | **Once per public session**, when its page is first opened; kept for good |
+| Tyre pressures | `/{vin}/tire_pressure` | At most every 15 min, only what's new |
+| Commands | `/{vin}/command/…`, `/{vin}/wake` | Only when you press a button |
+
+### 3.2 Home Assistant
+
+| Data | How | When |
+|---|---|---|
+| Live values (power, charging mode, weather, sun…) | One WebSocket link (`subscribe_entities`) | Pushed on every change while a page needs it; link closes after 1 min unused and when Teslar goes to the background. Without the link: plain requests every 5 s (backing off to 60 s when unreachable) |
+| Energy history (solar, import, export, vehicle) | Recorder statistics | Last ~10 days in **5-minute** steps, older in hourly steps; read once and kept; each refresh (≥ 60 s apart) reads only what's new |
+| Tuya meter power for a home charge (build 254) | History API, every reading | **Once per home session**, within 10 days of it (HA keeps 10 days). 15 s timeout; one failure stops the rest until next visit; sessions with no readings aren't asked again. Older sessions use the saved 5-min / hourly energy |
+| Solar forecast | Solcast sensors | One forecast a day, kept for good |
+| Charging plan / helpers | Services on the `volttime_*` helpers | When you change a setting |
+
+### 3.3 Tesla Fleet API (build 256)
+
+- Signed in from **Menu › Connection › Tesla** with your developer app's Client ID and Secret. Redirect URL defaults to Home Assistant's `https://my.home-assistant.io/redirect/oauth` (Teslar catches it, it never opens).
+- Reads `/api/1/dx/charging/history` **at most once an hour, only while a Supercharger session has no Tesla record yet**, from the last read (all of Tessie's history the first time). Matched to Tessie's sessions by start time (within 20 min).
+- Access token renewed about every 8 h. Tesla's refresh tokens work once each, so Teslar keeps its **own sign-in**, separate from Home Assistant's Tesla Fleet integration.
+- **Not signed in:** public sessions use Tessie's figures.
+
+### 3.4 Others
+
+| Connection | When |
+|---|---|
+| S3XY Commander | Listens while Teslar is open; hard (every second) only for a minute after opening, after a Wi-Fi change, or on the Battery page. One parked reading a day plus the highest gap on the road |
+| Open Charge Map | Map: sites reused for 30 min; nearby list changes after ~1 km. While driving: a 25 km area centred 10 km ahead, new area only at 15 km from its centre or after 24 h, at most one request a minute |
+| Open-Meteo | One request per new trip destination |
+
+---
+
+## 4. Data kept on the iPhone
+
+All in **Application Support** (private to the app), following Apple's guideline. History is **read once and kept for good**; each source remembers how far it got (`sync.*` marks) and only reads what came after.
+
+| File | What | Size (approx.) | In backup |
+|---|---|---|---|
+| `energy.plist` / `energy-today.plist` | Energy per day (5-min or hourly slots) | ~280 KB a year | ✔ (today's file isn't) |
+| `vehicle-history.plist` / `vehicle-today.plist` | Battery % and energy used per 5 min | ~1.4 KB a day | ✔ |
+| `charges-history.json` | Every charge session, drives, capacity readings, home Tuya measurements, Supercharger records, public power curves | < 1 KB per session | ✔ |
+| `battery-history.json` | Battery health and cell balance | small | ✔ |
+| `solar-forecast.json` | One forecast a day | small | ✔ |
+| `recents.json`, `elevation.json`, `car-state.json` | Location recents, trip elevation, last car state | small | rebuildable |
+| Settings (`tariff.`, `home.`, `car.`, `profile.`…) | Rate plan, AFA, holidays, destinations, tyre log… | small | ✔ |
+| **Keychain** | Tessie, Home Assistant, Open Charge Map, Tesla Fleet credentials | — | ✘ never |
+
+**Backup:** one compressed file saved to iCloud Drive (weekly reminder). On the phone: one compressed snapshot a day (last 3) and one before every restore, in `Application Support/Snapshots`, excluded from iCloud backup.
+
+**Re-download History** (Menu › Connection) reads everything again from the start.
+
+---
+
+## 5. How the main figures are worked out
+
+| Figure | Method |
+|---|---|
+| **Utility Bill** | TNB Domestic ToU / NEM 3.0, monthly AFA and threshold, public holidays off-peak, from the CT clamp's import / export. Home and Vehicle share by grid energy |
+| **Home charging cost** | Vehicle's share of the grid bill + solar instalment × (vehicle's direct solar share + its grid share × export share). Each home session gets a share by **kWh from the wall** (Tuya meter) |
+| **Used (home)** | Tuya meter power between the exact power-on and power-off nearest Tessie's start / end, so preconditioning before or after is left out |
+| **Used (Supercharger)** | Supercharger meter "Energy Delivered" (Tesla Fleet); Tessie's energy used until signed in |
+| **Added** | Battery % gained × usable capacity. Usable = Tessie capacity (buffer included) nearest the session × 95.5% |
+| **Efficiency** | Added ÷ Used, for charges of at least 5% and 2 kWh |
+| **Power Curve / Battery Temperature (public)** | Tessie states every 30 s while charging: charger power against battery %, average and peak; pack temperature = middle of the coolest and hottest module |
+
+---
+
+## 6. Home Assistant package (`homeassistant/volttime.yaml`)
+
+Helpers `input_*.volttime_*` and automations that do the actual charging work: plan tonight's charge, ask where you're going tomorrow (10 pm default = destination 1), reminders, re-plan on limit change, make sure charging started, re-arm on unplug, Trip charge (plan / start / check by Wall Connector power / finish), morning reset. The Tesla Charging – Controller automation runs the Off / Routine / Excess Solar / Fast modes. Teslar only sets the helpers.
+
+---
+
+## 7. Building
+
+Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest Xcode → self-check → unsigned `Teslar_buildNNN.ipa` published as release `build-NNN`. Build number: `CURRENT_PROJECT_VERSION` in `project.yml`; release date: `VTReleaseDate`.
+
+---
+
+## 8. Recent builds
+
+| Build | Date | Change |
+|---|---|---|
+| 256 | 8 Dec 2026 | Public sessions: Energy (Used from Supercharger meter or Tessie, Added, Efficiency), Power Curve, Battery Temperature. Tesla Fleet sign-in (Menu › Connection › Tesla). Public cost uses Tesla's bill when read. This documentation |
+| 255 | 8 Dec 2026 | Leaner measuring: one HA failure stops the rest, no retry for sessions without readings, power graph in 10 W steps, shared formatters |
+| 254 | 8 Dec 2026 | Charge session page: Tuya meter Used, battery-% Added, Efficiency, Loss, Charge Level with wall power; home cost shared by kWh from the wall |
+| 253 | 7 Dec 2026 | Power saving: live HA link, shared refresh loops, offline backoff, 60 fps animations resting when hidden, fewer Tessie / GPS / S3XY wake-ups |

@@ -19,9 +19,16 @@ extension ChargeSession {
         guard let g = socGain, g > 0, let u = usableKWh else { return nil }
         return g / 100 * u
     }
+    /// Energy that went in at the plug: the Tuya meter at home, the Supercharger meter (Tesla), else Tessie's figure.
+    var energyUsed: Double? { usedKWh ?? teslaKWh ?? tessieUsedKWh }
+    var usedSource: String? {
+        usedKWh != nil ? "Tuya meter" : teslaKWh != nil ? "Supercharger meter" : tessieUsedKWh != nil ? "Tessie" : nil
+    }
+    /// What was paid: Tesla's bill when read, else Tessie's cost.
+    var paid: Double? { teslaCost ?? cost }
     /// Only for charges big enough that whole battery % steps don't swamp it.
     var efficiency: Double? {
-        guard let a = addedKWh, let u = usedKWh, u >= 2, (socGain ?? 0) >= 5 else { return nil }
+        guard let a = addedKWh, let u = energyUsed, u >= 2, (socGain ?? 0) >= 5 else { return nil }
         return a / u
     }
     /// Energy from the wall: the Tuya meter where measured, else Tessie's figure.
@@ -33,12 +40,19 @@ extension ChargeSession {
     mutating func keep(_ old: ChargeSession) {
         if startSoc == nil { startSoc = old.startSoc }
         if endSoc == nil { endSoc = old.endSoc }
+        if tessieUsedKWh == nil { tessieUsedKWh = old.tessieUsedKWh }
+        if teslaKWh == nil && teslaCost == nil {
+            teslaKWh = old.teslaKWh; teslaCost = old.teslaCost; teslaCurrency = old.teslaCurrency; teslaMinutes = old.teslaMinutes
+        }
         guard abs(old.end - end) < 1 else { return }
         if usedKWh == nil {
             usedKWh = old.usedKWh; usedExact = old.usedExact
             onAt = old.onAt; offAt = old.offAt; powerKW = old.powerKW; powerCW = old.powerCW
         }
         if noReadings == nil { noReadings = old.noReadings }
+        if curveRead == nil {
+            curveSoc = old.curveSoc; curveKW = old.curveKW; tempAvg = old.tempAvg; tempMax = old.tempMax; curveRead = old.curveRead
+        }
         if capacityKWh == nil { capacityKWh = old.capacityKWh }
     }
 }
@@ -81,14 +95,20 @@ extension ChargeLog {
         func nearest(_ t: Double) -> Double? { readings.min { abs($0.0 - t) < abs($1.0 - t) }?.1 }
 
         var ha = HAClient.configured()   // nil once it fails: the rest wait for the next visit, not a timeout each
-        var changed: [ChargeSession] = []
-        let todo = saved.sessions.filter {
-            HomePlace.isHome($0) == true && $0.end > $0.start && $0.end < now - 180
-                && (($0.usedKWh == nil && $0.noReadings != true) || $0.capacityKWh == nil || $0.powerKW != nil)
+        var changed = await superchargerBills()
+        let billed = Dictionary(changed.map { ($0.start, $0) }, uniquingKeysWith: { _, b in b })
+        let todo = saved.sessions.map { billed[$0.start] ?? $0 }.filter { s in
+            let home = HomePlace.isHome(s) == true
+            return s.end > s.start && s.end < now - 180
+                && (s.capacityKWh == nil || (home && ((s.usedKWh == nil && s.noReadings != true) || s.powerKW != nil)))
         }
         for var s in todo {
-            var dirty = false
+            var dirty = billed[s.start] != nil
             if s.capacityKWh == nil, let c = nearest(s.end) ?? capacityNow { s.capacityKWh = c; dirty = true }
+            guard HomePlace.isHome(s) == true else {
+                if dirty { changed.removeAll { $0.start == s.start }; changed.append(s) }
+                continue
+            }
             if let old = s.powerKW {   // build 254's power graph: to 10 W steps
                 s.powerCW = old.map { Int((Double($0) * 100).rounded()) }
                 s.powerKW = nil
@@ -112,9 +132,53 @@ extension ChargeLog {
                     dirty = true
                 }
             }
-            if dirty { changed.append(s) }
+            if dirty { changed.removeAll { $0.start == s.start }; changed.append(s) }
         }
         if !changed.isEmpty || capacity != before { store(changed, capacity: capacity) }
+    }
+
+    /// Tesla's Supercharger records (Fleet API, when signed in), matched to Tessie's sessions by start time.
+    /// Read from the last successful read (all of Tessie's history the first time), at most once an hour.
+    private func superchargerBills() async -> [ChargeSession] {
+        guard TeslaFleet.signedIn, let vin = UserDefaults.standard.string(forKey: TessieClient.vinKey), !vin.isEmpty else { return [] }
+        let open = saved.sessions.filter { $0.supercharger && $0.teslaKWh == nil && $0.teslaCost == nil }
+        guard !open.isEmpty, !(SyncMark.get("fleet").map { Date().timeIntervalSince($0) < 3600 } ?? false) else { return [] }
+        let from = SyncMark.get("fleet")?.addingTimeInterval(-3 * 86400)
+            ?? Date(timeIntervalSince1970: (open.map(\.start).min() ?? Date().timeIntervalSince1970) - 86400)
+        guard let list = try? await TeslaFleetAuth.shared.history(vin: vin, from: from, to: Date()) else { return [] }
+        SyncMark.set("fleet", Date())
+        var out: [ChargeSession] = []
+        for var s in open {
+            guard let f = list.min(by: { abs($0.start.timeIntervalSince1970 - s.start) < abs($1.start.timeIntervalSince1970 - s.start) }),
+                  abs(f.start.timeIntervalSince1970 - s.start) < 20 * 60 else { continue }
+            s.teslaKWh = f.kWh; s.teslaCost = f.cost; s.teslaCurrency = f.currency; s.teslaMinutes = f.minutes
+            out.append(s)
+        }
+        return out
+    }
+
+    /// A public session's power curve and pack temperature from Tessie's states (once; kept for good).
+    func readCurve(_ start: Double) async {
+        guard let s = saved.sessions.first(where: { $0.start == start }), s.curveRead != true, HomePlace.isHome(s) != true,
+              s.end > s.start, s.end < Date().timeIntervalSince1970 - 180,
+              let t = TessieClient.configured(), let vin = UserDefaults.standard.string(forKey: TessieClient.vinKey), !vin.isEmpty,
+              let rows = try? await t.history(vin, from: Date(timeIntervalSince1970: s.start - 60),
+                                              to: Date(timeIntervalSince1970: s.end + 60), interval: 30) else { return }
+        func num(_ r: [String: Any], _ k: String) -> Double? { (r[k] as? NSNumber)?.doubleValue ?? (r[k] as? String).flatMap(Double.init) }
+        var soc: [Int] = [], kw: [Int] = [], temps: [Double] = [], hottest: Double?
+        for r in rows.sorted(by: { (num($0, "timestamp") ?? 0) < (num($1, "timestamp") ?? 0) }) {
+            guard let p = num(r, "charger_power"), p > 0.5, let b = num(r, "battery_level") else { continue }
+            soc.append(Int((b * 10).rounded())); kw.append(Int((p * 10).rounded()))
+            if let lo = num(r, "module_temp_min"), let hi = num(r, "module_temp_max") { temps.append((lo + hi) / 2) }
+            if let hi = num(r, "module_temp_max") { hottest = max(hottest ?? hi, hi) }
+        }
+        var m = s
+        m.curveSoc = soc.isEmpty ? nil : soc
+        m.curveKW = kw.isEmpty ? nil : kw
+        m.tempAvg = temps.isEmpty ? nil : temps.reduce(0, +) / Double(temps.count)
+        m.tempMax = hottest
+        m.curveRead = true
+        store([m], capacity: nil)
     }
 
     /// The Tuya meter's power readings: each holds until the next. Power-on is the rise nearest Tessie's start,
@@ -222,6 +286,7 @@ struct ChargeSessionPage: View {
         }
         .teslaPage(s.map(HomePlace.name) ?? "Charge", subtitle: s.map(subtitle), tesla: true)
         .task {
+            await log.readCurve(start)
             await vehicle.sync()
             await log.measure(energy: energy, capacityNow: car.health.capacityKWh)
         }
@@ -233,11 +298,12 @@ struct ChargeSessionPage: View {
     @ViewBuilder private func content(_ s: ChargeSession) -> some View {
         let home = HomePlace.isHome(s) == true
         let cost = sessionCost(s, home: home)
-        let kWh = home ? s.wallKWh : s.kWh
+        let kWh = home ? s.wallKWh : s.teslaKWh ?? s.kWh
+        let what = home ? "from the wall" : s.teslaKWh != nil ? "delivered" : "added"
         VStack(alignment: .leading, spacing: 0) {
             VStack(spacing: 6) {
                 Text(cost.map(Self.rm) ?? (s.supercharger ? "Free" : "–")).font(.app(size: 34, weight: .semibold))
-                Text("\(Num.one(kWh)) kWh \(home ? "from the wall" : "added")" + (cost.map { kWh > 0.05 ? " · \(Self.rm($0 / kWh))/kWh" : "" } ?? ""))
+                Text("\(Num.one(kWh)) kWh \(what)" + (cost.map { kWh > 0.05 ? " · \(Self.rm($0 / kWh))/kWh" : "" } ?? ""))
                     .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
             }
             .frame(maxWidth: .infinity)
@@ -251,13 +317,14 @@ struct ChargeSessionPage: View {
             }
             .padding(.top, 26)
 
-            if home { energySection(s) }
+            if home || s.energyUsed != nil || s.addedKWh != nil { energySection(s, home: home) }
+            if !home { powerCurve(s) }
             chargeLevel(s)
         }
         .padding(.bottom, 34)
     }
 
-    @ViewBuilder private func energySection(_ s: ChargeSession) -> some View {
+    @ViewBuilder private func energySection(_ s: ChargeSession, home: Bool) -> some View {
         HStack(spacing: 8) {
             Text("Energy").font(.app(size: 17, weight: .semibold))
             Button { showInfo = true } label: {
@@ -269,9 +336,10 @@ struct ChargeSessionPage: View {
         }
         .padding(.horizontal, 24)
         .padding(.top, 30)
-        let loss = s.addedKWh.flatMap { a in s.usedKWh.map { max($0 - a, 0) } }
+        let loss = s.addedKWh.flatMap { a in s.energyUsed.map { max($0 - a, 0) } }
         grid {
-            stat(Self.icon("ev.charger"), "USED", s.usedKWh.map { "\(Num.one($0)) kWh" } ?? (s.noReadings == true ? "No meter data" : "Measuring…"))
+            stat(Self.icon("ev.charger"), "USED" + (s.usedSource.map { " · " + Self.short($0) } ?? ""),
+                 s.energyUsed.map { "\(Num.one($0)) kWh" } ?? (!home ? "–" : s.noReadings == true ? "No meter data" : "Measuring…"))
             stat(Self.battery(60, green: false), "ADDED", s.addedKWh.map { "\(Num.one($0)) kWh" } ?? "–")
             stat(Self.icon("leaf", Self.green), "EFFICIENCY", s.efficiency.map { "\(Int(($0 * 100).rounded()))%" } ?? "–",
                  color: s.efficiency == nil ? .white : Self.green)
@@ -340,7 +408,7 @@ struct ChargeSessionPage: View {
             .chartYAxis {
                 AxisMarks(position: .trailing, values: [0, 50, 100]) { v in
                     AxisGridLine().foregroundStyle(Color(white: 0.18))
-                    AxisValueLabel { Text("\(v.as(Int.self) ?? 0)%").font(.app(size: 10.5)).foregroundStyle(TeslaDark.rowLabel) }
+                    AxisValueLabel { Text("\(Int(v.as(Double.self) ?? 0))%").font(.app(size: 10.5)).foregroundStyle(TeslaDark.rowLabel) }
                 }
             }
             .chartXAxis {
@@ -392,7 +460,7 @@ struct ChargeSessionPage: View {
             let r = PeriodRange.make(.month, offset: monthOffset(s.date), firstDay: nil)
             return ChargeCost.make(r, energy: energy, log: log).homeCost(s)
         }
-        if let v = s.cost, v > 0 { return v }
+        if let v = s.paid, v > 0 { return v }
         return nil
     }
 
@@ -417,7 +485,14 @@ struct ChargeSessionPage: View {
 
     private func explanation(_ s: ChargeSession) -> String {
         var used = "USED\nFrom the Tuya meter at the Wall Connector"
-        if s.usedExact == false {
+        if HomePlace.isHome(s) != true {
+            if s.teslaKWh != nil {
+                used = "USED\nThe Supercharger's own meter: Energy Delivered in the Tesla app, read from Tesla (Fleet API)."
+            } else {
+                used = "USED\nTessie's figure, worked out from the power the vehicle reported while it charged (not a meter)."
+                if s.supercharger { used += " Sign in under Menu › Connection › Tesla for the Supercharger meter's figure." }
+            }
+        } else if s.usedExact == false {
             used += ", from its 5-minute / hourly energy between \(Self.clock(s.start)) and \(Self.clock(s.end)) (Home Assistant no longer had the second-by-second readings)."
         } else if let on = s.onAt, let off = s.offAt {
             used += ", counted only between \(Self.clock(on, seconds: true)) and \(Self.clock(off, seconds: true)), when it switched on and off, so preconditioning outside the charge is left out."
@@ -435,20 +510,68 @@ struct ChargeSessionPage: View {
         return [used, added, eff].joined(separator: "\n\n")
     }
 
+    // MARK: Power curve (public sessions, from Tessie's states)
+
+    @ViewBuilder private func powerCurve(_ s: ChargeSession) -> some View {
+        let soc = (s.curveSoc ?? []).map { Double($0) / 10 }, kw = (s.curveKW ?? []).map { Double($0) / 10 }
+        let pts = zip(soc, kw).map { $0 }
+        if let peak = kw.max(), pts.count >= 2 {
+            let at = pts.first { $0.1 == peak }?.0
+            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.top, 30)
+            Text("Power Curve").font(.app(size: 17, weight: .semibold)).padding(.horizontal, 24).padding(.top, 22)
+            grid {
+                stat(Self.icon("chart.xyaxis.line"), "AVERAGE", "\(Int((kw.reduce(0, +) / Double(kw.count)).rounded())) kW")
+                stat(Self.icon("bolt"), "PEAK" + (at.map { " · \(Int($0))%" } ?? ""), "\(Int(peak.rounded())) kW")
+            }
+            .padding(.top, 16)
+            Chart {
+                ForEach(Array(pts.enumerated()), id: \.offset) { _, p in
+                    AreaMark(x: .value("Battery", p.0), y: .value("kW", p.1))
+                        .foregroundStyle(LinearGradient(colors: [EnergyColor.vehicle.opacity(0.35), EnergyColor.vehicle.opacity(0)], startPoint: .top, endPoint: .bottom))
+                    LineMark(x: .value("Battery", p.0), y: .value("kW", p.1))
+                        .foregroundStyle(EnergyColor.vehicle).lineStyle(StrokeStyle(lineWidth: 2))
+                }
+            }
+            .chartXScale(domain: (soc.min() ?? 0)...max((soc.max() ?? 100), (soc.min() ?? 0) + 1))
+            .chartYAxis {
+                AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { v in
+                    AxisGridLine().foregroundStyle(Color(white: 0.18))
+                    AxisValueLabel { Text("\(Int(v.as(Double.self) ?? 0)) kW").font(.app(size: 10.5)).foregroundStyle(TeslaDark.rowLabel) }
+                }
+            }
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 4)) { v in
+                    AxisValueLabel { Text("\(Int(v.as(Double.self) ?? 0))%").font(.app(size: 10.5)).foregroundStyle(TeslaDark.rowLabel) }
+                }
+            }
+            .frame(height: 170)
+            .padding(.horizontal, 24)
+            .padding(.top, 14)
+        }
+        if let avg = s.tempAvg {
+            Text("Battery Temperature").font(.app(size: 17, weight: .semibold)).padding(.horizontal, 24).padding(.top, 28)
+            grid {
+                stat(Self.icon("thermometer.medium"), "AVERAGE", "\(Num.one(avg)) °C")
+                stat(Self.icon("thermometer.high", Self.orange), "PEAK", s.tempMax.map { "\(Num.one($0)) °C" } ?? "–")
+            }
+            .padding(.top, 16)
+        }
+    }
+
+    private static func short(_ source: String) -> String {
+        switch source {
+        case "Tuya meter": return "TUYA"
+        case "Supercharger meter": return "TESLA"
+        default: return source.uppercased()
+        }
+    }
+
     // MARK: Formatting
 
     private static func rm(_ v: Double) -> String { "RM " + v.formatted(.number.locale(Num.en).precision(.fractionLength(2))) }
 
-    private static let hm = formatter("HH:mm")
-    private static let hms = formatter("HH:mm:ss")
-    private static func formatter(_ pattern: String) -> DateFormatter {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = pattern
-        return f
-    }
     private static func clock(_ t: Double, seconds: Bool = false) -> String {
-        (seconds ? hms : hm).string(from: Date(timeIntervalSince1970: t))
+        SharedFormat.date(seconds ? "HH:mm:ss" : "HH:mm", locale: "en_US_POSIX").string(from: Date(timeIntervalSince1970: t))
     }
 
     private static func icon(_ name: String, _ color: Color = .white) -> AnyView {

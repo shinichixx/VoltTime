@@ -526,6 +526,12 @@ struct ConnectionPage: View {
                         MenuSymbol(name: "bolt.car.fill", size: 19)
                     }
                 }.buttonStyle(.plain)
+                NavigationLink { TeslaFleetPage() } label: {
+                    MenuRow(title: "Tesla", subtitle: TeslaFleet.signedIn ? "Signed in · Supercharger history" : "Not set up · Tessie's figures used",
+                            dot: TeslaFleet.signedIn ? TSurface.green : Color(white: 0.55), large: true) {
+                        MenuSymbol(name: "t.circle.fill", size: 19)
+                    }
+                }.buttonStyle(.plain)
                 NavigationLink { HomeAssistantPage() } label: {
                     MenuRow(title: "Home Assistant",
                             subtitle: home.haConfigured ? (home.message == nil ? haRoute.map { "Connected · \($0)" } ?? "Connected" : "Can't connect") : "Not set up",
