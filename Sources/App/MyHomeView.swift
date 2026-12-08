@@ -65,6 +65,7 @@ enum ScenarioPhotos {
 final class MyHomeModel: ObservableObject {
     @Published var solarW: Double?
     @Published var gridW: Double?
+    @Published var gridA: Double?   // grid current, A (import +, export −)
     @Published var carW: Double?
     /// The same meter reading for My Car's Charging row: nil as soon as Home Assistant stops giving it.
     @Published var liveCarW: Double?
@@ -137,7 +138,7 @@ final class MyHomeModel: ObservableObject {
             message = "Set up Home Assistant first: Home tab → gear."
             return
         }
-        let s = await ha.states([Entity.solarPower, Entity.gridPower, Entity.carPower, Entity.battery, Entity.plugged,
+        let s = await ha.states([Entity.solarPower, Entity.gridPower, Entity.gridCurrent, Entity.carPower, Entity.battery, Entity.plugged,
                                  Entity.wallConnectorStatus, Entity.wallConnectorAmps, Entity.scenario, Entity.dailyYield,
                                  Entity.selfPowered, Entity.importToday, Entity.exportToday, Entity.chargingMode,
                                  Entity.chargeCurrent, Entity.limit, Entity.sun, Entity.weather, Entity.weatherBackup])
@@ -152,6 +153,7 @@ final class MyHomeModel: ObservableObject {
         message = nil
         solarW = s[Entity.solarPower]?.number
         gridW = s[Entity.gridPower]?.number
+        gridA = s[Entity.gridCurrent]?.number
         carW = s[Entity.carPower]?.number
         liveCarW = carW
         soc = s[Entity.battery]?.number
@@ -562,7 +564,7 @@ struct MyHomeView: View {
             }
             anchored(x: w * 0.7947, y: Self.photoY + w * 1.20, bottom: false) {
                 Button { openEnergy(.grid) } label: {
-                    FlowLabel(title: "GRID", value: Text("\(MyHomeModel.kw(model.gridW)) kW"), dim: model.offline)
+                    FlowLabel(title: "GRID", value: gridValue, dim: model.offline)
                         .padding(.horizontal, 14).padding(.vertical, 8).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -598,6 +600,14 @@ struct MyHomeView: View {
             }
             .frame(width: w, height: w * 2400 / 1792)
         }
+    }
+
+    /// Grid kW, with the amps from 40 A (main DB 63 A): white, orange above 50 A, red above 60 A.
+    private var gridValue: Text {
+        let kw = Text("\(MyHomeModel.kw(model.gridW)) kW")
+        guard let a = model.gridA.map(abs), a >= 40 else { return kw }
+        let color: Color = a > 60 ? GridLimit.red : a > 50 ? GridLimit.orange : .white
+        return kw + Text(" · ") + Text("\(Int(a.rounded())) A").foregroundColor(color)
     }
 
     private var carLabel: some View {

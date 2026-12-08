@@ -478,6 +478,33 @@ final class HAWebSocket {
         return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
     }
 
+    /// recorder/statistics_during_period, highest and lowest per period (build 259: grid current).
+    func extremes(_ sid: String, start: Date, end: Date, period: String) async throws -> [(start: Date, max: Double?, min: Double?)] {
+        let id = nextID
+        nextID += 1
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        f.timeZone = TimeZone(identifier: "UTC")
+        try await send([
+            "id": id, "type": "recorder/statistics_during_period",
+            "start_time": f.string(from: start), "end_time": f.string(from: end),
+            "statistic_ids": [sid], "period": period, "types": ["max", "min"],
+        ])
+        while true {
+            let r = try await receive()
+            guard (r["id"] as? Int) == id else { continue }
+            guard r["success"] as? Bool == true, let result = r["result"] as? [String: Any] else {
+                throw APIError(message: "Home Assistant: statistics request failed")
+            }
+            func num(_ a: Any?) -> Double? { (a as? NSNumber)?.doubleValue }
+            return (result[sid] as? [[String: Any]] ?? []).compactMap { item in
+                guard let st = num(item["start"]).map({ Date(timeIntervalSince1970: $0 / 1000) })
+                        ?? (item["start"] as? String).flatMap(HAClient.parseISO) else { return nil }
+                return (st, num(item["max"]), num(item["min"]))
+            }
+        }
+    }
+
     /// recorder/statistics_during_period, "change" per period. Returns statistic id -> rows.
     func statistics(_ ids: [String], start: Date, end: Date, period: String) async throws -> [String: [Row]] {
         let id = nextID

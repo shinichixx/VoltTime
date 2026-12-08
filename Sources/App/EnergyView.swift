@@ -254,6 +254,9 @@ struct EnergyView: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .clipped()
+                                if comp == .grid {   // build 259: peak import / export against the main DB's 63 A
+                                    GridCurrentSection(store: store, period: period, range: range)
+                                }
                                 let _ = tariffRev   // redraw when a rate or holiday changes
                                 if comp != .solar {   // Solar shows its savings in Energy Flow
                                     UtilityBillSection(store: store, period: period, range: range,
