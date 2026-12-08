@@ -35,11 +35,14 @@ struct ChargeSession: Codable, Identifiable {
     var teslaCost: Double? = nil      // what Tesla billed (0 with credits)
     var teslaCurrency: String? = nil
     var teslaMinutes: Int? = nil      // plug-in to unplug, as the Tesla app shows it
-    var curveSoc: [Int]? = nil        // battery % × 10, one per reading while charging
-    var curveKW: [Int]? = nil         // kW × 10, same readings
-    var tempAvg: Double? = nil        // °C, middle of the hottest and coolest module, averaged over the charge
-    var tempMax: Double? = nil
-    var curveRead: Bool? = nil        // Tessie's states read (also when they had nothing)
+    // Build 257: Tessie's states every 30 s from start to end, for the Charge Curve (all sessions).
+    var curveT: [Int]? = nil          // seconds from the session's start
+    var curveSoc: [Int]? = nil        // battery % × 10
+    var curveKW: [Int]? = nil         // charger power, kW × 10
+    var curveA: [Int]? = nil          // charging current, A
+    var curveTemp: [Int]? = nil       // hottest module, °C × 10
+    var tempMax: Double? = nil        // peak of the hottest module
+    var curveVersion: Int? = nil      // 2: read with times (build 257); older reads are read again once
     var capacityKWh: Double? = nil    // Tessie's pack capacity nearest the session (buffer included)
     var id: Double { start }
     var date: Date { Date(timeIntervalSince1970: start) }

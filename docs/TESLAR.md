@@ -1,6 +1,6 @@
 # Teslar – how the app works
 
-**Current build: 256 · 8 Dec 2026**
+**Current build: 257 · 8 Dec 2026**
 This document is updated with every build. Repo: `shinichixx/VoltTime` (bundle and build ID stay "VoltTime"; the app and the .ipa are named Teslar).
 
 ---
@@ -52,7 +52,7 @@ Reads use Tessie's saved copy of the car, so **opening Teslar never wakes the ca
 | Charges | `/{vin}/charges` | On launch / return from background (≥ 60 s apart): from 36 h before the last read. Full re-read once in builds 254 and 256 to pick up battery % and Tessie's energy used |
 | Drives | `/{vin}/drives` | Same as charges |
 | State history (5-min) | `/{vin}/states` | Charge Level / vehicle use graphs: only what's new since the last reading; older history once, newest first |
-| Public session curve (build 256) | `/{vin}/states` (30 s steps) | **Once per public session**, when its page is first opened; kept for good |
+| Charge Curve (build 257) | `/{vin}/states` (30 s steps): battery %, charger power, current, hottest module | **Once per session** (home and public), when its page is first opened; kept for good. Sessions read by build 256 are read once more (times were missing) |
 | Tyre pressures | `/{vin}/tire_pressure` | At most every 15 min, only what's new |
 | Commands | `/{vin}/command/…`, `/{vin}/wake` | Only when you press a button |
 
@@ -114,7 +114,7 @@ All in **Application Support** (private to the app), following Apple's guideline
 | **Used (Supercharger)** | Supercharger meter "Energy Delivered" (Tesla Fleet); Tessie's energy used until signed in |
 | **Added** | Battery % gained × usable capacity. Usable = Tessie capacity (buffer included) nearest the session × 95.5% |
 | **Efficiency** | Added ÷ Used, for charges of at least 5% and 2 kWh |
-| **Power Curve / Battery Temperature (public)** | Tessie states every 30 s while charging: charger power against battery %, average and peak; pack temperature = middle of the coolest and hottest module |
+| **Charge Curve** | One graph over time from Tessie states every 30 s: charge level, **kW** on DC (Superchargers, or any session above 22 kW) or **A** at home and AC chargers, and the hottest module's temperature. Tiles: Peak Power (with battery %) or Peak Amps, and Peak Temp. No averages. Tap and hold reads all three at a moment |
 
 ---
 
@@ -134,6 +134,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 257 | 8 Dec 2026 | Charge Curve: one graph (charge level, kW on DC / A on home and AC, hottest-module temperature) for every session, Peak tiles only, tap and hold; Supercharger "Session" tile (plug-in to unplug, Tesla); averages removed |
 | 256 | 8 Dec 2026 | Public sessions: Energy (Used from Supercharger meter or Tessie, Added, Efficiency), Power Curve, Battery Temperature. Tesla Fleet sign-in (Menu › Connection › Tesla). Public cost uses Tesla's bill when read. This documentation |
 | 255 | 8 Dec 2026 | Leaner measuring: one HA failure stops the rest, no retry for sessions without readings, power graph in 10 W steps, shared formatters |
 | 254 | 8 Dec 2026 | Charge session page: Tuya meter Used, battery-% Added, Efficiency, Loss, Charge Level with wall power; home cost shared by kWh from the wall |
