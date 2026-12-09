@@ -17,7 +17,7 @@ struct PowerFlowOverlay: View {
     // Wire routes in photo pixels (scenario photos are 1179 px wide), listed in the direction of flow.
     private static let solarWire: [CGPoint] = [.init(x: 630, y: 955), .init(x: 648, y: 990), .init(x: 648, y: 1062)]
     private static let inverterToBox: [CGPoint] = [.init(x: 683.8, y: 1084.6), .init(x: 781.5, y: 1056.7)]
-    private static let boxToHouse: [CGPoint] = [.init(x: 816, y: 1048.3), .init(x: 921, y: 1020.4)]
+    private static let boxToHouse: [CGPoint] = [.init(x: 816, y: 1048.3), .init(x: 928, y: 1018.6)]
     private static let gridToBox: [CGPoint] = [.init(x: 1012, y: 1239.2), .init(x: 800, y: 1161.5), .init(x: 796, y: 1151.5), .init(x: 796, y: 1095)]
     private static let carCable: [CGPoint] = [
         .init(x: 325, y: 1012), .init(x: 326, y: 1050), .init(x: 330, y: 1072), .init(x: 337, y: 1092),
@@ -92,10 +92,6 @@ struct PowerFlowOverlay: View {
         s.lineWidth = 5 * k
         ctx.stroke(line(screen(Self.solarLane)), with: .color(Self.pipe), style: s)
         ctx.stroke(line(screen(Self.gridLane)), with: .color(Self.pipe), style: s)
-        // Hide the lit wire baked into the photo between the conduit end and the window frame.
-        s.lineWidth = 11 * k; s.lineCap = .butt
-        ctx.stroke(line(screen([.init(x: 927, y: 1018.8), .init(x: 937, y: 1016.1)])),
-                   with: .color(Color(red: 26 / 255, green: 22 / 255, blue: 19 / 255)), style: s)
         s.lineCap = .round
         if Self.litCable.contains(model.scenario) {
             s.lineWidth = 7.5 * k
