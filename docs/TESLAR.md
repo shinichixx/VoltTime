@@ -140,6 +140,7 @@ All in **Application Support** (private to the app), following Apple's guideline
 |---|---|
 | **Utility Bill** | TNB Domestic ToU / NEM 3.0, monthly AFA and threshold, public holidays off-peak, from the CT clamp's import / export. Home and Vehicle share by grid energy |
 | **Home charging cost** | Vehicle's share of the grid bill + solar instalment × (vehicle's direct solar share + its grid share × export share). Each home session gets a share by **kWh from the wall** (Tuya meter) |
+| **Solar instalment** | Menu › My Products › Home › Solar Instalment (also editable on Home Charging Cost) |
 | **Used (home)** | Tuya meter power between the exact power-on and power-off nearest Tessie's start / end, so preconditioning before or after is left out |
 | **Used (Supercharger)** | Supercharger meter "Energy Delivered" (Tesla Fleet); Tessie's energy used until signed in |
 | **Added** | Battery % gained × usable capacity. Usable = Tessie capacity (buffer included) nearest the session × 95.5% |

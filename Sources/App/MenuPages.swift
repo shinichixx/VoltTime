@@ -400,6 +400,9 @@ struct ProductPage: View {
                     NavigationLink { AutogatePage(car: car) } label: {
                         MenuRow(title: "Autogate", compact: true, product: true) { GateGlyph(size: 22, color: TeslaDark.rowIcon) }
                     }.buttonStyle(.plain)
+                    NavigationLink { SolarInstalmentPage() } label: {
+                        MenuRow(title: "Solar Instalment", compact: true, product: true) { MenuSymbol(name: "banknote", size: 19) }
+                    }.buttonStyle(.plain)
                 }
             }
         }

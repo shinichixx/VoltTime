@@ -744,6 +744,42 @@ struct ChargeCostPage: View {
     }
 }
 
+/// Menu › My Products › Home: the same instalment as on Home Charging Cost.
+struct SolarInstalmentPage: View {
+    @AppStorage(SolarInstalment.amountKey) private var amount = SolarInstalment.defaultAmount
+    @AppStorage(SolarInstalment.lastKey) private var last = SolarInstalment.defaultLast
+    @State private var editing = false
+
+    var body: some View {
+        let running = SolarInstalment.index(Date()) <= last ? SolarInstalment.progress(Date()) : nil
+        ScrollView {
+            ChargeCard {
+                ChargeCardRow(title: "Monthly",
+                              subtitle: running.map { "\(rm(amount * Double($0.day) / Double($0.of))) so far · day \($0.day) of \($0.of)" }
+                                  ?? "Ended",
+                              value: rm(amount))
+                Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5)
+                ChargeCardRow(title: "Last month", subtitle: "Counted up to and including", value: SolarInstalment.label(last))
+            }
+            .padding(.top, 16)
+        }
+        .teslaPage("Solar Instalment", black: true, trailing: AnyView(
+            Button { editing = true } label: {
+                Text("Edit").font(.app(size: 12, weight: .semibold))
+                    .foregroundStyle(Color(red: 62 / 255, green: 130 / 255, blue: 247 / 255))
+                    .frame(minWidth: 44, minHeight: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        ))
+        .sheet(isPresented: $editing) {
+            InstalmentSheet(amount: $amount, last: $last)
+                .presentationDetents([.height(330)])
+                .presentationDragIndicator(.visible)
+        }
+    }
+}
+
 private struct InstalmentSheet: View {
     @Binding var amount: Double
     @Binding var last: Int
