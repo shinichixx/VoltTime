@@ -219,8 +219,11 @@ final class CarModel: ObservableObject {
     @Published var phoneTown: String?
     private func overlay(_ f: CLLocation) {
         guard car.lat != f.coordinate.latitude || car.lon != f.coordinate.longitude else { return }
-        car.lat = f.coordinate.latitude; car.lon = f.coordinate.longitude
-        if f.course >= 0 { car.heading = f.course }
+        // One assignment: setting lat, lon and heading one by one re-entered didSet before lon was updated (endless recursion).
+        var c = car
+        c.lat = f.coordinate.latitude; c.lon = f.coordinate.longitude
+        if f.course >= 0 { c.heading = f.course }
+        car = c
     }
     @Published var health = BatteryHealth()
     @Published var loaded = false
