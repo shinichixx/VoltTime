@@ -591,15 +591,15 @@ struct ChargeCostPage: View {
     @AppStorage(Tariff.revKey) private var tariffRev = 0
     @AppStorage(SolarInstalment.amountKey) private var amount = SolarInstalment.defaultAmount
     @AppStorage(SolarInstalment.lastKey) private var last = SolarInstalment.defaultLast
-    @AppStorage(SolarInstalment.packageKey) private var package = SolarInstalment.defaultPackage
-    @AppStorage(SolarInstalment.finalKey) private var final = SolarInstalment.defaultFinal
+    @AppStorage(SolarInstalment.packageKey) private var pkg = SolarInstalment.defaultPackage
+    @AppStorage(SolarInstalment.finalKey) private var finalPay = SolarInstalment.defaultFinal
     @AppStorage(SolarInstalment.firstKey) private var first = SolarInstalment.defaultFirst
     @State private var editing = false
     @State private var explaining = false
 
     var body: some View {
         let r = ChargeLog.month(log.costOffset)
-        let _ = (tariffRev, amount, last, final, first, package)
+        let _ = (tariffRev, amount, last, finalPay, first, pkg)
         let c = ChargeCost.make(r, energy: energy, log: log)
         VStack(spacing: 0) {
             ChargeMonthSwitcher(offset: $log.costOffset)
@@ -623,7 +623,7 @@ struct ChargeCostPage: View {
             if kind == .total { await log.sync() }
         }
         .sheet(isPresented: $editing) {
-            InstalmentSheet(package: $package, amount: $amount, final: $final, first: $first, last: $last)
+            InstalmentSheet(pkg: $pkg, amount: $amount, finalPay: $finalPay, first: $first, last: $last)
                 .presentationDetents([.height(480)])
                 .presentationDragIndicator(.visible)
         }
@@ -769,27 +769,27 @@ struct ChargeCostPage: View {
 
 /// Menu › My Products › Home: the solar package, its instalments and progress.
 struct SolarInstalmentPage: View {
-    @AppStorage(SolarInstalment.packageKey) private var package = SolarInstalment.defaultPackage
+    @AppStorage(SolarInstalment.packageKey) private var pkg = SolarInstalment.defaultPackage
     @AppStorage(SolarInstalment.amountKey) private var amount = SolarInstalment.defaultAmount
-    @AppStorage(SolarInstalment.finalKey) private var final = SolarInstalment.defaultFinal
+    @AppStorage(SolarInstalment.finalKey) private var finalPay = SolarInstalment.defaultFinal
     @AppStorage(SolarInstalment.firstKey) private var first = SolarInstalment.defaultFirst
     @AppStorage(SolarInstalment.lastKey) private var last = SolarInstalment.defaultLast
     @State private var editing = false
 
     var body: some View {
         let n = SolarInstalment.paidMonths(first: first, last: last)
-        let paid = SolarInstalment.paid(first: first, last: last, monthly: amount, final: final)
+        let paid = SolarInstalment.paid(first: first, last: last, monthly: amount, final: finalPay)
         let running = SolarInstalment.index(Date()) >= first && SolarInstalment.index(Date()) < last ? SolarInstalment.progress(Date()) : nil
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ChargeCard {
-                    ChargeCardRow(title: "Total package", subtitle: "\(n.of) months", value: rm(package))
+                    ChargeCardRow(title: "Total package", subtitle: "\(n.of) months", value: rm(pkg))
                     Rectangle().fill(Color(white: 0.18)).frame(height: 1)
                     ChargeCardRow(title: "Monthly",
                                   subtitle: running.map { "\(rm(amount * Double($0.day) / Double($0.of))) so far · day \($0.day) of \($0.of)" } ?? "Every month but the last",
                                   value: rm(amount))
                     Rectangle().fill(Color(white: 0.18)).frame(height: 1)
-                    ChargeCardRow(title: "Last payment", subtitle: SolarInstalment.label(last), value: rm(final))
+                    ChargeCardRow(title: "Last payment", subtitle: SolarInstalment.label(last), value: rm(finalPay))
                     Rectangle().fill(Color(white: 0.18)).frame(height: 1)
                     ChargeCardRow(title: "Period", subtitle: "First to last month",
                                   value: SolarInstalment.label(first) + " – " + SolarInstalment.label(last))
@@ -805,20 +805,17 @@ struct SolarInstalmentPage: View {
                             Text("\(Int((Double(n.done) / Double(max(n.of, 1)) * 100).rounded()))%")
                                 .font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
                         }
-                        GeometryReader { g in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color(white: 0.18))
-                                Capsule().fill(Color(red: 0.49, green: 0.82, blue: 0.54))
-                                    .frame(width: g.size.width * Double(n.done) / Double(max(n.of, 1)))
-                            }
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color(white: 0.18)).frame(height: 4)
+                            Capsule().fill(Color(red: 0.49, green: 0.82, blue: 0.54)).frame(height: 4)
+                                .scaleEffect(x: max(min(Double(n.done) / Double(max(n.of, 1)), 1), 0.001), y: 1, anchor: .leading)
                         }
-                        .frame(height: 4)
                     }
                     .padding(14)
                     Rectangle().fill(Color(white: 0.18)).frame(height: 1)
                     ChargeCardRow(title: "Paid", subtitle: "Months counted so far", value: rm(paid))
                     Rectangle().fill(Color(white: 0.18)).frame(height: 1)
-                    ChargeCardRow(title: "Remaining", subtitle: "Package − paid", value: rm(max(package - paid, 0)))
+                    ChargeCardRow(title: "Remaining", subtitle: "Package − paid", value: rm(max(pkg - paid, 0)))
                 }
             }
         }
@@ -832,7 +829,7 @@ struct SolarInstalmentPage: View {
             .buttonStyle(.plain)
         ))
         .sheet(isPresented: $editing) {
-            InstalmentSheet(package: $package, amount: $amount, final: $final, first: $first, last: $last)
+            InstalmentSheet(pkg: $pkg, amount: $amount, finalPay: $finalPay, first: $first, last: $last)
                 .presentationDetents([.height(480)])
                 .presentationDragIndicator(.visible)
         }
@@ -840,9 +837,9 @@ struct SolarInstalmentPage: View {
 }
 
 private struct InstalmentSheet: View {
-    @Binding var package: Double
+    @Binding var pkg: Double
     @Binding var amount: Double
-    @Binding var final: Double
+    @Binding var finalPay: Double
     @Binding var first: Int
     @Binding var last: Int
     @Environment(\.dismiss) private var dismiss
@@ -883,7 +880,7 @@ private struct InstalmentSheet: View {
             months("Last month", $last)
             Button {
                 focus = nil
-                DispatchQueue.main.async { package = max(pack, 0); amount = max(value, 0); final = max(end, 0); dismiss() }
+                DispatchQueue.main.async { pkg = max(pack, 0); amount = max(value, 0); finalPay = max(end, 0); dismiss() }
             } label: {
                 Text("Done").font(.app(size: 15, weight: .semibold)).foregroundStyle(.white)
                     .frame(maxWidth: .infinity).frame(height: 46)
@@ -894,6 +891,6 @@ private struct InstalmentSheet: View {
         }
         .padding(.horizontal, 24)
         .background(TeslaDark.bg.ignoresSafeArea())
-        .onAppear { pack = package; value = amount; end = final }
+        .onAppear { pack = pkg; value = amount; end = finalPay }
     }
 }
