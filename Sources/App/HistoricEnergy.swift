@@ -24,7 +24,8 @@ enum HistoricEnergy {
             for item in s.split(separator: ";") {
                 let p = item.split(separator: " ")
                 guard p.count == 4, let pv = Double(p[1]), let i = Double(p[2]), let e = Double(p[3]) else { continue }
-                out["\(month)-\(p[0])"] = EnergyFlow.step(solar: pv, imp: i, exp: e, car: 0)
+                let key = "\(month)-\(p[0])"
+                out[key] = WallConnector.daily(EnergyFlow.step(solar: pv, imp: i, exp: e, car: 0), key)
             }
         }
         return out
@@ -34,4 +35,111 @@ enum HistoricEnergy {
     static var firstDate: Date? { firstKey.flatMap { EnergyStore.keyFormatter.date(from: $0) } }
     /// Days before this one come from FusionSolar (when Home Assistant has nothing for them).
     static let endKey = "2026-09-01"
+}
+
+/// Home charging sessions from the Tesla Wall Connector (Tesla app export, 15 Aug – 5 Dec 2026): start, minutes, kWh.
+/// They fill the Vehicle share of days with no vehicle energy recorded: the Tuya meter only reached Home Assistant in
+/// late September 2026. A day the meter recorded is never touched.
+@MainActor
+enum WallConnector {
+    private static let raw: String =
+        "2026-08-15T22:33 458.1 37.0;2026-08-16T19:47 60.0 1.1;2026-08-21T22:05 22.4 0.4;2026-08-21T22:44 991.9 39.0;" +
+        "2026-08-22T15:39 160.8 7.2;2026-08-22T20:29 95.1 3.4;2026-08-24T22:06 3.0 0.1;2026-08-25T11:37 141.1 3.6;" +
+        "2026-08-25T15:42 92.3 2.9;2026-08-25T17:45 342.8 26.8;2026-08-27T15:07 73.3 3.9;2026-08-27T20:05 7.1 0.2;" +
+        "2026-09-01T00:01 383.9 36.8;2026-09-01T21:45 355.3 23.5;2026-09-02T22:14 29.4 0.6;2026-09-02T22:45 169.8 3.4;" +
+        "2026-09-03T06:32 39.2 1.5;2026-09-05T09:01 134.4 6.2;2026-09-05T12:18 55.1 3.8;2026-09-05T19:57 225.4 4.8;" +
+        "2026-09-06T18:53 322.0 37.6;2026-09-07T18:43 388.5 23.5;2026-09-09T00:01 319.1 39.1;2026-09-09T22:42 333.4 42.6;" +
+        "2026-09-10T17:10 4.9 0.2;2026-09-11T12:20 246.4 6.9;2026-09-11T19:05 0.2 0;2026-09-12T12:06 385.6 16.4;" +
+        "2026-09-13T19:20 263.6 33.2;2026-09-14T21:30 972.6 45.8;2026-09-18T08:16 4.0 0.1;2026-09-18T09:07 139.0 4.2;" +
+        "2026-09-18T12:09 67.7 1.6;2026-09-18T15:57 830.6 37.9;2026-09-21T09:06 28.2 1.0;2026-09-21T09:36 16.1 1.0;" +
+        "2026-09-21T09:52 102.8 6.9;2026-09-21T13:49 96.5 6.0;2026-09-22T07:12 4.7 0.1;2026-09-22T08:36 5.3 0.2;" +
+        "2026-09-22T11:36 2.1 0.1;2026-09-22T12:06 206.2 12.1;2026-09-22T17:19 0.4 0;2026-09-23T07:05 13.9 0.2;" +
+        "2026-09-23T19:23 308.9 39.2;2026-09-24T22:02 21.4 0.3;2026-09-25T09:53 251.8 14.1;2026-09-25T14:51 494.4 28.1;" +
+        "2026-09-27T18:16 63.6 7.5;2026-09-28T18:44 294.2 37.0;2026-09-30T00:59 189.5 23.0;2026-09-30T18:28 439.1 51.0;" +
+        "2026-10-01T09:42 15.7 0.3;2026-10-03T19:52 473.0 28.6;2026-10-05T08:16 50.0 1.3;2026-10-05T14:58 362.9 32.6;" +
+        "2026-10-06T19:33 212.7 26.0;2026-10-07T18:25 241.6 29.8;2026-10-09T09:00 0.9 0.1;2026-10-09T09:30 115.2 3.7;" +
+        "2026-10-09T12:09 215.4 10.3;2026-10-09T22:12 30.4 0.2;2026-10-10T08:59 15.5 0.5;2026-10-10T09:56 371.2 25.3;" +
+        "2026-10-11T18:47 149.8 18.8;2026-10-12T18:54 289.6 36.3;2026-10-13T18:19 284.6 35.4;2026-10-14T20:53 504.2 62.0;" +
+        "2026-10-15T15:06 251.3 32.3;2026-10-16T17:36 560.9 41.3;2026-10-18T19:52 156.0 19.0;2026-10-19T09:09 185.7 6.6;" +
+        "2026-10-19T14:31 154.2 6.7;2026-10-20T18:31 10.6 0.4;2026-10-21T19:06 408.5 52.3;2026-10-22T18:11 220.8 10.6;" +
+        "2026-10-24T00:19 297.8 37.9;2026-10-24T15:01 221.4 23.2;2026-10-26T01:14 164.2 21.1;2026-10-26T19:58 1.7 0;" +
+        "2026-10-27T01:14 303.5 38.8;2026-10-28T01:14 198.0 26.1;2026-10-28T16:38 805.4 45.1;2026-11-02T18:55 3.5 0.3;" +
+        "2026-11-03T01:14 240.4 30.2;2026-11-03T19:39 16.6 0.5;2026-11-04T08:36 503.9 30.6;2026-11-05T00:15 0.3 0;" +
+        "2026-11-05T00:51 13.9 0.3;2026-11-05T08:20 476.0 26.3;2026-11-06T00:14 36.6 1.7;2026-11-06T12:10 222.4 10.7;" +
+        "2026-11-07T00:14 21.3 0.5;2026-11-07T11:43 225.3 11.7;2026-11-07T17:26 23.4 0.4;2026-11-08T12:24 220.7 12.8;" +
+        "2026-11-10T00:14 212.5 26.9;2026-11-10T22:13 202.7 25.7;2026-11-12T00:26 408.2 51.0;2026-11-12T14:07 302.6 38.6;" +
+        "2026-11-13T17:24 344.6 42.9;2026-11-14T11:37 286.8 15.3;2026-11-15T07:04 8.2 0.1;2026-11-15T14:25 86.3 2.5;" +
+        "2026-11-17T01:47 260.1 32.7;2026-11-18T02:39 207.1 26.3;2026-11-19T00:16 407.6 50.9;2026-11-19T14:58 188.4 25.1;" +
+        "2026-11-21T22:39 444.7 50.2;2026-11-24T03:31 146.6 19.0;2026-11-25T01:07 299.0 38.9;2026-11-26T03:36 157.3 19.5;" +
+        "2026-11-26T16:21 109.2 3.2;2026-11-27T08:19 127.6 6.3;2026-11-27T13:00 210.2 8.2;2026-11-28T08:02 8.9 0.2;" +
+        "2026-11-28T08:55 523.6 22.7;2026-11-29T13:21 145.5 6.9;2026-12-01T07:05 12.6 0.3;2026-12-02T03:04 191.8 23.5;" +
+        "2026-12-03T02:31 226.2 27.5;2026-12-04T07:04 384.7 18.0;2026-12-05T01:43 389.8 46.8;"
+
+    /// Each day's charging as minute spans: (from minute, to minute, kWh), sessions split at midnight.
+    static let byDay: [String: [(from: Double, to: Double, kWh: Double)]] = {
+        var out: [String: [(from: Double, to: Double, kWh: Double)]] = [:]
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Asia/Kuala_Lumpur")
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        let cal = Calendar.current
+        for item in raw.split(separator: ";") {
+            let p = item.split(separator: " ")
+            guard p.count == 3, let start = f.date(from: String(p[0])), let mins = Double(p[1]), let kWh = Double(p[2]), kWh > 0 else { continue }
+            let end = start.addingTimeInterval(max(mins, 1) * 60)
+            var d = cal.startOfDay(for: start)
+            while d < end {
+                guard let next = cal.date(byAdding: .day, value: 1, to: d) else { break }
+                let a = max(start, d), b = min(end, next)
+                if b > a {
+                    let share = kWh * b.timeIntervalSince(a) / end.timeIntervalSince(start)
+                    out[EnergyStore.keyFormatter.string(from: d), default: []]
+                        .append((a.timeIntervalSince(d) / 60, b.timeIntervalSince(d) / 60, share))
+                }
+                d = next
+            }
+        }
+        return out
+    }()
+
+    /// The day's curve with the sessions spread over the slots they ran in, when the day has no vehicle energy.
+    /// Never more than the day's whole use (solar + import − export).
+    static func patched(_ c: DayCurve, _ key: String) -> DayCurve {
+        guard let parts = byDay[key], c.car.reduce(0, +) < 0.1 else { return c }
+        var out = c
+        let m = Double(c.minutes)
+        for p in parts {
+            let perMin = p.kWh / max(p.to - p.from, 1)
+            for i in 0..<c.count {
+                let ov = min(Double(i + 1) * m, p.to) - max(Double(i) * m, p.from)
+                if ov > 0 { out.car[i] += Float(perMin * ov) }
+            }
+        }
+        let use = Double(c.solar.reduce(0, +) + c.imp.reduce(0, +) - c.exp.reduce(0, +))
+        let car = Double(out.car.reduce(0, +))
+        if car > use, car > 0 {
+            let k = Float(max(use, 0) / car)
+            out.car = out.car.map { $0 * k }
+        }
+        return out
+    }
+
+    /// A FusionSolar day (totals only): the sessions' kWh as Vehicle; the part between 7 am and 7 pm counts as solar.
+    static func daily(_ f: EnergyFlow, _ key: String) -> EnergyFlow {
+        guard let parts = byDay[key] else { return f }
+        let total = parts.reduce(0.0) { $0 + $1.kWh }
+        let day = parts.reduce(0.0) { s, p in
+            let ov = min(p.to, 1140) - max(p.from, 420)
+            return s + (ov > 0 ? p.kWh * ov / max(p.to - p.from, 1) : 0)
+        }
+        let use = max(f.solar + f.imp - f.exp, 0)
+        let car = min(total, use)
+        guard car > 0 else { return f }
+        let solarUsed = max(f.solar - f.exp, 0)
+        let carSolar = min(total > 0 ? day * car / total : 0, solarUsed)
+        let house = max(use - car, 0)
+        let homeSolar = min(house, max(solarUsed - carSolar, 0))
+        return EnergyFlow(solar: f.solar, imp: f.imp, exp: f.exp, car: car, carSolar: carSolar,
+                          homeSolar: homeSolar, homeGrid: max(house - homeSolar, 0))
+    }
 }

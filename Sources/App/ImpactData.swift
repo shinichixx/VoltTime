@@ -78,13 +78,14 @@ struct StoreFile: Codable {
 final class EnergyStore: ObservableObject {
     /// Past days (saved) plus today (memory only, refreshed).
     @Published private(set) var curves: [String: DayCurve] = [:] {
-        didSet { numberCache = [:]; forecastCache = [:]; liveDays = [:]; billCache = [:] }
+        didSet { numberCache = [:]; forecastCache = [:]; liveDays = [:]; billCache = [:]; patchedCache = [:] }
     }
     // Worked-out figures, kept only until the saved energy changes.
     var numberCache: [String: ImpactNumbers] = [:]
     var forecastCache: [String: ForecastNumbers] = [:]
     var liveDays: [String: DayValue] = [:]       // today
     var billCache: [String: BillUse] = [:]       // a day's peak / off-peak import and export
+    var patchedCache: [String: DayCurve] = [:]   // a day with Wall Connector sessions filled in
     @Published private(set) var firstDay: Date?
     @Published var loading = false
     @Published var message: String?
@@ -148,7 +149,15 @@ final class EnergyStore: ObservableObject {
 
     // MARK: Reading
 
-    func curve(_ day: Date) -> DayCurve? { curves[key(day)] }
+    /// A day's curve; days without vehicle energy get the Wall Connector sessions (WallConnector.patched).
+    func curve(_ day: Date) -> DayCurve? {
+        let k = key(day)
+        if let c = patchedCache[k] { return c }
+        guard let c = curves[k] else { return nil }
+        let p = WallConnector.patched(c, k)
+        patchedCache[k] = p
+        return p
+    }
 
     /// The first day with energy: FusionSolar's built-in days or Home Assistant's, whichever is earlier.
     var startDay: Date? {
@@ -159,7 +168,7 @@ final class EnergyStore: ObservableObject {
     func flow(_ day: Date) -> EnergyFlow? {
         let k = key(day)
         if let f = flowCache[k] { return f }
-        guard let c = curves[k] else { return HistoricEnergy.days[k] }
+        guard let c = curve(day) else { return HistoricEnergy.days[k] }
         let f = c.total
         flowCache[k] = f
         return f
