@@ -138,7 +138,7 @@ struct EnergyView: View {
     private var period: ImpactPeriod { ImpactPeriod(stored: periodRaw) ?? .day }
     private var comp: EnergyComponent { EnergyComponent(rawValue: compRaw) ?? .all }
 
-    private var range: PeriodRange { PeriodRange.make(period, offset: offset, firstDay: store.firstDay, stored: periodRaw) }
+    private var range: PeriodRange { PeriodRange.make(period, offset: offset, firstDay: store.startDay, stored: periodRaw) }
     private var cover: Coverage { store.coverage(range) }
     /// Nothing recorded at all: show "–", not 0 (which would look like a real reading).
     private var noData: Bool { cover.have == 0 && !store.loading }
@@ -161,7 +161,7 @@ struct EnergyView: View {
         var on = link.visible
         if !on.contains(offset) || on.count > 2 { on = offset...offset }
         let all = on.map { o in
-            graph(PeriodRange.make(period, offset: o, firstDay: store.firstDay, stored: periodRaw), o, scale: nil).ownScale
+            graph(PeriodRange.make(period, offset: o, firstDay: store.startDay, stored: periodRaw), o, scale: nil).ownScale
         }
         if all.count == 1 { return all[0] }
         return EnergyScale(lo: all.map(\.domain.lowerBound).min() ?? 0, hi: all.map(\.domain.upperBound).max() ?? 0)
@@ -176,7 +176,7 @@ struct EnergyView: View {
                 titleRow.padding(.horizontal, 20)
                 header(t)
                     .padding(.horizontal, 20)
-                    PeriodPager(period: period, stored: periodRaw, firstDay: store.firstDay, offset: $offset,
+                    PeriodPager(period: period, stored: periodRaw, firstDay: store.startDay, offset: $offset,
                                 held: selection != nil, link: link) { o, r in
                         graph(r, o, scale: shared)
                             .frame(height: 248)
@@ -216,7 +216,7 @@ struct EnergyView: View {
                         if comp == .vehicle {
                             // Battery % in front of the charge limit, edge to edge (Tesla app).
                             ChargeLevelGraph(vehicle: vehicle, period: period, range: range,
-                                             offset: $offset, stored: periodRaw, firstDay: store.firstDay, link: link,
+                                             offset: $offset, stored: periodRaw, firstDay: store.startDay, link: link,
                                              between: link.visible.count > 1,
                                              onHold: { chargeHold = $0 }, selection: $selection)
                             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.top, 16)
@@ -325,7 +325,7 @@ struct EnergyView: View {
             Text(headerLabel).font(.app(size: 17, weight: .semibold))
             if store.loading && selection == nil { ProgressView().tint(.white).scaleEffect(0.6) }
             Spacer()
-            PeriodMenu(periodRaw: $periodRaw, offset: $offset, boxed: true, firstDay: store.firstDay)
+            PeriodMenu(periodRaw: $periodRaw, offset: $offset, boxed: true, firstDay: store.startDay)
                 .opacity(selection == nil ? 1 : 0)
                 .allowsHitTesting(selection == nil)
         }

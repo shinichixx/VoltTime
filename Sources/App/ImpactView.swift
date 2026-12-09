@@ -43,7 +43,7 @@ struct ImpactView: View {
 
     var body: some View {
         let _ = tariffRev   // redraw when a rate changes
-        let r = PeriodRange.make(period, offset: offset, firstDay: model.firstDay, stored: periodRaw)
+        let r = PeriodRange.make(period, offset: offset, firstDay: model.startDay, stored: periodRaw)
         let n = model.impactNumbers(period, r)   // worked out once, kept until the data or rates change
         let cover = n.coverage
         ScrollView {
@@ -60,7 +60,7 @@ struct ImpactView: View {
                         Text(note).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
                     }
-                    PeriodPager(period: period, stored: periodRaw, firstDay: model.firstDay, offset: $offset) { o, pr in
+                    PeriodPager(period: period, stored: periodRaw, firstDay: model.startDay, offset: $offset) { o, pr in
                         cards(pr)
                             .padding(.horizontal, 16)
                             .fixedSize(horizontal: false, vertical: true)
@@ -90,7 +90,7 @@ struct ImpactView: View {
             HStack {
                 Text(r.label).font(.app(size: 17, weight: .semibold))
                 Spacer()
-                PeriodMenu(periodRaw: $periodRaw, offset: $offset, boxed: true, firstDay: model.firstDay)
+                PeriodMenu(periodRaw: $periodRaw, offset: $offset, boxed: true, firstDay: model.startDay)
             }
             .padding(.horizontal, 20)
             .padding(.top, 6)
@@ -288,7 +288,7 @@ struct ImpactView: View {
             Color.clear.frame(height: 0).infoSheet($showValueInfo, title: "Energy Value",
                 text: "= TNB bill without solar − TNB bill with solar.\nSame maths as Utility Bill (AFA, threshold, incentive, taxes, NEM: peak import offset first).")
             divider().padding(.top, 16)
-            NavigationLink { UtilityRatePlanPage(firstDay: model.firstDay) } label: {
+            NavigationLink { UtilityRatePlanPage(firstDay: model.startDay) } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Estimate based on")

@@ -224,8 +224,33 @@ extension EnergyStore {
 
     /// RM saved: the Utility Bill's "Savings from solar" (home, vehicle and grid export together).
     private func saved(_ period: ImpactPeriod, _ r: PeriodRange) -> Double {
-        let s = billSummary(period, r)
-        return s.homeSaved + s.carSaved + s.bill.credit
+        // Before September 2026 (General tariff, FusionSolar days): Solar Payback's month saving, shared by solar.
+        guard let cut = Self.keyFormatter.date(from: HistoricEnergy.endKey) else { return 0 }
+        var v = r.start < cut ? generalSaved(from: r.start, to: min(r.end, cut)) : 0
+        if r.end > cut {
+            let tou = r.start < cut ? PeriodRange(start: cut, end: r.end, label: r.label) : r
+            let s = billSummary(period, tou)
+            v += s.homeSaved + s.carSaved + s.bill.credit
+        }
+        return v
+    }
+
+    /// General-tariff months: each day gets its month's saving (bill without solar − bill paid) by its solar share.
+    private func generalSaved(from start: Date, to end: Date) -> Double {
+        let cal = Calendar.current
+        let months = Dictionary(payback().months.filter { !$0.running }.map { (Tariff.month($0.month), $0.saved) }) { a, _ in a }
+        var total = 0.0
+        var m = cal.dateInterval(of: .month, for: start)?.start ?? start
+        while m < end {
+            guard let iv = cal.dateInterval(of: .month, for: m) else { break }
+            if let rm = months[Tariff.month(m)] {
+                let monthSolar = flowTotal(from: iv.start, to: iv.end).solar
+                let part = flowTotal(from: max(start, iv.start), to: min(end, iv.end)).solar
+                if monthSolar > 0 { total += rm * part / monthSolar }
+            }
+            m = iv.end
+        }
+        return total
     }
 
     /// One day's share of its month's bills.
@@ -408,7 +433,7 @@ extension EnergyStore {
     /// Added up once per period; redrawing the page (scrolling to a card, a tab, an (i)) reuses it.
     func impactNumbers(_ period: ImpactPeriod, _ r: PeriodRange) -> ImpactNumbers {
         let today = Self.keyFormatter.string(from: Date())
-        let k = "\(period.rawValue)|\(r.start.timeIntervalSince1970)|\(r.end.timeIntervalSince1970)|\(Tariff.stamp)|\(today)"
+        let k = "\(period.rawValue)|\(r.start.timeIntervalSince1970)|\(r.end.timeIntervalSince1970)|\(Tariff.stamp)|\(today)|\(UserDefaults.standard.integer(forKey: Tariff.revKey))"
         if let n = numberCache[k] { return n }
         let n = ImpactNumbers(total: total(from: r.start, to: r.end), coverage: coverage(r),
                               tou: touSplit(from: r.start, to: r.end), bars: valueBars(period, r))

@@ -150,10 +150,16 @@ final class EnergyStore: ObservableObject {
 
     func curve(_ day: Date) -> DayCurve? { curves[key(day)] }
 
+    /// The first day with energy: FusionSolar's built-in days or Home Assistant's, whichever is earlier.
+    var startDay: Date? {
+        guard let h = HistoricEnergy.firstDate else { return firstDay }
+        return min(h, firstDay ?? h)
+    }
+
     func flow(_ day: Date) -> EnergyFlow? {
         let k = key(day)
         if let f = flowCache[k] { return f }
-        guard let c = curves[k] else { return nil }
+        guard let c = curves[k] else { return HistoricEnergy.days[k] }
         let f = c.total
         flowCache[k] = f
         return f
@@ -179,7 +185,7 @@ final class EnergyStore: ObservableObject {
         var d = cal.startOfDay(for: r.start)
         while d < end {
             days += 1
-            if curve(d) != nil { have += 1 }
+            if flow(d) != nil { have += 1 }
             guard let n = cal.date(byAdding: .day, value: 1, to: d) else { break }
             d = n
         }
