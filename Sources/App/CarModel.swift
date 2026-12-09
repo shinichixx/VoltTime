@@ -967,7 +967,7 @@ final class CarModel: ObservableObject {
         onFix(l)
         if let a = lastTownAt, l.distance(from: a) < 1000 { return }
         lastTownAt = l
-        geocoder.reverseGeocodeLocation(l) { [weak self] p, _ in
+        geocoder.reverseGeocodeLocation(l) { @Sendable [weak self] p, _ in
             let t = p?.first.flatMap { $0.locality ?? $0.subAdministrativeArea }
             Task { @MainActor in if let t, self?.on == true { self?.onTown(t) } }
         }
