@@ -195,7 +195,11 @@ struct SolarPaybackCard: View {
             }
             NavigationLink { SolarPaybackPage(model: model) } label: { content(p) }
                 .buttonStyle(.plain)
-            Color.clear.frame(height: 0).infoSheet($showInfo, title: "Solar Payback", text: PaybackText.info)
+            Color.clear.frame(height: 0).sheet(isPresented: $showInfo) {
+                PaybackInfoSheet(model: model)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -244,19 +248,6 @@ struct SolarPaybackCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-}
-
-enum PaybackText {
-    static let info = """
-    Saving each month = TNB bill without solar − TNB bill paid.
-    Without solar: all the home and vehicle use from the grid, nothing exported, with that month's AFA, threshold, \
-    efficiency incentive, taxes and the higher rate above 1,500 kWh.
-    Bill paid: the TNB bill from Utility Bill Calibration when entered, else the app's estimate. A NEM credit is used \
-    by later months of the same year and lost on 31 December.
-    Payback: the package price still to recover ÷ the average saving of the last 12 months, so it moves with AFA, \
-    use and charging. Return / year = that saving × 12 ÷ the package price.
-    Dec 2025 – Aug 2026 (General tariff, before Home Assistant) come from the TNB bills and FusionSolar.
-    """
 }
 
 /// Tap the card: totals, instalment and every month.
@@ -506,5 +497,231 @@ struct GeneralMonthCard: View {
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
         .contentShape(Rectangle())
+    }
+}
+
+/// Solar Payback's (i): a bottom sheet with small cards and live figures.
+struct PaybackInfoSheet: View {
+    @ObservedObject var model: EnergyStore
+    @Environment(\.dismiss) private var dismiss
+
+    private let section = Color(red: 0.165, green: 0.169, blue: 0.180)
+    private let inner = Color(red: 0.125, green: 0.129, blue: 0.141)
+    private let chip = Color(red: 0.212, green: 0.216, blue: 0.231)
+    private let grey = Color(red: 161 / 255, green: 161 / 255, blue: 166 / 255)
+    private let amber = Color(red: 1, green: 0.8, blue: 0.2)
+    private let blue = Color(red: 90 / 255, green: 160 / 255, blue: 1)
+
+    var body: some View {
+        let p = model.payback()
+        let last = p.months.last { !$0.running }
+        VStack(spacing: 0) {
+            HStack {
+                Text("Solar Payback").font(.app(size: 19, weight: .semibold)).foregroundStyle(.white)
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 28, height: 28).background(Circle().fill(Color(white: 0.24)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+            }
+            .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 8)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("How much of the \(Payback.money(p.price)) package your solar has earned back on the TNB bill.")
+                        .font(.app(size: 13)).foregroundStyle(grey).lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
+                    card("Saving each month", "equal", paybackGreen, tintBg: true) { equation(last) }
+                    card("Bill without solar", "bolt.fill", .white) {
+                        Text("The same month, as if every kWh came from TNB.").font(.app(size: 12.5)).foregroundStyle(grey)
+                        VStack(alignment: .leading, spacing: 6) {
+                            chips(["Home + vehicle from grid", "Nothing exported"])
+                            chips(["Month's AFA & threshold", "Efficiency incentive"])
+                            chips(["Service tax · KWTBB", "Higher rate above 1,500 kWh"])
+                        }
+                        .padding(.top, 4)
+                    }
+                    card("Bill paid", "doc.text", .white) {
+                        tagRow("TNB", "From your bill in Utility Bill Calibration", estimate: false)
+                        tagRow("Est.", "The app's estimate until the bill is entered", estimate: true)
+                    }
+                    card("NEM credit", "circle.circle", blue, tintBg: true) {
+                        Text("A month's extra credit pays later bills in the same year. What's left on 31 December is lost.")
+                            .font(.app(size: 12.5)).foregroundStyle(grey).fixedSize(horizontal: false, vertical: true)
+                        timeline.padding(.top, 6)
+                    }
+                    card("Payback date", "timer", paybackGreen, tintBg: true) { paybackCalc(p) }
+                    card("Return / year", "percent", .white) {
+                        HStack {
+                            Text(p.perMonth.map { "\(Payback.money($0)) × 12 ÷ \(Payback.money(p.price))" } ?? "After the first full month")
+                                .font(.app(size: 12.5))
+                            Spacer()
+                            Text(p.perYear.map(Payback.pct) ?? "–").font(.app(size: 14, weight: .semibold)).foregroundStyle(paybackGreen)
+                        }
+                        .padding(10).background(RoundedRectangle(cornerRadius: 10).fill(inner))
+                    }
+                    card("Where the figures come from", "sun.max.fill", amber, tintBg: true) {
+                        HStack(alignment: .top, spacing: 8) {
+                            source("Dec 2025 – Aug 2026", "TNB bills + FusionSolar", "General tariff")
+                            source("From Sep 2026", "Home Assistant + TNB bills", "ToU tariff")
+                        }
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 28)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .presentationBackground(Color(red: 0.125, green: 0.129, blue: 0.141))
+        .preferredColorScheme(.dark)
+    }
+
+    // MARK: Parts
+
+    private func card<C: View>(_ title: String, _ icon: String, _ tint: Color, tintBg: Bool = false,
+                               @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 9) {
+                Image(systemName: icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(tint)
+                    .frame(width: 26, height: 26)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(tintBg ? tint.opacity(0.16) : Color(white: 0.23)))
+                Text(title).font(.app(size: 14, weight: .semibold))
+            }
+            content()
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(section))
+    }
+
+    private func equation(_ m: PaybackMonth?) -> some View {
+        Group {
+            if let m, m.without > 0 {
+                let top = max(m.without, m.paid, m.saved, 1)
+                VStack(spacing: 8) {
+                    HStack(alignment: .bottom, spacing: 0) {
+                        column(m.without, top, "Bill without\nsolar", Color(white: 0.36), .white)
+                        sign("−")
+                        column(m.paid, top, "Bill\npaid", Color(white: 0.56), .white)
+                        sign("=")
+                        column(m.saved, top, "Saved\n", paybackGreen, paybackGreen)
+                    }
+                    Text(Payback.monthName(m.month)).font(.app(size: 11)).foregroundStyle(grey)
+                }
+                .padding(.top, 6)
+            } else {
+                Text("Shown after the first full month.").font(.app(size: 12.5)).foregroundStyle(grey)
+            }
+        }
+    }
+
+    private func column(_ v: Double, _ top: Double, _ label: String, _ fill: Color, _ valueColour: Color) -> some View {
+        VStack(spacing: 5) {
+            UnevenRoundedRectangle(topLeadingRadius: 7, bottomLeadingRadius: 3, bottomTrailingRadius: 3, topTrailingRadius: 7)
+                .fill(fill)
+                .frame(width: 44, height: max(6, 84 * CGFloat(max(v, 0) / top)))
+            Text(label).font(.app(size: 10.5)).foregroundStyle(TeslaDark.rowLabel).multilineTextAlignment(.center)
+                .lineLimit(2).fixedSize()
+            Text(Payback.money(v)).font(.app(size: 13, weight: .semibold)).foregroundStyle(valueColour)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func sign(_ s: String) -> some View {
+        Text(s).font(.app(size: 20)).foregroundStyle(TeslaDark.rowLabel).padding(.bottom, 52)
+    }
+
+    private func chips(_ items: [String]) -> some View {
+        HStack(spacing: 6) {
+            ForEach(items, id: \.self) { t in
+                Text(t).font(.app(size: 11)).foregroundStyle(TeslaDark.labelGrey).lineLimit(1)
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(Capsule().fill(chip))
+            }
+        }
+    }
+
+    private func tagRow(_ t: String, _ text: String, estimate: Bool) -> some View {
+        HStack(spacing: 9) {
+            Text(t).font(.app(size: 10))
+                .foregroundStyle(estimate ? amber : Color(white: 0.73))
+                .frame(minWidth: 34).padding(.vertical, 1)
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(estimate ? Color(red: 0.42, green: 0.35, blue: 0.1) : Color(white: 0.33), lineWidth: 1))
+            Text(text).font(.app(size: 12)).foregroundStyle(grey)
+        }
+    }
+
+    private var timeline: some View {
+        GeometryReader { g in
+            let w = g.size.width
+            ZStack(alignment: .topLeading) {
+                Capsule().fill(Color(white: 0.23)).frame(width: w, height: 3).offset(y: 5)
+                Capsule().fill(LinearGradient(colors: [paybackGreen, paybackGreen.opacity(0.35)], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: w * 0.78, height: 3).offset(y: 5)
+                Circle().fill(paybackGreen).frame(width: 13, height: 13)
+                Circle().fill(paybackGreen.opacity(0.7)).frame(width: 13, height: 13).offset(x: w * 0.36)
+                Circle().fill(Color(red: 1, green: 0.42, blue: 0.42)).frame(width: 13, height: 13).offset(x: w - 13)
+                Text("Jan credit").offset(y: 18)
+                Text("used Feb – Apr").offset(x: w * 0.36 - 24, y: 18)
+                Text("lost 31 Dec").frame(width: w, alignment: .trailing).offset(y: 18)
+            }
+            .font(.app(size: 10)).foregroundStyle(TeslaDark.rowLabel)
+        }
+        .frame(height: 34)
+    }
+
+    private func paybackCalc(_ p: PaybackResult) -> some View {
+        let left = max(p.price - p.saved, 0)
+        return VStack(alignment: .leading, spacing: 8) {
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color(white: 0.23))
+                    Capsule().fill(LinearGradient(colors: [Color(red: 47 / 255, green: 184 / 255, blue: 79 / 255), paybackGreen],
+                                                  startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(g.size.width * p.share, p.share > 0 ? 10 : 0))
+                }
+            }
+            .frame(height: 10)
+            HStack {
+                Text("\(Payback.money(p.saved)) saved")
+                Spacer()
+                Text(p.reached ? "Paid back" : "\(Payback.money(left)) to go")
+            }
+            .font(.app(size: 10.5)).foregroundStyle(TeslaDark.rowLabel)
+            VStack(alignment: .leading, spacing: 4) {
+                if p.reached {
+                    Text("Paid back in ") .font(.app(size: 12.5))
+                        + Text(p.paybackMonth.map { Payback.monthName($0, short: true) } ?? "–").font(.app(size: 13, weight: .semibold)).foregroundColor(paybackGreen)
+                } else if let per = p.perMonth, per > 0 {
+                    Text("\(Payback.money(left)) ÷ ").font(.app(size: 12.5))
+                        + Text(Payback.money(per)).font(.app(size: 13, weight: .semibold))
+                        + Text(" / month").font(.app(size: 12.5))
+                    Text("≈ \(Int(ceil(left / per))) months → ").font(.app(size: 12.5)).foregroundColor(grey)
+                        + Text(p.paybackMonth.map { Payback.monthName($0, short: true) } ?? "–").font(.app(size: 13, weight: .semibold)).foregroundColor(paybackGreen)
+                } else {
+                    Text("Shown after the first full month.").font(.app(size: 12.5)).foregroundStyle(grey)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10).background(RoundedRectangle(cornerRadius: 10).fill(inner))
+            if let per = p.perMonth, !p.reached {
+                Text("\(Payback.money(per)) = average saving of the last \(p.counted >= 12 ? "12 months" : "\(p.counted) month\(p.counted == 1 ? "" : "s")"), so the date moves with AFA, use and charging.")
+                    .font(.app(size: 12.5)).foregroundStyle(grey).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func source(_ when: String, _ what: String, _ tariff: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(when).font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
+            Text(what).font(.app(size: 12.5)).fixedSize(horizontal: false, vertical: true)
+            Text(tariff).font(.app(size: 12.5)).foregroundStyle(TeslaDark.rowLabel)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(inner))
     }
 }

@@ -275,10 +275,17 @@ struct ImpactView: View {
 
     // Energy Value: RM saved, bars per hour / day / month.
     private func valueCard(_ r: PeriodRange, _ bars: (values: [Double], labels: [String?])) -> some View {
-        let total = bars.values.reduce(0, +)
+        let dayOnly = period == .day ? model.dayOnlyValue(r.start) : nil
+        let total = dayOnly ?? bars.values.reduce(0, +)
         return card("Energy Value", info: { showValueInfo = true }) {
             Text("Estimated Value").font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 2)
-            ValueBarsView(values: bars.values, labels: bars.labels).padding(.top, 16)
+            if dayOnly != nil {
+                // FusionSolar day: a total only, no hourly bars.
+                Text("No hourly data · before Home Assistant").font(.app(size: 11)).foregroundStyle(TeslaDark.dim)
+                    .frame(maxWidth: .infinity).frame(height: 150).padding(.top, 16)
+            } else {
+                ValueBarsView(values: bars.values, labels: bars.labels).padding(.top, 16)
+            }
             VStack(spacing: 2) {
                 Text(RM.text(total)).font(.app(size: 22, weight: .semibold)).foregroundStyle(Self.green)
                 Text(caption(r)).font(.app(size: 9)).foregroundStyle(TeslaDark.dim)
@@ -292,7 +299,7 @@ struct ImpactView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Estimate based on")
-                        Text("TNB Domestic ToU · NEM 3.0")
+                        Text(model.isGeneralTariff(r) ? "TNB Domestic General · NEM 3.0" : "TNB Domestic ToU · NEM 3.0")
                     }
                     .font(.app(size: 10)).foregroundStyle(TeslaDark.labelGrey)
                     Spacer()

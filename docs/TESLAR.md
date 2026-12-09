@@ -1,6 +1,6 @@
 # Teslar – how the app works
 
-**Current build: 270 · 9 Dec 2026**
+**Current build: 271 · 9 Dec 2026**
 This document is updated with every build. Repo: `shinichixx/VoltTime` (bundle and build ID stay "VoltTime"; the app and the .ipa are named Teslar).
 
 ---
@@ -171,6 +171,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 271 | 9 Dec 2026 | Impact › Day on a FusionSolar day (before Sep 2026): Energy Value shows the day's total with "No hourly data · before Home Assistant" instead of RM 0.00; "TNB Domestic General" shown for periods before Sep 2026; Utility Bill Calibration filled in from the Sep – Nov 2026 TNB bills (meter export, September not used for calibration; entries made in the app win); Solar Payback (i) redesigned: cards with live figures (saving equation, bill without solar, TNB / Est., NEM credit timeline, payback and return maths, data sources) |
 | 270 | 9 Dec 2026 | FusionSolar daily history (Dec 2025 – Aug 2026) built in: Impact (Lifetime, Self-Powered, Energy Value) and Energy Week / Month / Year bars now start 1 Dec 2025; General-tariff months valued as in Solar Payback |
 | 269 | 9 Dec 2026 | Solar Payback: Impact › Lifetime card (paid back %, payback month, return / year, vs instalment) and page with every month's saving since Dec 2025; General-tariff bill maths (self-checked against the Jan and Mar 2026 bills); Dec 2025 – Aug 2026 months from TNB bills / FusionSolar in Utility Bill Calibration; bill AFA rates Dec 2025 – Nov 2026 and the 800 kWh threshold (Sep – Dec 2026) built in |
 | 261 | 9 Dec 2026 | Session page: smoother scrolling (native long-press, curves and cost worked out once, graph thinned and redrawn on its own); Charge Curve edge to edge with legend above; "169 kW · 36%" tile |

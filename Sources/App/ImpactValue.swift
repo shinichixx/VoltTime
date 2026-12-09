@@ -253,6 +253,18 @@ extension EnergyStore {
         return total
     }
 
+    /// A FusionSolar day (before Home Assistant): its value as a total, since it has no hourly figures.
+    func dayOnlyValue(_ day: Date) -> Double? {
+        guard dayValue(day) == nil, HistoricEnergy.days[Self.keyFormatter.string(from: day)] != nil else { return nil }
+        return saved(day: day)
+    }
+
+    /// True when the whole period is before September 2026 (General tariff).
+    func isGeneralTariff(_ r: PeriodRange) -> Bool {
+        guard let cut = Self.keyFormatter.date(from: HistoricEnergy.endKey) else { return false }
+        return r.end <= cut
+    }
+
     /// One day's share of its month's bills.
     private func saved(day: Date) -> Double {
         let cal = Calendar.current

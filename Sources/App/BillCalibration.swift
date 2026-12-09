@@ -15,7 +15,17 @@ struct CalibFactors { var peak = 1.0, off = 1.0, exp = 1.0 }
 enum Calibration {
     static let key = "tariff.calibration"   // ["yyyy-MM": [inPeak, inOff, exPeak, exOff, amount, apply]]
 
-    static var all: [String: [Double]] { UserDefaults.standard.dictionary(forKey: key) as? [String: [Double]] ?? [:] }
+    /// From the TNB bills (Sep – Nov 2026); anything entered in the app wins. Export is the meter's own export
+    /// (the bill's credited kWh less the NEM balance used), split as credited: peak first, the rest off-peak.
+    /// September is not used for calibration: Home Assistant had only just been set up.
+    static let seed: [String: [Double]] = [
+        "2026-09": [173, 1012, 173, 399, 76.35, 0],
+        "2026-10": [160, 1108, 160, 468, 265.80, 1],
+        "2026-11": [173, 920, 173, 280, 335.95, 1]]
+
+    static var all: [String: [Double]] {
+        seed.merging(UserDefaults.standard.dictionary(forKey: key) as? [String: [Double]] ?? [:]) { $1 }
+    }
 
     static func get(_ month: Date) -> CalibMonth? {
         guard let v = all[Tariff.month(month)], v.count == 6 else { return nil }
