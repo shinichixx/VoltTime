@@ -1,6 +1,6 @@
 # Teslar – how the app works
 
-**Current build: 272 · 9 Dec 2026**
+**Current build: 273 · 10 Dec 2026**
 This document is updated with every build. Repo: `shinichixx/VoltTime` (bundle and build ID stay "VoltTime"; the app and the .ipa are named Teslar).
 
 ---
@@ -123,11 +123,11 @@ All in **Application Support** (private to the app), following Apple's guideline
 | `vehicle-history.plist` / `vehicle-today.plist` | Battery % and energy used per 5 min | ~1.4 KB a day | ✔ |
 | `charges-history.json` | Every charge session, drives, capacity readings, home Tuya measurements, Supercharger records, public power curves | < 1 KB per session | ✔ |
 | `battery-history.json` | Battery health and cell balance | small | ✔ |
-| *(built in)* FusionSolar days | Daily solar / import / export, 1 Dec 2025 – 31 Aug 2026 (before Home Assistant); a day Home Assistant has wins. Totals only: no Day curve, no peak / off-peak | in the app | — |
-| *(built in)* Wall Connector sessions | Home charging from the Tesla app export (15 Aug – 5 Dec 2026): start, minutes, kWh. Fill the Vehicle share only on days with no vehicle energy recorded (Tuya meter reached Home Assistant in late Sep 2026) | in the app | — |
+| `history-fusionsolar.json` | FusionSolar daily solar / import / export, 1 Dec 2025 – 31 Aug 2026 (before Home Assistant); a day Home Assistant has wins. Totals only: no Day curve, no peak / off-peak. Restore adds missing days; Re-download History never touches it | ~10 KB | ✔ |
+| `wallconnector-sessions.json` | Wall Connector home sessions from the Tesla app export (from 15 Aug 2026): start, minutes, kWh. Fill the Vehicle share only on days with no vehicle energy recorded (Tuya meter reached Home Assistant in late Sep 2026). Restore adds missing sessions | ~5 KB | ✔ |
 | `solar-forecast.json` | One forecast a day | small | ✔ |
 | `recents.json`, `elevation.json`, `car-state.json` | Location recents, trip elevation, last car state | small | rebuildable |
-| Settings (`tariff.`, `home.`, `car.`, `profile.`, `gridPeaks.`…) | Rate plan, AFA (bill rates from Dec 2025 built in), General-tariff months (`tariff.generalMonths`), holidays, destinations, tyre log, grid current peaks… | small | ✔ |
+| Settings (`tariff.`, `home.`, `car.`, `profile.`, `gridPeaks.`…) | Rate plan, AFA (bill rates from Dec 2025), General-tariff months (`tariff.generalMonths`), bill calibration, holidays, destinations, tyre log, grid current peaks… | small | ✔ |
 | **Keychain** | Tessie, Home Assistant, Open Charge Map, Tesla Fleet credentials | — | ✘ never |
 
 **Backup:** one compressed file saved to iCloud Drive (weekly reminder). On the phone: one compressed snapshot a day (last 3) and one before every restore, in `Application Support/Snapshots`, excluded from iCloud backup.
@@ -173,6 +173,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 273 | 10 Dec 2026 | Imported history is now your own data: FusionSolar days and Wall Connector sessions copied once into `history-fusionsolar.json` / `wallconnector-sessions.json`, and the bills' AFA, thresholds, General-tariff months and Sep – Nov calibration into the saved settings — all in backups and restored with them (missing entries only). The built-in copy is used only to fill gaps and goes in a later build |
 | 272 | 9 Dec 2026 | Vehicle share from 15 Aug 2026: Wall Connector sessions built in and used on days the Tuya meter has nothing (late Aug – Sep), so house use = total − Wall Connector; Energy, Utility Bill Home / Vehicle share, Home Charging Cost and Vehicle on Solar follow |
 | 271 | 9 Dec 2026 | Impact › Day on a FusionSolar day (before Sep 2026): Energy Value shows the day's total with "No hourly data · before Home Assistant" instead of RM 0.00; "TNB Domestic General" shown for periods before Sep 2026; Utility Bill Calibration filled in from the Sep – Nov 2026 TNB bills (meter export, September not used for calibration; entries made in the app win); Solar Payback (i) redesigned: cards with live figures (saving equation, bill without solar, TNB / Est., NEM credit timeline, payback and return maths, data sources) |
 | 270 | 9 Dec 2026 | FusionSolar daily history (Dec 2025 – Aug 2026) built in: Impact (Lifetime, Self-Powered, Energy Value) and Energy Week / Month / Year bars now start 1 Dec 2025; General-tariff months valued as in Solar Payback |

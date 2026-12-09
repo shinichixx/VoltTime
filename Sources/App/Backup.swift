@@ -48,6 +48,8 @@ struct BackupContents {
     var forecast: Data? = nil             // solar-forecast.json
     var vehicle: Data? = nil              // vehicle-history.plist (Charge Level and the car's use)
     var charges: Data? = nil              // charges-history.json (charges and drives)
+    var fusion: Data? = nil               // history-fusionsolar.json (FusionSolar daily totals)
+    var sessions: Data? = nil             // wallconnector-sessions.json (Wall Connector home sessions)
 }
 
 enum VoltArchive {
@@ -81,6 +83,10 @@ enum VoltArchive {
         }
         if fm.fileExists(atPath: ChargeLog.file.path) {
             try fm.copyItem(at: ChargeLog.file, to: stage.appendingPathComponent("charges-history.json"))
+        }
+        for name in ["history-fusionsolar.json", "wallconnector-sessions.json"] {   // imported history
+            let src = AppData.support.appendingPathComponent(name)
+            if fm.fileExists(atPath: src.path) { try fm.copyItem(at: src, to: stage.appendingPathComponent(name)) }
         }
         for name in ["car.png", "car-charging.png", ProfileStore.photoName] where includePhotos {
             let src = CarArt.folder.appendingPathComponent(name)
@@ -137,8 +143,11 @@ enum VoltArchive {
         let forecast = try? Data(contentsOf: dest.appendingPathComponent("solar-forecast.json"))
         let vehicle = try? Data(contentsOf: dest.appendingPathComponent("vehicle-history.plist"))
         let charges = try? Data(contentsOf: dest.appendingPathComponent("charges-history.json"))
-        guard energy != nil || settings != nil || !photos.isEmpty || battery != nil || forecast != nil || vehicle != nil || charges != nil else { throw BadFile() }
-        return BackupContents(curves: energy ?? [:], settings: settings, carPhotos: photos, battery: battery, forecast: forecast, vehicle: vehicle, charges: charges)
+        let fusion = try? Data(contentsOf: dest.appendingPathComponent("history-fusionsolar.json"))
+        let sessions = try? Data(contentsOf: dest.appendingPathComponent("wallconnector-sessions.json"))
+        guard energy != nil || settings != nil || !photos.isEmpty || battery != nil || forecast != nil || vehicle != nil || charges != nil || fusion != nil || sessions != nil else { throw BadFile() }
+        return BackupContents(curves: energy ?? [:], settings: settings, carPhotos: photos, battery: battery, forecast: forecast, vehicle: vehicle, charges: charges,
+                              fusion: fusion, sessions: sessions)
     }
 
     /// A VoltTime backup of either kind: .aar (build 30 on) or the older CSV.
@@ -593,6 +602,7 @@ struct BackupPage: View {
             parts.append("\(r.added) days added, \(r.improved) improved")
         }
         if let s = p.contents.settings, AppData.applySettings(s) > 0 {
+            BillSeeds.fillMissing()
             Tariff.reload()
             home.reloadSettings()
             TyreLog.shared.reload()
@@ -617,6 +627,10 @@ struct BackupPage: View {
         if let c = p.contents.charges {
             let n = ChargeLog.shared.merge(c)
             if n > 0 { parts.append("\(n) charges back") }
+        }
+        if p.contents.fusion != nil || p.contents.sessions != nil {
+            let n = ImportedHistory.shared.merge(fusion: p.contents.fusion, sessions: p.contents.sessions)
+            if n > 0 { energy.importedChanged(); parts.append("\(n) FusionSolar days / Wall Connector sessions back") }
         }
         note = "Restored: " + (parts.isEmpty ? "nothing new" : parts.joined(separator: ", "))
         snapshots = Snapshots.list()

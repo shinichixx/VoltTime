@@ -49,9 +49,9 @@ enum Tariff {
         let stamp: String
         init() {
             let d = UserDefaults.standard
-            afa = Tariff.seed.merging(d.dictionary(forKey: Tariff.afaKey) as? [String: Double] ?? [:]) { $1 }
+            afa = d.dictionary(forKey: Tariff.afaKey) as? [String: Double] ?? [:]
             parts = d.dictionary(forKey: Tariff.partsKey) as? [String: Double] ?? [:]
-            thresholds = Tariff.thresholdSeed.merging(d.dictionary(forKey: Tariff.thresholdKey) as? [String: Double] ?? [:]) { $1 }
+            thresholds = d.dictionary(forKey: Tariff.thresholdKey) as? [String: Double] ?? [:]
             holidays = d.dictionary(forKey: Tariff.holidayKey) as? [String: String] ?? [:]
             offDays = Set(holidays.values)
             let extra = thresholds.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",")

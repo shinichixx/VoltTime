@@ -1,12 +1,99 @@
 import Foundation
 
-// Daily totals from Huawei FusionSolar (Plant Report, Dec 2025 – Aug 2026) for the days before Home Assistant kept
-// energy history. Built into the app, so nothing is fetched and Re-download History never removes them; a day that
-// Home Assistant has wins. Only totals: no time of day, so no Day curve and no peak / off-peak split.
+// History from outside Home Assistant, kept as the user's own data in Application Support (so it goes into backups
+// and Re-download History never touches it):
+//   history-fusionsolar.json     Huawei FusionSolar daily totals, Dec 2025 – Aug 2026 (before Home Assistant)
+//   wallconnector-sessions.json  Tesla Wall Connector home sessions (Tesla app export), from 15 Aug 2026
+// Build 273 copies the figures below into those files once (missing days / sessions only); the built-in copy goes
+// in a later build.
+
+struct FusionFile: Codable { var days: [String: [Double]] = [:] }   // "yyyy-MM-dd": [solar, import, export] kWh
+struct WallSession: Codable, Equatable { var start: String; var minutes: Double; var kWh: Double }   // start "yyyy-MM-dd'T'HH:mm"
+struct SessionsFile: Codable { var sessions: [WallSession] = [] }
+
+@MainActor
+final class ImportedHistory {
+    static let shared = ImportedHistory()
+    static var fusionURL: URL { AppData.support.appendingPathComponent("history-fusionsolar.json") }
+    static var sessionsURL: URL { AppData.support.appendingPathComponent("wallconnector-sessions.json") }
+
+    private(set) var fusion = FusionFile()
+    private(set) var sessions = SessionsFile()
+    private(set) var version = 0
+
+    private init() {
+        if let d = try? Data(contentsOf: Self.fusionURL), let f = try? JSONDecoder().decode(FusionFile.self, from: d) { fusion = f }
+        if let d = try? Data(contentsOf: Self.sessionsURL), let f = try? JSONDecoder().decode(SessionsFile.self, from: d) { sessions = f }
+        fillFromBuiltIn()
+    }
+
+    /// Adds the built-in figures that aren't in the files yet (first launch of build 273, or after a restore).
+    func fillFromBuiltIn() {
+        var f = FusionFile(), w = SessionsFile()
+        for (month, s) in BuiltInHistory.fusion {
+            for item in s.split(separator: ";") {
+                let p = item.split(separator: " ")
+                guard p.count == 4, let pv = Double(p[1]), let i = Double(p[2]), let e = Double(p[3]) else { continue }
+                f.days["\(month)-\(p[0])"] = [pv, i, e]
+            }
+        }
+        for item in BuiltInHistory.sessions.split(separator: ";") {
+            let p = item.split(separator: " ")
+            guard p.count == 3, let m = Double(p[1]), let k = Double(p[2]) else { continue }
+            w.sessions.append(WallSession(start: String(p[0]), minutes: m, kWh: k))
+        }
+        _ = add(f, w)
+    }
+
+    /// Merges a backup's files: days and sessions not here yet are added, nothing here is replaced.
+    @discardableResult
+    func merge(fusion fd: Data?, sessions sd: Data?) -> Int {
+        let f = fd.flatMap { try? JSONDecoder().decode(FusionFile.self, from: $0) } ?? FusionFile()
+        let w = sd.flatMap { try? JSONDecoder().decode(SessionsFile.self, from: $0) } ?? SessionsFile()
+        return add(f, w)
+    }
+
+    private func add(_ f: FusionFile, _ w: SessionsFile) -> Int {
+        var n = 0
+        for (k, v) in f.days where fusion.days[k] == nil && v.count == 3 { fusion.days[k] = v; n += 1 }
+        let have = Set(sessions.sessions.map(\.start))
+        for s in w.sessions where !have.contains(s.start) { sessions.sessions.append(s); n += 1 }
+        guard n > 0 else { return 0 }
+        sessions.sessions.sort { $0.start < $1.start }
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.sortedKeys]
+        try? enc.encode(fusion).write(to: Self.fusionURL, options: .atomic)
+        try? enc.encode(sessions).write(to: Self.sessionsURL, options: .atomic)
+        version += 1
+        return n
+    }
+}
+
 @MainActor
 enum HistoricEnergy {
-    /// "yyyy-MM": "dd solar import export;…" (kWh).
-    private static let raw: [String: String] = [
+    private static var cache: (v: Int, days: [String: EnergyFlow])?
+
+    /// FusionSolar days as flows, with the Wall Connector's share on them.
+    static var days: [String: EnergyFlow] {
+        let h = ImportedHistory.shared
+        if let c = cache, c.v == h.version { return c.days }
+        var out: [String: EnergyFlow] = [:]
+        for (k, a) in h.fusion.days where a.count == 3 {
+            out[k] = WallConnector.daily(EnergyFlow.step(solar: a[0], imp: a[1], exp: a[2], car: 0), k)
+        }
+        cache = (h.version, out)
+        return out
+    }
+
+    static var firstKey: String? { days.keys.min() }
+    static var firstDate: Date? { firstKey.flatMap { EnergyStore.keyFormatter.date(from: $0) } }
+    /// Days before this one come from FusionSolar (when Home Assistant has nothing for them).
+    static let endKey = "2026-09-01"
+}
+
+/// Built-in copy of the imported figures (copied into the files once).
+enum BuiltInHistory {
+    static let fusion: [String: String] = [
         "2025-12": "01 36.11 22.12 33.2;02 28.48 16.93 25.54;03 34.42 26.71 30.26;04 39.88 21.25 35.78;05 39.44 19.88 34.43;06 26.55 18.82 22.48;07 32.85 20.92 22.46;08 32.2 20.13 27.96;09 29.6 15.12 26.57;10 31.15 18.01 28.31;11 39.15 21.1 36.26;12 32.31 14.02 20.93;13 7.65 4.18 4.44;14 18.87 3.84 15.97;15 4 11.35 2.02;16 6.04 18.61 4.2;17 1.96 22.85 0.31;18 8.36 15.27 3.47;19 26.47 15.42 16.93;20 29.76 1.74 28.38;21 38.48 15.61 28.86;22 37.47 18.55 33.55;23 40.15 20.99 36.81;24 37.88 35.66 22.6;25 35.18 26.93 23.05;26 17.35 33.6 5.41;27 13.42 17.71 6.32;28 25.09 24.23 14.53;29 29.13 28.12 13.59;30 31.55 30.19 23.03;31 28.79 42.34 17.35",
         "2026-01": "01 24.96 24.68 15.55;02 22.19 20.85 13.13;03 28.94 20.13 20.19;04 21 18.18 12.72;05 38.16 16.9 30.94;06 7.98 20.38 2.75;07 10.41 21.99 4.74;08 20.09 19.37 14.26;09 17.7 17.25 11.68;10 38.21 16.66 30.3;11 37.49 17.1 27.83;12 33.9 19.62 26.59;13 38.79 20.96 31.08;14 32.78 23.82 26.12;15 29.96 20.48 22.44;16 32.74 22.54 23.58;17 32.36 22.38 19.34;18 38.23 23.68 29.35;19 44.03 24.79 37.23;20 37.1 22.9 31.05;21 27.01 21.81 18.83;22 27.83 14.53 20.5;23 35.94 3.13 32.9;24 41.97 2.92 39.6;25 28.42 4.66 26.17;26 41.49 24.48 29.02;27 33.99 23.68 27.96;28 24.12 21.36 16.48;29 23.2 24.72 16.52;30 24.88 22.53 15.53;31 36.63 22.82 26.85",
         "2026-02": "01 21.51 25.78 9.37;02 42.19 22.45 32.13;03 39.06 19.7 30.75;04 19.98 18.86 12.48;05 34 21.05 26.79;06 36 23.9 27.73;07 42.35 22.47 30.54;08 35.44 21.99 22.92;09 41.98 20.09 33.54;10 42.25 21.63 35.55;11 29.41 20.9 21.96;12 30.66 18.97 23.37;13 29.53 13.45 18.37;14 38.63 10.55 32.36;15 36.1 24.72 25.08;16 22.88 24.1 13.18;17 16.57 16.43 9.53;18 22.14 3.48 19.6;19 35.91 3.13 33.42;20 32.86 3.13 30.29;21 28.92 4.14 26.86;22 43.01 30.12 30.28;23 43.33 29.31 27.18;24 44.96 27.1 33.82;25 37.4 27.7 28.14;26 38.91 28.93 13.62;27 34.76 30.95 12.04;28 37.6 33.66 19.6",
@@ -18,31 +105,7 @@ enum HistoricEnergy {
         "2026-08": "01 35.1 7.59 30.4;02 38.96 31.37 27.64;03 36.88 30.04 30.13;04 43.12 26.84 36.66;05 37.08 24.16 27.5;06 43.35 29.32 31.82;07 43.02 28.7 34.04;08 32.41 32.96 22.79;09 37.06 21.59 24.75;10 34.11 24.18 26.21;11 26.59 28.52 20;12 31.05 23.36 25.42;13 34.7 27.54 26.5;14 30.37 25.25 23.64;15 45.86 22.5 38.92;16 29.86 49 0.58;17 39.06 22.98 30.77;18 39.84 25.31 33.21;19 41.05 24.29 33.83;20 43.26 24.42 35.59;21 44.26 28 37.33;22 42.23 39.75 4.13;23 43.17 26.4 29.39;24 45.22 27.5 35.25;25 32.21 32.58 15;26 35.9 27.17 19;27 39.21 22.25 15;28 39.47 6.29 34.31;29 46.1 7.41 39.98;30 37.86 6.44 32.88;31 45.44 6.38 40.69",
     ]
 
-    static let days: [String: EnergyFlow] = {
-        var out: [String: EnergyFlow] = [:]
-        for (month, s) in raw {
-            for item in s.split(separator: ";") {
-                let p = item.split(separator: " ")
-                guard p.count == 4, let pv = Double(p[1]), let i = Double(p[2]), let e = Double(p[3]) else { continue }
-                let key = "\(month)-\(p[0])"
-                out[key] = WallConnector.daily(EnergyFlow.step(solar: pv, imp: i, exp: e, car: 0), key)
-            }
-        }
-        return out
-    }()
-
-    static let firstKey = days.keys.min()
-    static var firstDate: Date? { firstKey.flatMap { EnergyStore.keyFormatter.date(from: $0) } }
-    /// Days before this one come from FusionSolar (when Home Assistant has nothing for them).
-    static let endKey = "2026-09-01"
-}
-
-/// Home charging sessions from the Tesla Wall Connector (Tesla app export, 15 Aug – 5 Dec 2026): start, minutes, kWh.
-/// They fill the Vehicle share of days with no vehicle energy recorded: the Tuya meter only reached Home Assistant in
-/// late September 2026. A day the meter recorded is never touched.
-@MainActor
-enum WallConnector {
-    private static let raw: String =
+    static let sessions: String =
         "2026-08-15T22:33 458.1 37.0;2026-08-16T19:47 60.0 1.1;2026-08-21T22:05 22.4 0.4;2026-08-21T22:44 991.9 39.0;" +
         "2026-08-22T15:39 160.8 7.2;2026-08-22T20:29 95.1 3.4;2026-08-24T22:06 3.0 0.1;2026-08-25T11:37 141.1 3.6;" +
         "2026-08-25T15:42 92.3 2.9;2026-08-25T17:45 342.8 26.8;2026-08-27T15:07 73.3 3.9;2026-08-27T20:05 7.1 0.2;" +
@@ -74,18 +137,28 @@ enum WallConnector {
         "2026-11-26T16:21 109.2 3.2;2026-11-27T08:19 127.6 6.3;2026-11-27T13:00 210.2 8.2;2026-11-28T08:02 8.9 0.2;" +
         "2026-11-28T08:55 523.6 22.7;2026-11-29T13:21 145.5 6.9;2026-12-01T07:05 12.6 0.3;2026-12-02T03:04 191.8 23.5;" +
         "2026-12-03T02:31 226.2 27.5;2026-12-04T07:04 384.7 18.0;2026-12-05T01:43 389.8 46.8;"
+}
+
+/// Home charging sessions from the Tesla Wall Connector (wallconnector-sessions.json): start, minutes, kWh.
+/// They fill the Vehicle share of days with no vehicle energy recorded: the Tuya meter only reached Home Assistant in
+/// late September 2026. A day the meter recorded is never touched.
+@MainActor
+enum WallConnector {
+    private static var cache: (v: Int, days: [String: [(from: Double, to: Double, kWh: Double)]])?
 
     /// Each day's charging as minute spans: (from minute, to minute, kWh), sessions split at midnight.
-    static let byDay: [String: [(from: Double, to: Double, kWh: Double)]] = {
+    static var byDay: [String: [(from: Double, to: Double, kWh: Double)]] {
+        let h = ImportedHistory.shared
+        if let c = cache, c.v == h.version { return c.days }
         var out: [String: [(from: Double, to: Double, kWh: Double)]] = [:]
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "Asia/Kuala_Lumpur")
         f.dateFormat = "yyyy-MM-dd'T'HH:mm"
         let cal = Calendar.current
-        for item in raw.split(separator: ";") {
-            let p = item.split(separator: " ")
-            guard p.count == 3, let start = f.date(from: String(p[0])), let mins = Double(p[1]), let kWh = Double(p[2]), kWh > 0 else { continue }
+        for s in h.sessions.sessions {
+            guard let start = f.date(from: s.start), s.kWh > 0 else { continue }
+            let mins = s.minutes, kWh = s.kWh
             let end = start.addingTimeInterval(max(mins, 1) * 60)
             var d = cal.startOfDay(for: start)
             while d < end {
@@ -99,8 +172,9 @@ enum WallConnector {
                 d = next
             }
         }
+        cache = (h.version, out)
         return out
-    }()
+    }
 
     /// The day's curve with the sessions spread over the slots they ran in, when the day has no vehicle energy.
     /// Never more than the day's whole use (solar + import − export).

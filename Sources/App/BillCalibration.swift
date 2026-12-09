@@ -24,7 +24,7 @@ enum Calibration {
         "2026-11": [173, 920, 173, 280, 335.95, 1]]
 
     static var all: [String: [Double]] {
-        seed.merging(UserDefaults.standard.dictionary(forKey: key) as? [String: [Double]] ?? [:]) { $1 }
+        UserDefaults.standard.dictionary(forKey: key) as? [String: [Double]] ?? [:]
     }
 
     static func get(_ month: Date) -> CalibMonth? {

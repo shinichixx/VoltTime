@@ -159,7 +159,13 @@ final class EnergyStore: ObservableObject {
         return p
     }
 
-    /// The first day with energy: FusionSolar's built-in days or Home Assistant's, whichever is earlier.
+    /// Imported history changed (restore): drop everything worked out from it.
+    func importedChanged() {
+        flowCache = [:]
+        curves = curves   // clears the number, bill and patched-curve caches
+    }
+
+    /// The first day with energy: FusionSolar's days or Home Assistant's, whichever is earlier.
     var startDay: Date? {
         guard let h = HistoricEnergy.firstDate else { return firstDay }
         return min(h, firstDay ?? h)

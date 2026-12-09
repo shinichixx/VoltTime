@@ -25,7 +25,7 @@ enum Payback {
         "2026-08": [767, 863.4, 1193.8, 50.80]]
 
     static var general: [String: [Double]] {
-        seed.merging(UserDefaults.standard.dictionary(forKey: generalKey) as? [String: [Double]] ?? [:]) { $1 }
+        UserDefaults.standard.dictionary(forKey: generalKey) as? [String: [Double]] ?? [:]
     }
 
     static func get(_ month: Date) -> GeneralMonth? {
@@ -723,5 +723,24 @@ struct PaybackInfoSheet: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10).fill(inner))
+    }
+}
+
+/// Writes the bill figures that came with the app (AFA, thresholds, General-tariff months, Sep – Nov calibration)
+/// into the saved settings where nothing is saved yet, so they live in backups. Never replaces an entry.
+enum BillSeeds {
+    static func fillMissing() {
+        fill(Tariff.afaKey, Tariff.seed)
+        fill(Tariff.thresholdKey, Tariff.thresholdSeed)
+        fill(Payback.generalKey, Payback.seed)
+        fill(Calibration.key, Calibration.seed)
+    }
+
+    private static func fill<T>(_ key: String, _ seed: [String: T]) {
+        let d = UserDefaults.standard
+        var a = d.dictionary(forKey: key) ?? [:]
+        var changed = false
+        for (k, v) in seed where a[k] == nil { a[k] = v; changed = true }
+        if changed { d.set(a, forKey: key) }
     }
 }
