@@ -1,6 +1,6 @@
 # Teslar – how the app works
 
-**Current build: 261 · 9 Dec 2026**
+**Current build: 269 · 9 Dec 2026**
 This document is updated with every build. Repo: `shinichixx/VoltTime` (bundle and build ID stay "VoltTime"; the app and the .ipa are named Teslar).
 
 ---
@@ -125,7 +125,7 @@ All in **Application Support** (private to the app), following Apple's guideline
 | `battery-history.json` | Battery health and cell balance | small | ✔ |
 | `solar-forecast.json` | One forecast a day | small | ✔ |
 | `recents.json`, `elevation.json`, `car-state.json` | Location recents, trip elevation, last car state | small | rebuildable |
-| Settings (`tariff.`, `home.`, `car.`, `profile.`, `gridPeaks.`…) | Rate plan, AFA, holidays, destinations, tyre log, grid current peaks… | small | ✔ |
+| Settings (`tariff.`, `home.`, `car.`, `profile.`, `gridPeaks.`…) | Rate plan, AFA (bill rates from Dec 2025 built in), General-tariff months (`tariff.generalMonths`), holidays, destinations, tyre log, grid current peaks… | small | ✔ |
 | **Keychain** | Tessie, Home Assistant, Open Charge Map, Tesla Fleet credentials | — | ✘ never |
 
 **Backup:** one compressed file saved to iCloud Drive (weekly reminder). On the phone: one compressed snapshot a day (last 3) and one before every restore, in `Application Support/Snapshots`, excluded from iCloud backup.
@@ -140,6 +140,7 @@ All in **Application Support** (private to the app), following Apple's guideline
 |---|---|
 | **Utility Bill** | TNB Domestic ToU / NEM 3.0, monthly AFA and threshold, public holidays off-peak, from the CT clamp's import / export. Home and Vehicle share by grid energy |
 | **Home charging cost** | Vehicle's share of the grid bill + solar instalment × (vehicle's direct solar share + its grid share × export share). Each home session gets a share by **kWh from the wall** (Tuya meter) |
+| **Solar Payback** | Impact › Lifetime card and page. Each month since the package's first month: TNB bill without solar (all use from the grid, nothing exported, that month's AFA / threshold, incentive, taxes, higher rate above 1,500 kWh) − bill paid (TNB amount from Utility Bill Calibration, else the app's estimate; NEM credit carried within the year, lost on 31 Dec). Payback month = price still to recover ÷ average saving of the last 12 finished months; Return / year = that × 12 ÷ price; vs Instalment = saved − instalments paid. Dec 2025 – Aug 2026 (General tariff 27.03 sen, before Home Assistant) from the TNB bills and FusionSolar, editable in Utility Bill Calibration |
 | **Solar instalment** | Menu › My Products › Home › Solar Instalment (also editable on Home Charging Cost) |
 | **Used (home)** | Tuya meter power between the exact power-on and power-off nearest Tessie's start / end, so preconditioning before or after is left out |
 | **Used (Supercharger)** | Supercharger meter "Energy Delivered" (Tesla Fleet); Tessie's energy used until signed in |
@@ -168,6 +169,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 269 | 9 Dec 2026 | Solar Payback: Impact › Lifetime card (paid back %, payback month, return / year, vs instalment) and page with every month's saving since Dec 2025; General-tariff bill maths (self-checked against the Jan and Mar 2026 bills); Dec 2025 – Aug 2026 months from TNB bills / FusionSolar in Utility Bill Calibration; bill AFA rates Dec 2025 – Nov 2026 and the 800 kWh threshold (Sep – Dec 2026) built in |
 | 261 | 9 Dec 2026 | Session page: smoother scrolling (native long-press, curves and cost worked out once, graph thinned and redrawn on its own); Charge Curve edge to edge with legend above; "169 kW · 36%" tile |
 | 260 | 8 Dec 2026 | Grid current peaks of finished periods read once and kept for good (in backups); only the running period is re-read |
 | 259 | 8 Dec 2026 | Grid amps: shown beside GRID kW on My Home from 40 A (orange above 50 A, red above 60 A); Energy › Grid "Grid Current" section with peak import / export and main DB 63 A bar |

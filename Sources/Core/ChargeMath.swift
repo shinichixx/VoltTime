@@ -190,6 +190,7 @@ enum Fmt {
 struct BillRates {
     var energyPeak = 0.2852, energyOff = 0.2443, capacity = 0.0455, network = 0.1285
     var servicePct = 8.0, kwtbbPct = 1.6
+    var energyGeneral = 0.2703   // Domestic General tariff, one rate all day
 }
 
 struct Bill {
@@ -218,7 +219,7 @@ struct Bill {
     /// One month. At or below `threshold` kWh: no AFA, retail charge or service tax; above it, service tax is on the
     /// part over the threshold only. No credit is carried to the next month.
     static func month(peak: Double, off: Double, export: Double, afaSen: Double, threshold: Double,
-                      rates r: BillRates = BillRates()) -> Bill {
+                      rates r: BillRates = BillRates(), floor: Bool = true) -> Bill {
         let total = peak + off
         guard total > 0 else { return Bill() }
         let high = total > 1500 ? 0.10 : 0.0
@@ -244,8 +245,18 @@ struct Bill {
         // NEM: peak import is offset first, then off-peak; never more than was imported.
         let xp = min(export, peak), xo = min(export - xp, off), x = xp + xo
         out.credit = sen(rp * xp) + sen(ro * xo) + sen(r.capacity * x) + sen(r.network * x) - sen(-inc * x)
-        out.total = max(0, sen(out.energyPeak + out.energyOff + out.afa + out.capacity + out.network + out.retail
-                               + out.incentive + out.serviceTax + out.kwtbb - out.credit))
+        let sum = sen(out.energyPeak + out.energyOff + out.afa + out.capacity + out.network + out.retail
+                      + out.incentive + out.serviceTax + out.kwtbb - out.credit)
+        out.total = floor ? max(0, sum) : sum
         return out
+    }
+
+    /// Domestic General tariff (before ToU): one energy rate all day, otherwise the same lines as `month`. The total
+    /// can be negative: a NEM credit TNB carries to later months of the same year.
+    static func general(kWh: Double, export: Double, afaSen: Double, threshold: Double,
+                        rates r: BillRates = BillRates()) -> Bill {
+        var g = r
+        g.energyOff = r.energyGeneral
+        return month(peak: 0, off: kWh, export: export, afaSen: afaSen, threshold: threshold, rates: g, floor: false)
     }
 }

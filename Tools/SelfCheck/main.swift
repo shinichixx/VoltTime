@@ -75,5 +75,10 @@ check("bill total", String(format: "%.2f", oct.total), "265.79")
 let low = Bill.month(peak: 100, off: 400, export: 600, afaSen: 3.61, threshold: 600)
 check("bill under threshold", String(format: "%.2f %.2f %.2f %.2f", low.afa, low.retail, low.serviceTax, low.total), "0.00 0.00 0.00 2.45")
 
+// General tariff (before ToU), the real bills: March 2026 656 kWh all offset by export, AFA −2.15 sen → RM 2.44;
+// January 2026 608 kWh, AFA −4.99 sen → RM 15.75 credit.
+check("general march", String(format: "%.2f", Bill.general(kWh: 656, export: 656, afaSen: -2.15, threshold: 600).total), "2.44")
+check("general january", String(format: "%.2f", Bill.general(kWh: 608, export: 608, afaSen: -4.99, threshold: 600).total), "-15.75")
+
 if failures > 0 { print("\(failures) check(s) failed"); exit(1) }
 print("All checks passed")

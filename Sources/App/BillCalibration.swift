@@ -173,6 +173,14 @@ struct CalibrationListPage: View {
                     NavigationLink { CalibrationMonthPage(energy: energy, month: m) } label: { card(m) }
                         .buttonStyle(.plain)
                 }
+                if !Payback.generalMonths.isEmpty {
+                    Text("BEFORE HOME ASSISTANT · GENERAL TARIFF").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 16).padding(.leading, 4)
+                    ForEach(Payback.generalMonths, id: \.self) { m in
+                        NavigationLink { GeneralMonthPage(month: m) } label: { GeneralMonthCard(month: m) }
+                            .buttonStyle(.plain)
+                    }
+                }
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 20)

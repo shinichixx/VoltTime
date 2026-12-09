@@ -109,6 +109,7 @@ struct ImpactView: View {
             if !empty {
                 touCard(n.tou)
                 valueCard(r, n.bars)
+                if period == .lifetime { SolarPaybackCard(model: model) }
                 offsetCard(t)   // nothing recorded: no zeros that look like readings
                 carCard(t, today: r.start <= Date() && Date() < r.end)
                 carbonCard(t)

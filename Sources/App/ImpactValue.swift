@@ -17,7 +17,11 @@ enum Tariff {
         return f
     }()
     static let revKey = "tariff.rev"     // bumped on every change so open pages redraw
-    static let seed = ["2026-11": 3.6]
+    /// AFA (sen/kWh) and threshold (kWh) printed on the TNB bills; anything entered in the app wins.
+    static let seed = ["2025-12": -6.42, "2026-01": -4.99, "2026-02": -2.77, "2026-03": -2.15, "2026-04": -0.47,
+                       "2026-05": 1.38, "2026-06": 2.59, "2026-07": 3.59, "2026-08": 3.8, "2026-09": 3.67,
+                       "2026-10": 3.61, "2026-11": 3.6]
+    static let thresholdSeed = ["2026-09": 800.0, "2026-10": 800.0, "2026-11": 800.0, "2026-12": 800.0]
 
     /// Components other than AFA, RM/kWh (taxes in %).
     enum Part: String, CaseIterable {
@@ -47,7 +51,7 @@ enum Tariff {
             let d = UserDefaults.standard
             afa = Tariff.seed.merging(d.dictionary(forKey: Tariff.afaKey) as? [String: Double] ?? [:]) { $1 }
             parts = d.dictionary(forKey: Tariff.partsKey) as? [String: Double] ?? [:]
-            thresholds = d.dictionary(forKey: Tariff.thresholdKey) as? [String: Double] ?? [:]
+            thresholds = Tariff.thresholdSeed.merging(d.dictionary(forKey: Tariff.thresholdKey) as? [String: Double] ?? [:]) { $1 }
             holidays = d.dictionary(forKey: Tariff.holidayKey) as? [String: String] ?? [:]
             offDays = Set(holidays.values)
             let extra = thresholds.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",")
