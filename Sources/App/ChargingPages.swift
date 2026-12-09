@@ -847,7 +847,9 @@ private struct InstalmentSheet: View {
     @Binding var last: Int
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focus: String?
-    @State private var pack = 0.0, value = 0.0, end = 0.0
+    @State private var pack = 0.0
+    @State private var value = 0.0
+    @State private var end = 0.0
 
     private func months(_ title: String, _ b: Binding<Int>) -> some View {
         HStack {
