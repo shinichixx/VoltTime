@@ -24,6 +24,8 @@ struct EnergyChartView: View {
     /// Day view step in minutes (days saved coarser stay as saved).
     @AppStorage(EnergyGraphSetting.key) private var dayStep = 5
 
+    @AppStorage(EnergyGraphSetting.smoothKey) private var smoothing = 1
+
     private let cal = Calendar.current
     private var isDay: Bool { period == .day }
     private var byMonth: Bool { period == .year || period == .lifetime }
@@ -50,6 +52,28 @@ struct EnergyChartView: View {
             let start = pts[i].date.addingTimeInterval(-Double(minutes) * 30)
             return FlowPoint(date: start.addingTimeInterval(hours * 1800), flow: g.reduce(EnergyFlow()) { $0 + $1.flow },
                              k: 1 / hours, drive: g.reduce(0) { $0 + $1.drive }, idle: g.reduce(0) { $0 + $1.idle })
+        }
+    }
+
+    /// Drawn curve only: each point blended with its neighbours (Light 1-2-1, Medium 1-4-6-4-1).
+    private func smoothed(_ pts: [FlowPoint]) -> [FlowPoint] {
+        guard smoothing > 0, pts.count > 2 else { return pts }
+        let w: [Double] = smoothing == 1 ? [1, 2, 1] : [1, 4, 6, 4, 1]
+        let total = w.reduce(0, +), half = w.count / 2
+        return pts.indices.map { i in
+            var f = EnergyFlow()
+            var drive = 0.0, idle = 0.0
+            for (j, weight) in w.enumerated() {
+                let q = pts[min(max(i + j - half, 0), pts.count - 1)]
+                // As kW, so a neighbour of another step length (older, coarser data) still counts right.
+                let m = weight / total * q.k / pts[i].k
+                let g = q.flow
+                f = f + EnergyFlow(solar: g.solar * m, imp: g.imp * m, exp: g.exp * m, car: g.car * m,
+                                   carSolar: g.carSolar * m, homeSolar: g.homeSolar * m, homeGrid: g.homeGrid * m)
+                drive += q.drive * m
+                idle += q.idle * m
+            }
+            return FlowPoint(date: pts[i].date, flow: f, k: pts[i].k, drive: drive, idle: idle, capKW: pts[i].capKW)
         }
     }
 
@@ -112,11 +136,11 @@ struct EnergyChartView: View {
         var out = pts
         let day: TimeInterval = 86400
         if first.date.timeIntervalSince(range.start) < 3600, first.date > range.start,
-           let p = neighbour(-1).last, range.start.timeIntervalSince(p.date) < 3600 {
+           let p = smoothed(neighbour(-1)).last, range.start.timeIntervalSince(p.date) < 3600 {
             out.insert(midnight(range.start, first, p), at: 0)
         }
         if range.end.timeIntervalSince(last.date) < 3600, last.date < range.end, range.start.addingTimeInterval(day) <= Date(),
-           let n = neighbour(1).first, n.date.timeIntervalSince(range.end) < 3600 {
+           let n = smoothed(neighbour(1)).first, n.date.timeIntervalSince(range.end) < 3600 {
             out.append(midnight(range.end, last, n))
         }
         return out
@@ -240,7 +264,7 @@ struct EnergyChartView: View {
 
     private func chart(_ pts: [FlowPoint], _ scale: EnergyScale) -> some View {
         let template = parts(FlowPoint(date: Date(), flow: EnergyFlow(), k: 1))
-        let drawn = isDay ? joined(pts) : pts
+        let drawn = isDay ? joined(smoothed(pts)) : pts
         return Chart {
             // Longer periods: the held bar's line sits behind the bars (Tesla app).
             if !isDay, let sel = selection, let hit = hitPoint(sel, pts) {

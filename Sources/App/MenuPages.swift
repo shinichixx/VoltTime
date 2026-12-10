@@ -429,16 +429,20 @@ enum EnergyGraphSetting {
     static let key = "energy.dayStep"
     static let steps = [5, 10, 15, 30, 60]
     static func label(_ minutes: Int) -> String { minutes == 60 ? "1 hour" : "\(minutes) minutes" }
+    /// Day graph curve smoothing (drawing only): 0 off, 1 light, 2 medium.
+    static let smoothKey = "energy.smoothing"
+    static let smoothNames = ["Off", "Light", "Medium"]
 }
 
 /// My Home › Settings › Energy Graph: the Day graph's interval.
 struct EnergyGraphPage: View {
     @AppStorage(EnergyGraphSetting.key) private var step = 5
+    @AppStorage(EnergyGraphSetting.smoothKey) private var smoothing = 1
 
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                TRow("Graph Interval", icon: "clock", last: true) {
+                TRow("Graph Interval", icon: "clock") {
                     Menu {
                         Picker("Graph Interval", selection: $step) {
                             ForEach(EnergyGraphSetting.steps, id: \.self) { Text(EnergyGraphSetting.label($0)).tag($0) }
@@ -454,7 +458,23 @@ struct EnergyGraphPage: View {
                         .contentShape(Rectangle())
                     }
                 }
-                TFootnote(text: "Used by the Day graph in every Energy view. Longer intervals show the average of each block; kWh totals stay the same. Days saved coarser stay as saved.")
+                TRow("Smoothing", icon: "scribble", last: true) {
+                    Menu {
+                        Picker("Smoothing", selection: $smoothing) {
+                            ForEach(0..<3, id: \.self) { Text(EnergyGraphSetting.smoothNames[$0]).tag($0) }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(EnergyGraphSetting.smoothNames[min(max(smoothing, 0), 2)]).font(.app(size: 14))
+                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundStyle(TeslaDark.rowLabel)
+                        .fixedSize()
+                        .frame(minHeight: 32)
+                        .contentShape(Rectangle())
+                    }
+                }
+                TFootnote(text: "Smoothing only softens the drawn curve; short peaks look lower. Tapped values and kWh totals stay exact.\n\nUsed by the Day graph in every Energy view. Longer intervals show the average of each block; kWh totals stay the same. Days saved coarser stay as saved.")
             }
         }
         .teslaPage("Energy Graph", black: true)
