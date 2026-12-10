@@ -171,6 +171,8 @@ private let paybackRed = Color(red: 1, green: 0.42, blue: 0.42)
 /// Impact › Lifetime card.
 struct SolarPaybackCard: View {
     @ObservedObject var model: EnergyStore
+    var period: ImpactPeriod = .lifetime
+    var range: PeriodRange? = nil
     @State private var showInfo = false
 
     var body: some View {
@@ -186,7 +188,9 @@ struct SolarPaybackCard: View {
                 }
                 .buttonStyle(.plain)
             }
-            NavigationLink { SolarPaybackPage(model: model) } label: { content(p) }
+            NavigationLink { SolarPaybackPage(model: model) } label: {
+                if period != .lifetime, let range { periodContent(p, range) } else { content(p) }
+            }
                 .buttonStyle(.plain)
             Color.clear.frame(height: 0).sheet(isPresented: $showInfo) {
                 PaybackInfoSheet(model: model)
@@ -227,11 +231,84 @@ struct SolarPaybackCard: View {
             HStack(alignment: .top, spacing: 8) {
                 stat(p.reached ? "Paid back" : "Payback", p.paybackMonth.map { Payback.monthName($0, short: true) } ?? "–", .white)
                 stat("Return / year", p.perYear.map(Payback.pct) ?? "–", .white)
-                stat("vs Instalment", (p.ahead >= 0 ? "+" : "") + Payback.money(p.ahead), p.ahead >= 0 ? paybackGreen : paybackRed)
+                after(p.ahead)
             }
             .padding(.top, 16)
         }
         .contentShape(Rectangle())
+    }
+
+    /// One period: what it saved, how much of the price that is, and how it compares with its share of the instalment.
+    private func periodContent(_ p: PaybackResult, _ r: PeriodRange) -> some View {
+        let now = Date()
+        let saved = r.start < now ? model.saved(period, r) : 0
+        // Total as at the period's end: the lifetime figure less whatever was saved after it.
+        let later = r.end < now ? model.saved(.custom, PeriodRange(start: r.end, end: now, label: "")) : 0
+        let total = max(p.saved - later, 0)
+        let added = p.price > 0 ? saved / p.price : 0
+        let share = p.price > 0 ? min(total / p.price, 1) : 0
+        let part = p.price > 0 ? min(max(added, 0), share) : 0
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text((added < 0 ? "−" : "+") + String(format: abs(added) < 0.01 ? "%.2f%%" : "%.1f%%", abs(added) * 100))
+                    .font(.app(size: 38, weight: .medium)).foregroundStyle(.white)
+                Text("paid back").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+            }
+            .padding(.top, 8)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color(white: 0.17))
+                    Capsule().fill(paybackGreen)
+                        .frame(width: max(g.size.width * share, share > 0 ? 10 : 0))
+                    // The part before this period, darker, leaving this period's gain bright at the end.
+                    Capsule().fill(Color(red: 42 / 255, green: 138 / 255, blue: 64 / 255))
+                        .frame(width: max(g.size.width * (share - part) - (part > 0 ? 3 : 0), 0))
+                }
+            }
+            .frame(height: 10)
+            .padding(.top, 12)
+            HStack {
+                Text("\(Payback.cents(saved)) saved")
+                Spacer()
+                Text(Payback.money(p.price))
+            }
+            .font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
+            .padding(.top, 8)
+            HStack(alignment: .top, spacing: 8) {
+                stat("Total paid back", Payback.pct(share), .white)
+                after(saved - instalment(r))
+            }
+            .padding(.top, 16)
+        }
+        .contentShape(Rectangle())
+    }
+
+    /// The instalments that fall in a period, by the day, up to the end of today.
+    private func instalment(_ r: PeriodRange) -> Double {
+        let d = UserDefaults.standard
+        let monthly = d.object(forKey: SolarInstalment.amountKey) as? Double ?? SolarInstalment.defaultAmount
+        let final = d.object(forKey: SolarInstalment.finalKey) as? Double ?? SolarInstalment.defaultFinal
+        let last = d.object(forKey: SolarInstalment.lastKey) as? Int ?? SolarInstalment.defaultLast
+        let cal = Calendar.current
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date())) ?? Date()
+        let end = min(r.end, tomorrow)
+        var total = 0.0
+        for i in Payback.first...max(last, Payback.first) where i <= last {
+            guard let iv = cal.dateInterval(of: .month, for: Payback.date(i)) else { continue }
+            let a = max(iv.start, r.start), b = min(iv.end, end)
+            if b > a {
+                total += SolarInstalment.amount(for: i, monthly: monthly, final: final, last: last)
+                    * b.timeIntervalSince(a) / iv.duration
+            }
+        }
+        return total
+    }
+
+    private func after(_ v: Double) -> some View {
+        let small = abs(v) < 100
+        let money = small ? Payback.cents(v) : Payback.money(abs(v))
+        return stat("After instalment", (v >= 0 ? "+" : "−") + money + (v >= 0 ? " extra" : " short"),
+                    v >= 0 ? paybackGreen : paybackRed)
     }
 
     private func stat(_ label: String, _ value: String, _ colour: Color) -> some View {

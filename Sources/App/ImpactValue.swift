@@ -218,7 +218,7 @@ extension EnergyStore {
     }
 
     /// RM saved: the Utility Bill's "Savings from solar" (home, vehicle and grid export together).
-    private func saved(_ period: ImpactPeriod, _ r: PeriodRange) -> Double {
+    func saved(_ period: ImpactPeriod, _ r: PeriodRange) -> Double {
         // Before September 2026 (General tariff, FusionSolar days): Solar Payback's month saving, shared by solar.
         guard let cut = Self.keyFormatter.date(from: HistoricEnergy.endKey) else { return 0 }
         var v = r.start < cut ? generalSaved(from: r.start, to: min(r.end, cut)) : 0
