@@ -602,7 +602,6 @@ struct BackupPage: View {
             parts.append("\(r.added) days added, \(r.improved) improved")
         }
         if let s = p.contents.settings, AppData.applySettings(s) > 0 {
-            BillSeeds.fillMissing()
             Tariff.reload()
             home.reloadSettings()
             TyreLog.shared.reload()

@@ -1,6 +1,6 @@
 # Teslar – how the app works
 
-**Current build: 274 · 10 Dec 2026**
+**Current build: 275 · 10 Dec 2026**
 This document is updated with every build. Repo: `shinichixx/VoltTime` (bundle and build ID stay "VoltTime"; the app and the .ipa are named Teslar).
 
 ---
@@ -173,6 +173,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 275 | 10 Dec 2026 | Built-in copy of the TNB bill figures, FusionSolar days and Wall Connector sessions removed from the code: they come only from the app's saved data and backups |
 | 274 | 10 Dec 2026 | My Car amps bar: only the latest value is sent, 1 s after the last tap; the amps reading (e.g. 7/32A) changes once the car confirms |
 | 273 | 10 Dec 2026 | Imported history is now your own data: FusionSolar days and Wall Connector sessions copied once into `history-fusionsolar.json` / `wallconnector-sessions.json`, and the bills' AFA, thresholds, General-tariff months and Sep – Nov calibration into the saved settings — all in backups and restored with them (missing entries only). The built-in copy is used only to fill gaps and goes in a later build |
 | 272 | 9 Dec 2026 | Vehicle share from 15 Aug 2026: Wall Connector sessions built in and used on days the Tuya meter has nothing (late Aug – Sep), so house use = total − Wall Connector; Energy, Utility Bill Home / Vehicle share, Home Charging Cost and Vehicle on Solar follow |

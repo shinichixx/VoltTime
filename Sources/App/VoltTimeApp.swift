@@ -5,7 +5,6 @@ struct VoltTimeApp: App {
     init() {
         BackupReminder.registerDefaults()
         BatteryAlerts.registerDefaults()
-        BillSeeds.fillMissing()
     }
 
     var body: some Scene {

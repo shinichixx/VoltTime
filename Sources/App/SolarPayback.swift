@@ -16,13 +16,6 @@ enum Payback {
     static let generalKey = "tariff.generalMonths"   // ["yyyy-MM": [import, export, generation, amount]]
     /// First month with Home Assistant history (and the ToU tariff): September 2026.
     static let haStart = 2026 * 12 + 8
-    /// TNB bills (import, amount charged) and FusionSolar reports (export, generation).
-    static let seed: [String: [Double]] = [
-        "2025-12": [641, 645.0, 839.7, -25.55], "2026-01": [608, 701.2, 932.5, -15.75],
-        "2026-02": [575, 680.5, 958.3, 3.25], "2026-03": [656, 932.1, 1240.8, 2.45],
-        "2026-04": [724, 892.1, 1164.8, 15.95], "2026-05": [716, 783.9, 1056.7, 29.10],
-        "2026-06": [780, 784.6, 1082.4, 42.25], "2026-07": [768, 783.1, 1039.1, 49.25],
-        "2026-08": [767, 863.4, 1193.8, 50.80]]
 
     static var general: [String: [Double]] {
         UserDefaults.standard.dictionary(forKey: generalKey) as? [String: [Double]] ?? [:]
@@ -723,24 +716,5 @@ struct PaybackInfoSheet: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10).fill(inner))
-    }
-}
-
-/// Writes the bill figures that came with the app (AFA, thresholds, General-tariff months, Sep – Nov calibration)
-/// into the saved settings where nothing is saved yet, so they live in backups. Never replaces an entry.
-enum BillSeeds {
-    static func fillMissing() {
-        fill(Tariff.afaKey, Tariff.seed)
-        fill(Tariff.thresholdKey, Tariff.thresholdSeed)
-        fill(Payback.generalKey, Payback.seed)
-        fill(Calibration.key, Calibration.seed)
-    }
-
-    private static func fill<T>(_ key: String, _ seed: [String: T]) {
-        let d = UserDefaults.standard
-        var a = d.dictionary(forKey: key) ?? [:]
-        var changed = false
-        for (k, v) in seed where a[k] == nil { a[k] = v; changed = true }
-        if changed { d.set(a, forKey: key) }
     }
 }
