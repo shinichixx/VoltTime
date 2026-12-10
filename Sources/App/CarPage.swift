@@ -450,17 +450,17 @@ struct CarView2: View {
                 }
                 .frame(height: 30)
                 .padding(.top, 12.7)
-                let amps = Int(c.chargeAmps ?? Double(c.ampsCap))
+                let amps = model.pendingAmps ?? Int(c.chargeAmps ?? Double(c.ampsCap))
                 HStack {
                     // 5–32 A: no left arrow at 5 A, no right arrow at 32 A.
-                    Button { Task { await model.setAmps(amps - 1) } } label: {
+                    Button { model.setAmps(amps - 1) } label: {
                         Image(systemName: "chevron.left").frame(width: 44, height: 45)
                     }
                     .opacity(amps <= 5 ? 0 : 1).disabled(amps <= 5)
                     Spacer()
                     Text("\(amps) A").font(.app(size: 13, weight: .semibold)).foregroundStyle(K.boxText)
                     Spacer()
-                    Button { Task { await model.setAmps(amps + 1) } } label: {
+                    Button { model.setAmps(amps + 1) } label: {
                         Image(systemName: "chevron.right").frame(width: 44, height: 45)
                     }
                     .opacity(amps >= c.ampsCap ? 0 : 1).disabled(amps >= c.ampsCap)

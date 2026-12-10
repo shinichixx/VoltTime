@@ -293,6 +293,11 @@ final class CarModel: ObservableObject {
     }
 
     @Published var pendingLimit: Double?
+    @Published var pendingAmps: Int?              // tapped on the amps bar, not yet confirmed by the car
+    private var ampsDelay: Task<Void, Never>?
+    private var ampsSending = false
+    private var ampsDue = false
+    private var confirmedAmps: (value: Double, at: Date)?   // outranks older cached readings
     @Published var gateSent = false      // top-row gate icon shows radio waves for a few seconds
 
     private var liveUntil: Date?          // straight after a command: read the car itself, not Tessie's cache
@@ -407,6 +412,7 @@ final class CarModel: ObservableObject {
         }
         refreshing = true
         defer { refreshing = false }
+        let started = Date()
         do {
             let wantBattery = needsBattery
             let batteryRead: Task<[String: Any]?, Never>? = wantBattery ? Task { try? await t.battery(vin) } : nil
@@ -416,6 +422,10 @@ final class CarModel: ObservableObject {
             if needsLocation(c), let l = try? await t.location(vin) {
                 c.apply(location: l)
                 if let la = c.lat, let lo = c.lon { locatedAt = CLLocation(latitude: la, longitude: lo) }
+            }
+            // A cached (or earlier) reading must not undo amps the car has just confirmed.
+            if let k = confirmedAmps, Date().timeIntervalSince(k.at) < 90, !useLive || started < k.at {
+                c.chargeAmps = k.value
             }
             car = c
             error = nil
@@ -592,8 +602,8 @@ final class CarModel: ObservableObject {
             case .keepMode: try await t.command(vin, "set_climate_keeper_mode", ["mode": s.keeperMode == "on" ? "0" : "1"])
             case .chargePort: try await t.command(vin, s.portOpen ? "close_charge_port" : "open_charge_port")
             case .chargeLimit80: try await t.command(vin, "set_charge_limit", ["percent": "80"])
-            case .amps5: try await t.command(vin, "set_charging_amps", ["amps": "5"])
-            case .amps32: try await t.command(vin, "set_charging_amps", ["amps": "32"])
+            case .amps5: confirmedAmps = nil; try await t.command(vin, "set_charging_amps", ["amps": "5"])
+            case .amps32: confirmedAmps = nil; try await t.command(vin, "set_charging_amps", ["amps": "32"])
             case .boombox: try await t.command(vin, "remote_boombox")
             case .sentry:
                 if s.sentry {
@@ -650,8 +660,7 @@ final class CarModel: ObservableObject {
         case .keepMode: n.keeperMode = s.keeperMode == "on" ? "off" : "on"
         case .chargePort: n.portOpen = !s.portOpen
         case .chargeLimit80: n.limit = 80
-        case .amps5: n.chargeAmps = 5
-        case .amps32: n.chargeAmps = 32
+        case .amps5, .amps32: break   // the amps reading waits for the car
         case .sentry: n.sentry = !s.sentry
         case .valet: n.valet = !s.valet
         case .guest: n.guest = !(s.guest == true)
@@ -807,11 +816,37 @@ final class CarModel: ObservableObject {
         }
     }
 
-    func setAmps(_ a: Int) async {
-        guard let t = TessieClient.configured(), let vin else { return }
-        let v = min(max(a, 5), max(car.ampsCap, Int(car.chargeAmps ?? 5)))
-        car.chargeAmps = Double(v)
-        do { try await t.command(vin, "set_charging_amps", ["amps": String(v)]) } catch { show(.failed(error)) }
+    /// Amps bar: shows straight away; only the latest value is sent, 1 s after the last tap.
+    /// The "7/32A" reading changes once the car has done it.
+    func setAmps(_ a: Int) {
+        pendingAmps = min(max(a, 5), max(car.ampsCap, Int(car.chargeAmps ?? 5)))
+        ampsDue = false
+        ampsDelay?.cancel()
+        ampsDelay = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            ampsDue = true
+            if !ampsSending { Task { await sendAmps() } }   // one command at a time
+        }
+    }
+
+    private func sendAmps() async {
+        ampsSending = true
+        defer { ampsSending = false }
+        while ampsDue, let want = pendingAmps {
+            ampsDue = false
+            if car.chargeAmps == Double(want) { pendingAmps = nil; return }
+            guard let t = TessieClient.configured(), let vin else { pendingAmps = nil; return }
+            do {
+                try await t.command(vin, "set_charging_amps", ["amps": String(want)])
+                confirmedAmps = (Double(want), Date())
+                car.chargeAmps = Double(want)
+                followUp()   // then read the car itself
+            } catch {
+                show(.failed(error))
+            }
+            if pendingAmps == want { pendingAmps = nil }
+        }
     }
 
     // MARK: Text
