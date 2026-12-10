@@ -481,6 +481,9 @@ struct ForecastCurveView: View {
     let tomorrowKWh: Double?
     let peakToday: Date?
     let peakTomorrow: Date?
+    var showTomorrow = false
+    var bars: [Double] = []      // today's actual kWh per clock hour
+    static let barColor = Color(red: 1, green: 0.93, blue: 0.67).opacity(0.42)
 
     private let cal = Calendar.current
     private let h0 = 6.0, h1 = 19.0
@@ -513,7 +516,8 @@ struct ForecastCurveView: View {
             let fm = series(tomorrow, tomorrowKWh, peakTomorrow, tStart)
             let N = 156
             let hs = (0...N).map { h0 + (h1 - h0) * Double($0) / Double(N) }
-            let mx = max(hs.map(ft).max() ?? 0, hs.map(fm).max() ?? 0, 0.1) * 1.12
+            // One scale for both days, so switching compares them.
+            let mx = max(hs.map(ft).max() ?? 0, hs.map(fm).max() ?? 0, bars.max() ?? 0, 0.1) * 1.12
             let plotH = size.height - 18
             func pt(_ h: Double, _ v: Double) -> CGPoint {
                 CGPoint(x: size.width * (h - h0) / (h1 - h0), y: plotH * (1 - v / mx))
@@ -536,35 +540,31 @@ struct ForecastCurveView: View {
                     for h in sub.dropFirst() { p.addLine(to: pt(h, f(h))) }
                 }
             }
-            // tomorrow: faint dashed
-            ctx.stroke(path(fm, h0, h1), with: .color(Color(white: 0.38)), style: StrokeStyle(lineWidth: 1.2, dash: [3, 4]))
-            // today: filled + solid up to now, dashed after
-            let now = Date().timeIntervalSince(start) / 3600
-            let cut = min(max(now, h0), h1)
-            if cut > h0 {
-                var fill = path(ft, h0, cut)
-                fill.addLine(to: pt(cut, ft(cut))); fill.addLine(to: pt(cut, 0)); fill.addLine(to: pt(h0, 0)); fill.closeSubpath()
-                ctx.fill(fill, with: .linearGradient(Gradient(colors: [Self.yellow.opacity(0.42), Self.yellow.opacity(0.12)]),
-                                                     startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: 0, y: plotH)))
-                var line = path(ft, h0, cut); line.addLine(to: pt(cut, ft(cut)))
-                ctx.stroke(line, with: .color(Self.yellow), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            let f = showTomorrow ? fm : ft
+            var fill = path(f, h0, h1)
+            fill.addLine(to: pt(h1, 0)); fill.addLine(to: pt(h0, 0)); fill.closeSubpath()
+            ctx.fill(fill, with: .linearGradient(Gradient(colors: [Self.yellow.opacity(0.42), Self.yellow.opacity(0.12)]),
+                                                 startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: 0, y: plotH)))
+            if !showTomorrow {
+                let slot = size.width / CGFloat(h1 - h0)
+                for h in Int(h0)..<min(Int(h1), bars.count) where bars[h] > 0.02 {
+                    let top = pt(Double(h), bars[h]).y
+                    let r = CGRect(x: pt(Double(h), 0).x + slot * 0.12, y: top, width: slot * 0.76, height: plotH - top)
+                    ctx.fill(Path(roundedRect: r, cornerRadius: min(3, r.height / 2)), with: .color(Self.barColor))
+                }
             }
-            if cut < h1 {
-                var rest = Path(); rest.move(to: pt(cut, ft(cut)))
-                for h in hs where h > cut { rest.addLine(to: pt(h, ft(h))) }
-                ctx.stroke(rest, with: .color(Self.yellow.opacity(0.6)), style: StrokeStyle(lineWidth: 1.4, dash: [3, 4]))
-            }
+            ctx.stroke(path(f, h0, h1), with: .color(Self.yellow), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             // peak marker
-            let peakH = hs.max { ft($0) < ft($1) } ?? 12.5
-            if ft(peakH) > 0.05 {
-                let p = pt(peakH, ft(peakH))
+            let peakH = hs.max { f($0) < f($1) } ?? 12.5
+            if f(peakH) > 0.05 {
+                let p = pt(peakH, f(peakH))
                 ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)), with: .color(Self.yellow), lineWidth: 2)
-                let clock = start.addingTimeInterval(peakH * 3600)
-                let t = (peakToday ?? clock).formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+                let clock = (showTomorrow ? tStart : start).addingTimeInterval(peakH * 3600)
+                let t = ((showTomorrow ? peakTomorrow : peakToday) ?? clock).formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
                 ctx.draw(Text("Peak \(t)").font(.app(size: 10)).foregroundColor(.white), at: CGPoint(x: p.x, y: max(p.y - 12, 6)))
             }
             // now
-            if now > h0 && now < h1 {
+            if !showTomorrow && now > h0 && now < h1 {
                 let x = pt(now, 0).x
                 ctx.stroke(Path { $0.move(to: CGPoint(x: x, y: 0)); $0.addLine(to: CGPoint(x: x, y: plotH)) }, with: .color(.white), lineWidth: 1.2)
                 let p = pt(now, ft(now))

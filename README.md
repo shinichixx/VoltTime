@@ -37,7 +37,7 @@ S3XY Commander listens hard only for a minute after opening, a Wi-Fi change, or 
     view, Grid and Solar included, has an *App / TNB* (or *Calibrated*) switch.
   - **Impact** – Energy Value is the TNB bill without solar minus the bill with it (same maths as Utility Bill).
     Tesla-style cards for Day / Week / Month / Year / Lifetime: Self-Powered, Model 3 on solar (+ km on
-    sunshine), CO₂ avoided (0.740 kg/kWh, Peninsular 2024) and Solar Forecast (follows the period: today's curve, a past day's forecast and
+    sunshine), CO₂ avoided (0.740 kg/kWh, Peninsular 2024) and Solar Forecast (follows the period: today's forecast with hourly actual bars and a Today / Tomorrow switch, a past day's forecast and
     actual bars, longer periods actual bars with forecast marks; touch and hold to read one). Energy is kept on the phone in one
     file (energy.plist: one curve per day, 5-minute, or hourly where Home Assistant no longer had more) shared with the
     Energy page. Home energy, vehicle history, charges and drives are read once, kept for good and backed up; each update reads

@@ -204,6 +204,7 @@ struct SolarForecastCard: View {
     @ObservedObject private var log = SolarForecastLog.shared
     @State private var picked: Int?
     @State private var showInfo = false
+    @State private var showTomorrow = false   // Today view: Today / Tomorrow switch
 
     private let cal = Calendar.current
     private static let yellow = Color(red: 1, green: 0.8, blue: 0.2)
@@ -227,20 +228,22 @@ struct SolarForecastCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Text("Solar Forecast").font(.app(size: 14, weight: .semibold))
+                    .lineLimit(1).minimumScaleFactor(0.8)
                 Text(source).font(.app(size: 10, weight: .medium)).foregroundStyle(Color(white: 0.8))
                     .padding(.horizontal, 9).padding(.vertical, 3)
                     .background(Capsule().fill(Color(white: 0.22)))
                 Spacer(minLength: 0)
+                if isToday { daySwitch }
                 Button { showInfo = true } label: {
                     Image(systemName: "info.circle").font(.system(size: 16))
                 }
                 .buttonStyle(.plain).foregroundStyle(TeslaDark.labelGrey)
             }
-            if isToday { today }
+            if isToday { if showTomorrow { tomorrow } else { today } }
             else if singleDay { pastDay(range.start) }
             else { longer }
             Color.clear.frame(height: 0).infoSheet($showInfo, title: "Solar Forecast",
-                text: "Forecast from Solcast (older days: Forecast.Solar).\nActual = solar your inverter generated.\n% = (actual − forecast) ÷ forecast.")
+                text: "Forecast from Solcast (older days: Forecast.Solar).\nActual = solar your inverter generated (today: one bar per hour).\n% = (actual − forecast) ÷ forecast.")
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -248,39 +251,92 @@ struct SolarForecastCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
-    // MARK: Today
+    // MARK: Today / Tomorrow
+
+    private var daySwitch: some View {
+        HStack(spacing: 0) {
+            ForEach([false, true], id: \.self) { t in
+                Button { showTomorrow = t } label: {
+                    Text(t ? "Tomorrow" : "Today")
+                        .font(.app(size: 10, weight: showTomorrow == t ? .semibold : .medium))
+                        .foregroundStyle(showTomorrow == t ? Color.white : TeslaDark.rowLabel)
+                        .frame(width: 62, height: 22)
+                        .background(Capsule().fill(showTomorrow == t ? Color(white: 0.29) : .clear))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(1)
+        .background(Capsule().fill(Color(white: 0.1)))
+        .fixedSize()
+    }
+
+    /// Today's solar made in each clock hour (kWh, so the same height as the forecast's kW).
+    private var hourlyActual: [Double] {
+        var out = [Double](repeating: 0, count: 24)
+        guard let c = model.curve(range.start) else { return out }
+        for i in 0..<c.count { out[min(i * c.minutes / 60, 23)] += Double(c.solar[i]) }
+        return out
+    }
+
+    private func curveView(tomorrow: Bool, bars: [Double]) -> some View {
+        ForecastCurveView(today: model.forecastCurveToday, tomorrow: model.forecastCurveTomorrow,
+                          todayKWh: model.forecastToday, tomorrowKWh: model.forecastTomorrow,
+                          peakToday: model.peakToday, peakTomorrow: model.peakTomorrow,
+                          showTomorrow: tomorrow, bars: bars)
+            .frame(height: 150)
+            .padding(.top, 14)
+    }
+
+    private func legend(actual: Bool) -> some View {
+        HStack(spacing: 16) {
+            if actual {
+                HStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(ForecastCurveView.barColor).frame(width: 8, height: 9)
+                    Text("Actual")
+                }
+            }
+            HStack(spacing: 6) {
+                Capsule().fill(Self.yellow).frame(width: 14, height: 2)
+                Text(SolarSensors.current.isSolcast ? "Solcast forecast" : "Forecast")
+            }
+        }
+        .font(.app(size: 9)).foregroundStyle(TeslaDark.rowLabel)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 10)
+    }
 
     private var today: some View {
         let morning = log.forecast(range.start)
+        let made = model.flow(range.start)?.solar
+        let share: String? = made.flatMap { a in
+            model.forecastToday.flatMap { f in f > 0 ? String(format: "%.0f%% of forecast", a / f * 100) : nil }
+        }
         return VStack(alignment: .leading, spacing: 0) {
             bigNumber(model.forecastToday.map { Num.one($0) } ?? "—").padding(.top, 8)
             if SolarSensors.current.isSolcast, !readLine.isEmpty {
                 Text(readLine).font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 2)
             }
-            ForecastCurveView(today: model.forecastCurveToday, tomorrow: model.forecastCurveTomorrow,
-                              todayKWh: model.forecastToday, tomorrowKWh: model.forecastTomorrow,
-                              peakToday: model.peakToday, peakTomorrow: model.peakTomorrow)
-                .frame(height: 150)
-                .padding(.top, 14)
-            HStack(spacing: 16) {
-                HStack(spacing: 6) {
-                    Capsule().fill(Self.yellow).frame(width: 14, height: 2)
-                    Text(SolarSensors.current.isSolcast ? "Today, hourly Solcast" : "Today")
-                }
-                HStack(spacing: 6) {
-                    HStack(spacing: 2) { ForEach(0..<3, id: \.self) { _ in Capsule().fill(Color(white: 0.45)).frame(width: 3, height: 1.5) } }
-                    Text("Tomorrow")
-                }
-            }
-            .font(.app(size: 9)).foregroundStyle(TeslaDark.rowLabel)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 10)
+            curveView(tomorrow: false, bars: hourlyActual)
+            legend(actual: true)
             divider.padding(.top, 14)
             footRow("Morning forecast",
                     morning == nil ? "Not saved yet" : (log.isSolcast(range.start) ? log.readTime(range.start).map { "Set \(hm($0))" } : nil),
                     morning)
             divider.padding(.top, 12)
-            footRow("Tomorrow", model.peakTomorrow.map { "Peak \(hm($0))" }, model.forecastTomorrow)
+            footRow("Actual so far", share, made)
+        }
+    }
+
+    private var tomorrow: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            bigNumber(model.forecastTomorrow.map { Num.one($0) } ?? "—").padding(.top, 8)
+            if let p = model.peakTomorrow {
+                Text("Peak \(hm(p))").font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 2)
+            }
+            curveView(tomorrow: true, bars: hourlyActual)
+            legend(actual: false)
         }
     }
 
