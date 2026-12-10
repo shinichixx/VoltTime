@@ -564,6 +564,7 @@ struct ForecastCurveView: View {
                 ctx.draw(Text("Peak \(t)").font(.app(size: 10)).foregroundColor(.white), at: CGPoint(x: p.x, y: max(p.y - 12, 6)))
             }
             // now
+            let now = Date().timeIntervalSince(start) / 3600
             if !showTomorrow && now > h0 && now < h1 {
                 let x = pt(now, 0).x
                 ctx.stroke(Path { $0.move(to: CGPoint(x: x, y: 0)); $0.addLine(to: CGPoint(x: x, y: plotH)) }, with: .color(.white), lineWidth: 1.2)
