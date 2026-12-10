@@ -1,6 +1,6 @@
 # Teslar – how the app works
 
-**Current build: 275 · 10 Dec 2026**
+**Current build: 277 · 10 Dec 2026**
 This document is updated with every build. Repo: `shinichixx/VoltTime` (bundle and build ID stay "VoltTime"; the app and the .ipa are named Teslar).
 
 ---
@@ -92,7 +92,7 @@ Reads use Tessie's saved copy of the car, so **opening Teslar never wakes the ca
 | Live values (power, grid current, charging mode, weather, sun…) | One WebSocket link (`subscribe_entities`) | Pushed on every change while a page needs it; link closes after 1 min unused and when Teslar goes to the background. Without the link: plain requests every 5 s (backing off to 60 s when unreachable) |
 | Energy history (solar, import, export, vehicle) | Recorder statistics | Last ~10 days in **5-minute** steps, older in hourly steps; read once and kept; each refresh (≥ 60 s apart) reads only what's new |
 | Tuya meter power for a home charge (build 254) | History API, every reading | **Once per home session**, within 10 days of it (HA keeps 10 days). 15 s timeout; one failure stops the rest until next visit; sessions with no readings aren't asked again. Older sessions use the saved 5-min / hourly energy |
-| Grid current peaks (build 259) | Recorder statistics of `sensor.grid_current` (max / min): 5-minute for a day in the last 10 days, else hourly / daily / monthly | A finished period (2 h after it ends) is read **once and kept for good**; only the running period is read again, at most once a minute while it is viewed in Energy › Grid |
+| Grid current peak import (build 277) | Recorder 5-minute max of `sensor.grid_current`, then the History API for that block (exact minute) | **Every app open**: each of the last 10 days not yet saved, one peak per day, **kept for good**. Longer or older periods use recorder statistics (hourly / daily / monthly), with the saved days giving the minute |
 | Solar forecast | Solcast sensors | One forecast a day, kept for good |
 | Charging plan / helpers | Services on the `volttime_*` helpers | When you change a setting |
 
@@ -150,7 +150,7 @@ All in **Application Support** (private to the app), following Apple's guideline
 | **Used (Supercharger)** | Supercharger meter "Energy Delivered" (Tesla Fleet); Tessie's energy used until signed in |
 | **Added** | Battery % gained × usable capacity. Usable = Tessie capacity (buffer included) nearest the session × 95.5% |
 | **Efficiency** | Added ÷ Used, for charges of at least 5% and 2 kWh |
-| **Grid current** | Huawei meter on the incoming supply (import +, export −). My Home's GRID adds the amps from 40 A: white, orange above 50 A, red above 60 A (main DB 63 A). Energy › Grid shows the period's peak import (with "vehicle charging" when the Wall Connector was drawing) and peak export, and the share of the 63 A used |
+| **Grid current** | Huawei meter on the incoming supply (import +, export −). My Home's GRID adds the amps from 40 A: white, orange above 50 A, red above 60 A (main DB 63 A). Energy › Grid shows the period's peak import with its time ("Vehicle charging" when the Wall Connector was drawing) and a bar against 63 A that fades to amber at 50 A and red at 60 A |
 | **Charge Curve** | One graph over time from Tessie states every 30 s: charge level, **kW** on DC (Superchargers, or any session above 22 kW) or **A** at home and AC chargers, and the hottest module's temperature. Tiles: Peak Power (with battery %) or Peak Amps, and Peak Temp. No averages. Graph runs edge to edge like Energy (scale inside the right edge); legend "Charge % · Power kW (or Amps A) · Battery temp °C" above it, showing the readings while you tap and hold (native long-press, so the page scrolls freely). Drawn from at most ~120 points per curve; worked out once when the page opens |
 
 ---
@@ -173,6 +173,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 277 | 10 Dec 2026 | Each day's peak grid import saved to the minute when Teslar opens and kept for good (restore adds missing days); Grid Current redesigned in Tesla style; peak export removed |
 | 275 | 10 Dec 2026 | Built-in copy of the TNB bill figures, FusionSolar days and Wall Connector sessions removed from the code: they come only from the app's saved data and backups |
 | 274 | 10 Dec 2026 | My Car amps bar: only the latest value is sent, 1 s after the last tap; the amps reading (e.g. 7/32A) changes once the car confirms |
 | 273 | 10 Dec 2026 | Imported history is now your own data: FusionSolar days and Wall Connector sessions copied once into `history-fusionsolar.json` / `wallconnector-sessions.json`, and the bills' AFA, thresholds, General-tariff months and Sep – Nov calibration into the saved settings — all in backups and restored with them (missing entries only). The built-in copy is used only to fill gaps and goes in a later build |

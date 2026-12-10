@@ -32,7 +32,8 @@ enum AppData {
         guard let dict = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] else { return 0 }
         var n = 0
         for (k, v) in dict where settingPrefixes.contains(where: { k.hasPrefix($0) }) {
-            UserDefaults.standard.set(v, forKey: k)
+            if k == GridPeakStore.daysKey, let d = v as? Data { GridPeakStore.restoreDays(d) }   // adds missing days only
+            else { UserDefaults.standard.set(v, forKey: k) }
             n += 1
         }
         return n

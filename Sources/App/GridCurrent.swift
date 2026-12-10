@@ -1,9 +1,8 @@
 import SwiftUI
 
-// Build 259: grid current against the main DB's 63 A. My Home's GRID shows the amps from 40 A (MyHomeView);
-// Energy › Grid shows the period's peak import and export from Home Assistant's long-term statistics of
-// sensor.grid_current (Huawei meter; import +, export −). Build 260: a finished period is read once and kept for good
-// (GridPeakStore, in backups); only the running period is read again, at most once a minute while it is viewed.
+// Build 259: grid current against the main DB's 63 A. My Home's GRID shows the amps from 40 A (MyHomeView).
+// Build 277: peak import only. Each day's peak and its exact minute are synced from Home Assistant whenever the
+// app opens (GridPeakSync) and kept for good (in backups). HA keeps the raw readings about 10 days.
 
 enum GridLimit {
     static let mainDB = 63.0
@@ -15,45 +14,116 @@ enum GridLimit {
     static func color(_ a: Double) -> Color { a > danger ? red : a > warn ? orange : .white }
 }
 
-struct GridPeaks: Codable {
-    var importA: Double?
-    var importAt: Date?
-    var exportA: Double?
-    var exportAt: Date?
-    var step: String   // statistics period the times come from
+struct GridPeak: Codable {
+    var a: Double
+    var at: Date
+    var step: String          // "minute" (exact), else the statistics period the time comes from
+    var final: Bool = true    // false: a day still running, read again
 }
 
-/// Peaks of finished periods, kept for good. A settings key ("gridPeaks." prefix), so it goes into backups.
+/// Settings keys ("gridPeaks." prefix), so they go into backups.
 enum GridPeakStore {
-    static let key = "gridPeaks.saved"
+    static let daysKey = "gridPeaks.days"    // one peak per day, never cleared
+    static let key = "gridPeaks.periods"     // finished periods read from statistics (can be read again)
 
-    private static func all() -> [String: GridPeaks] {
-        guard let d = UserDefaults.standard.data(forKey: key) else { return [:] }
-        return (try? JSONDecoder().decode([String: GridPeaks].self, from: d)) ?? [:]
+    private static func read(_ k: String) -> [String: GridPeak] {
+        guard let d = UserDefaults.standard.data(forKey: k) else { return [:] }
+        return (try? JSONDecoder().decode([String: GridPeak].self, from: d)) ?? [:]
     }
 
-    static func get(_ k: String) -> GridPeaks? { all()[k] }
+    private static func write(_ k: String, _ v: [String: GridPeak]) {
+        if let d = try? JSONEncoder().encode(v) { UserDefaults.standard.set(d, forKey: k) }
+    }
 
-    static func put(_ k: String, _ p: GridPeaks) {
-        var a = all()
+    static func days() -> [String: GridPeak] { read(daysKey) }
+    static func saveDays(_ v: [String: GridPeak]) { write(daysKey, v) }
+    static func dayKey(_ d: Date) -> String { SharedFormat.date("yyyy-MM-dd").string(from: d) }
+
+    static func get(_ k: String) -> GridPeak? { read(key)[k] }
+
+    static func put(_ k: String, _ p: GridPeak) {
+        var a = read(key)
         a[k] = p
-        if let d = try? JSONEncoder().encode(a) { UserDefaults.standard.set(d, forKey: key) }
+        write(key, a)
     }
 
-    /// Re-download History (Home Energy): read again from Home Assistant.
-    static func clear() { UserDefaults.standard.removeObject(forKey: key) }
+    static func restoreDays(_ data: Data) {
+        guard let old = try? JSONDecoder().decode([String: GridPeak].self, from: data) else { return }
+        saveDays(days().merging(old) { mine, theirs in mine.step == "minute" || theirs.step != "minute" ? mine : theirs })
+    }
+
+    /// The highest saved day inside the range.
+    static func best(from: Date, to: Date) -> GridPeak? {
+        days().values.filter { $0.at >= from && $0.at < to }.max { $0.a < $1.a }
+    }
+
+    /// Re-download History (Home Energy). The saved days stay: Home Assistant no longer has the older ones.
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: key)
+        UserDefaults.standard.removeObject(forKey: "gridPeaks.saved")   // builds 260–276
+    }
+}
+
+/// Saves every day's peak import that Home Assistant can still give to the minute.
+@MainActor enum GridPeakSync {
+    private static var last = Date.distantPast
+    private static var task: Task<Void, Never>?
+
+    static func run() async {
+        if let task { return await task.value }
+        guard Date().timeIntervalSince(last) >= 60 else { return }
+        let t = Task { await sync() }
+        task = t
+        await t.value
+        task = nil
+    }
+
+    private static func sync() async {
+        guard let ha = HAClient.configured() else { return }
+        let cal = Calendar.current, now = Date()
+        let saved = GridPeakStore.days()
+        // Whole days only: the day that is partly purged is left to the hourly statistics.
+        let oldest = now.addingTimeInterval(-10 * 86400)
+        let missing = (0...10).reversed()
+            .compactMap { cal.date(byAdding: .day, value: -$0, to: cal.startOfDay(for: now)) }
+            .filter { $0 >= oldest && saved[GridPeakStore.dayKey($0)]?.final != true }
+        guard let first = missing.first, let ws = try? await HAWebSocket.connect(ha) else { return }
+        defer { ws.close() }
+        guard let rows = try? await ws.extremes(Entity.gridCurrent, start: first, end: now, period: "5minute") else { return }
+        var days = GridPeakStore.days()
+        for day in missing {
+            let next = cal.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86400)
+            guard let top = rows.filter({ $0.start >= day && $0.start < next && ($0.max ?? 0) > 0 })
+                    .max(by: { ($0.max ?? 0) < ($1.max ?? 0) }), let a = top.max else { continue }
+            var p = GridPeak(a: a, at: top.start, step: "5minute", final: false)
+            // The raw readings of that 5-minute block give the minute.
+            let raw = try? await ha.history([Entity.gridCurrent], since: top.start,
+                                            until: top.start.addingTimeInterval(300), allChanges: true, timeout: 20)
+            if let hit = raw?[Entity.gridCurrent]?.max(by: { $0.1 < $1.1 }), hit.1 > 0 {
+                p.at = max(hit.0, top.start)
+                p.step = "minute"
+                p.final = next < now.addingTimeInterval(-600)
+            }
+            let k = GridPeakStore.dayKey(day)
+            if let old = days[k], old.step == "minute", p.step != "minute", old.a >= p.a - 0.05 { continue }
+            days[k] = p
+        }
+        GridPeakStore.saveDays(days)
+        last = now
+    }
 }
 
 struct GridCurrentSection: View {
     @ObservedObject var store: EnergyStore
     let period: ImpactPeriod
     let range: PeriodRange
-    @State private var peaks: GridPeaks?
+    @State private var peak: GridPeak?
+    @State private var loaded = false
     @State private var failed = false
     @State private var showInfo = false
 
-    /// The running period, read again at most once a minute.
-    @MainActor private static var running: [String: (GridPeaks, Date)] = [:]
+    /// The running period's statistics, read again at most once a minute.
+    @MainActor private static var running: [String: (GridPeak, Date)] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -70,8 +140,8 @@ struct GridCurrentSection: View {
             .buttonStyle(.plain)
             .foregroundStyle(.white)
             .padding(.top, 15)
-            if let p = peaks {
-                card(p).padding(.top, 12)
+            if loaded, let p = peak {
+                figures(p).padding(.top, 14)
             } else {
                 Text(failed ? "Home Assistant couldn't be reached." : "Reading from Home Assistant…")
                     .font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 10)
@@ -79,113 +149,115 @@ struct GridCurrentSection: View {
         }
         .task(id: "\(period.rawValue)|\(range.start.timeIntervalSince1970)") { await load() }
         .infoSheet($showInfo, title: "Grid current",
-                   text: "From the Huawei meter on the incoming supply (Grid Current in Home Assistant).\n\nPeak import is the highest current drawn from the grid in this period; peak export the highest sent back. The main DB is rated 63 A: GRID on My Home shows the amps from 40 A, orange above 50 A and red above 60 A.\n\nTimes come from Home Assistant's statistics: to the 5 minutes for the last 10 days, to the hour before that.")
+                   text: "From the Huawei meter on the incoming supply (Grid Current in Home Assistant).\n\nPeak import is the highest current drawn from the grid in this period. The main DB is rated 63 A: the bar turns amber at 50 A and red at 60 A.\n\nEach day's peak and its minute are saved when Teslar opens and kept for good. Home Assistant keeps the readings about 10 days, so open Teslar at least once in that time; a missed day shows the hour only.")
     }
 
-    private func card(_ p: GridPeaks) -> some View {
-        let border = Color(white: 0.24)
-        return VStack(spacing: 0) {
-            row(icon: "arrow.down", tint: TeslaDark.rowLabel, title: "Peak import", sub: when(p.importAt, p.step, note: chargingNote(p.importAt)),
-                value: p.importA, color: p.importA.map(GridLimit.color) ?? .white)
-            Rectangle().fill(Color(white: 0.17)).frame(height: 1)
-            row(icon: "arrow.up", tint: Color(red: 0.37, green: 0.83, blue: 0.48), title: "Peak export", sub: when(p.exportAt, p.step, note: nil),
-                value: p.exportA, color: .white)
-            Rectangle().fill(Color(white: 0.17)).frame(height: 1)
-            limit(p.importA ?? 0)
-        }
-        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(border, lineWidth: 1))
-    }
-
-    private func row(icon: String, tint: Color, title: String, sub: String?, value: Double?, color: Color) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(tint).frame(width: 18)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.app(size: 13))
-                if let sub { Text(sub).font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel) }
-            }
-            Spacer()
-            Text(value.map { "\(Int($0.rounded())) A" } ?? "–").font(.app(size: 14, weight: .semibold)).foregroundStyle(color)
-        }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-    }
-
-    private func limit(_ peak: Double) -> some View {
-        let share = min(max(peak / GridLimit.mainDB, 0), 1)
+    private func figures(_ p: GridPeak) -> some View {
+        let sub = [dateLine(p), chargingNote(p.at, p.step)].compactMap { $0 }.joined(separator: " · ")
+        let share = min(max(p.a / GridLimit.mainDB, 0), 1)
         return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("\(Image(systemName: "arrow.down")) Peak import").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text("\(Int(p.a.rounded()))").font(.app(size: 28, weight: .semibold)).foregroundStyle(.white)
+                        Text("A").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(p.step == "day" || p.step == "month" ? "When" : "Time").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+                    Text(timeText(p)).font(.app(size: 28, weight: .semibold)).foregroundStyle(.white)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !sub.isEmpty {
+                Text(sub).font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 8)
+            }
+            bar(share).padding(.top, 14)
             HStack {
-                Text("Main DB").font(.app(size: 13))
+                Text("\(Int((share * 100).rounded()))% of Main DB")
                 Spacer()
-                Text("\(Int(GridLimit.mainDB)) A").font(.app(size: 14, weight: .semibold))
+                Text("\(Int(GridLimit.mainDB)) A")
             }
-            Text("Peak import used \(Int((share * 100).rounded()))% of the limit")
-                .font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 6)
-            GeometryReader { g in
-                let w = g.size.width
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color(white: 0.17))
-                    Capsule().fill(LinearGradient(colors: [Color(white: 0.56), Color(white: 0.56), GridLimit.color(peak)],
-                                                  startPoint: .leading, endPoint: .trailing))
-                        .frame(width: max(w * share, 8))
-                    Rectangle().fill(Color(white: 0.35)).frame(width: 1.5, height: 14).offset(x: w * GridLimit.warn / GridLimit.mainDB)
-                    Rectangle().fill(GridLimit.red).frame(width: 1.5, height: 14).offset(x: w * GridLimit.danger / GridLimit.mainDB)
-                }
-                .frame(height: 7)
-                .frame(maxHeight: .infinity)
-            }
-            .frame(height: 14)
-            .padding(.top, 10)
-            GeometryReader { g in
-                let w = g.size.width
-                ZStack(alignment: .topLeading) {
-                    Text("0 A")
-                    Text("50").position(x: w * GridLimit.warn / GridLimit.mainDB, y: 6)
-                    Text("60 A").position(x: w * GridLimit.danger / GridLimit.mainDB, y: 6)
-                }
-            }
-            .font(.app(size: 10)).foregroundStyle(TeslaDark.rowLabel)
-            .frame(height: 14)
-            .padding(.top, 3)
+            .font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 8)
         }
-        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 12)
+    }
+
+    /// Blue, fading to amber by 50 A and to red by 60 A; the colours stay at their amps.
+    private func bar(_ share: Double) -> some View {
+        let blue = Color(red: 91 / 255, green: 157 / 255, blue: 1)
+        let at: (Double) -> Double = { $0 / GridLimit.mainDB }
+        let fade = LinearGradient(stops: [
+            .init(color: blue, location: at(45)), .init(color: GridLimit.orange, location: at(GridLimit.warn)),
+            .init(color: GridLimit.orange, location: at(57)), .init(color: GridLimit.red, location: at(GridLimit.danger)),
+        ], startPoint: .leading, endPoint: .trailing)
+        return GeometryReader { g in
+            let w = g.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color(white: 0.19))
+                Rectangle().fill(fade)
+                    .mask(alignment: .leading) { Capsule().frame(width: max(w * share, 6)) }
+                ForEach([GridLimit.warn, GridLimit.danger], id: \.self) { v in
+                    Rectangle().fill(Color(white: 0.43)).frame(width: 1, height: 12).offset(x: w * at(v))
+                }
+            }
+            .frame(height: 6)
+            .frame(maxHeight: .infinity)
+        }
+        .frame(height: 12)
     }
 
     // MARK: Figures
 
-    private func when(_ t: Date?, _ step: String, note: String?) -> String? {
-        guard let t else { return nil }
-        let f: (String) -> String = { SharedFormat.date($0).string(from: t) }
-        let s: String
-        switch step {
-        case "5minute": s = f("HH:mm")
-        case "hour": s = period == .day ? "\(f("HH")):00–\(SharedFormat.date("HH").string(from: t.addingTimeInterval(3600))):00"
-                                        : "\(f("EEE d MMM")) · \(f("HH")):00"
-        case "day": s = f("EEE d MMM")
-        default: s = f("MMMM")
+    private func timeText(_ p: GridPeak) -> String {
+        let f: (String) -> String = { SharedFormat.date($0).string(from: p.at) }
+        switch p.step {
+        case "minute", "5minute": return f("HH:mm")
+        case "hour": return f("HH") + ":00"
+        case "day": return f("d MMM")
+        default: return f("MMMM")
         }
-        return note.map { s + " · " + $0 } ?? s
     }
 
-    /// "vehicle charging" when the saved energy shows the Wall Connector drawing at the peak.
-    private func chargingNote(_ t: Date?) -> String? {
-        guard let t, let c = store.curve(Calendar.current.startOfDay(for: t)), c.minutes > 0 else { return nil }
+    private func dateLine(_ p: GridPeak) -> String? {
+        guard period != .day, p.step != "day", p.step != "month" else { return nil }
+        return SharedFormat.date(period == .year || period == .lifetime ? "d MMM yyyy" : "EEE d MMM").string(from: p.at)
+    }
+
+    /// "Vehicle charging" when the saved energy shows the Wall Connector drawing at the peak.
+    private func chargingNote(_ t: Date, _ step: String) -> String? {
+        guard step != "day", step != "month",
+              let c = store.curve(Calendar.current.startOfDay(for: t)), c.minutes > 0 else { return nil }
         let i = Int(t.timeIntervalSince(Calendar.current.startOfDay(for: t)) / 60) / c.minutes
         guard i >= 0, i < c.count else { return nil }
         let kw = Double(c.car[i]) / (Double(c.minutes) / 60)
-        return kw > 1 ? "vehicle charging" : nil
+        return kw > 1 ? "Vehicle charging" : nil
     }
 
     @MainActor private func load() async {
-        let key = "\(period.rawValue)|\(range.start.timeIntervalSince1970)"
-        // Finished once Home Assistant has compiled its statistics (2 h after the period ends): read once, kept for good.
-        let finished = range.end < Date().addingTimeInterval(-7200)
-        if finished, let p = GridPeakStore.get(key) { peaks = p; return }
-        if !finished, let c = Self.running[key], Date().timeIntervalSince(c.1) < 60 { peaks = c.0; return }
-        peaks = nil
+        loaded = false
         failed = false
-        guard let ha = HAClient.configured(), let ws = try? await HAWebSocket.connect(ha) else { failed = true; return }
+        await GridPeakSync.run()
+        let saved = GridPeakStore.best(from: range.start, to: range.end)
+        if period == .day, let s = saved, s.step == "minute" { peak = s; loaded = true; return }
+        // Longer periods and older days: statistics, with the saved days giving the exact minute.
+        let stats = await statistics()
+        if let s = saved, s.a >= (stats?.a ?? 0) - 0.05 { peak = s } else { peak = stats }
+        loaded = peak != nil
+        failed = peak == nil
+    }
+
+    @MainActor private func statistics() async -> GridPeak? {
+        let key = "\(period.rawValue)|\(range.start.timeIntervalSince1970)"
+        // Finished once Home Assistant has compiled its statistics (2 h after the period ends): read once, kept.
+        let finished = range.end < Date().addingTimeInterval(-7200)
+        if finished, let p = GridPeakStore.get(key) { return p }
+        if !finished, let c = Self.running[key], Date().timeIntervalSince(c.1) < 60 { return c.0 }
+        guard let ha = HAClient.configured(), let ws = try? await HAWebSocket.connect(ha) else { return nil }
         defer { ws.close() }
         let end = min(range.end, Date())
-        // Finest step Home Assistant keeps for the period: 5 minutes (last 10 days), else hourly / daily / monthly.
         var steps: [String]
         switch period {
         case .day: steps = ["5minute", "hour"]
@@ -194,20 +266,13 @@ struct GridCurrentSection: View {
         case .year, .lifetime: steps = ["month"]
         }
         for step in steps {
-            guard let rows = try? await ws.extremes(Entity.gridCurrent, start: range.start, end: end, period: step) else { continue }
-            guard !rows.isEmpty else { continue }
-            var p = GridPeaks(step: step)
-            if let top = rows.filter({ ($0.max ?? 0) > 0 }).max(by: { ($0.max ?? 0) < ($1.max ?? 0) }) {
-                p.importA = top.max; p.importAt = top.start
-            }
-            if let low = rows.filter({ ($0.min ?? 0) < 0 }).min(by: { ($0.min ?? 0) < ($1.min ?? 0) }) {
-                p.exportA = low.min.map(abs); p.exportAt = low.start
-            }
-            if p.importA == nil { p.importA = 0 }
+            guard let rows = try? await ws.extremes(Entity.gridCurrent, start: range.start, end: end, period: step),
+                  !rows.isEmpty else { continue }
+            let top = rows.filter({ ($0.max ?? 0) > 0 }).max(by: { ($0.max ?? 0) < ($1.max ?? 0) })
+            let p = GridPeak(a: top?.max ?? 0, at: top?.start ?? range.start, step: step)
             if finished { GridPeakStore.put(key, p) } else { Self.running[key] = (p, Date()) }
-            peaks = p
-            return
+            return p
         }
-        failed = true
+        return nil
     }
 }
