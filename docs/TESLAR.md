@@ -1,6 +1,6 @@
 # Teslar – how the app works
 
-**Current build: 278 · 10 Dec 2026**
+**Current build: 279 · 10 Dec 2026**
 This document is updated with every build. Repo: `shinichixx/VoltTime` (bundle and build ID stay "VoltTime"; the app and the .ipa are named Teslar).
 
 ---
@@ -173,6 +173,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 279 | 10 Dec 2026 | My Car › Charging grey text: "Charges from excess solar" (Routine, outside charging hours) and "Charges from excess solar only" (Excess Solar) |
 | 278 | 10 Dec 2026 | Solar Forecast (today): Today / Tomorrow switch; Today shows hourly actual solar bars against the forecast line, with Actual so far and % of forecast; Tomorrow shows its forecast and peak time |
 | 277 | 10 Dec 2026 | Each day's peak grid import saved to the minute when Teslar opens and kept for good (restore adds missing days); Grid Current redesigned in Tesla style; peak export removed |
 | 275 | 10 Dec 2026 | Built-in copy of the TNB bill figures, FusionSolar days and Wall Connector sessions removed from the code: they come only from the app's saved data and backups |

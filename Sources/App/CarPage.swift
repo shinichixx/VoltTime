@@ -653,12 +653,12 @@ struct CarView2: View {
         case "Routine":
             let h = Calendar.current.component(.hour, from: Date())
             guard h >= 19 || h < 7, !HomeMath.isNoChargeNight(Date(), calendar: .current) else {
-                return "Charges from excess solar at home"
+                return "Charges from excess solar"
             }
             let start = (home.active ? home.scheduledStart : nil) ?? home.plannedStart()
             let r = home.readyMinutes
             return "Starts " + Self.hhmm.string(from: start) + " · Ready by " + String(format: "%02d:%02d", r / 60, r % 60)
-        case "Excess Solar": return "Charges from excess solar at home"
+        case "Excess Solar": return "Charges from excess solar only"
         case "Fast": return "Fast · charges at \(c.ampsCap)A when plugged in"
         case "Off": return "Off · no charging required"
         default: return ChargingMode.named(m).title
