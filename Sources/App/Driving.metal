@@ -49,13 +49,13 @@ static float3 wheel(SwiftUI::Layer layer, float3 c, float2 P, float k, float2 ce
 }
 
 [[ stitchable ]] half4 drivingMotion(float2 position, SwiftUI::Layer layer, float width,
-                                     float s, float kmh, float angle, float glint) {
+                                     float s, float kmh, float angle, float glint,
+                                     texture2d<half> still) {
     float k = 1179.0 / max(width, 1.0);
     float2 P = position * k;
     half4 original = layer.sample(position);
     float3 c = float3(original.rgb);
     float on = smoothstep(0.0, 10.0, kmh);
-    if (on <= 0.0) return original;
 
     // Wheels: slow speeds turn the spokes; quick speeds blur them (sharp spokes would seem to run backwards).
     float quick = smoothstep(30.0, 45.0, kmh);
@@ -90,15 +90,7 @@ static float3 wheel(SwiftUI::Layer layer, float3 c, float2 P, float k, float2 ce
         float3 road = 0.5 * (float3(layer.sample(position - float2(0.0, 11.0 / k)).rgb)
                            + float3(layer.sample(position + float2(0.0, 11.0 / k)).rgb));
         c = mix(c, road, wipe);
-        float dash = 0.0;
-        for (int j = 0; j < 12; j++) {
-            float t = fract((P.x - s + step * float(j) / 12.0) / 500.0);
-            dash += smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.5, 0.58, t));
-        }
-        float h = off / (3.2 - clamp((P.x - 760.0) / 320.0, 0.0, 1.0));
-        float a = exp(-h * h * h * h) * smoothstep(745.0, 850.0, P.x) * (1.0 - smoothstep(1000.0, 1090.0, P.x))
-                * 0.92 * dash / 12.0 * on;
-        c = mix(c, float3(150.0, 150.0, 154.0) / 255.0, a);
+        // The photo's own line is wiped here; the dotted line is drawn below.
     }
 
     // Faint, soft swirling wake behind the boot.
@@ -126,6 +118,22 @@ static float3 wheel(SwiftUI::Layer layer, float3 c, float2 P, float k, float2 ce
         }
         float a = clamp(wake * 0.21 * ends * (0.12 + 0.88 * pulse / 6.0) * on, 0.0, 1.0);
         c = mix(c, float3(215.0, 232.0, 245.0) / 255.0, a);
+    }
+    // Stopped (in D / R / N): the clean photo, no trail or dust; it gives way to the moving one by 10 km/h.
+    constexpr sampler smooth(filter::linear, address::clamp_to_edge);
+    float2 uv = P / float2(1179.0, 544.0);
+    c = mix(float3(still.sample(smooth, uv).rgb), c, on);
+
+    // The dotted road line: still at 0 km/h, then moving at the road's speed (period 300 px, no strobing to 160 km/h).
+    if (P.x > 150.0 && P.x < 1110.0 && abs(off) < 8.0) {
+        float dash = 0.0;
+        for (int j = 0; j < 12; j++) {
+            float t = fract((P.x - 40.0 - s + step * float(j) / 12.0) / 300.0);
+            dash += smoothstep(0.0, 0.07, t) * (1.0 - smoothstep(0.35, 0.47, t));
+        }
+        float h = off / (3.2 - clamp((P.x - 760.0) / 320.0, 0.0, 1.0));
+        float fade = clamp((P.x - 150.0) / 300.0, 0.0, 1.0) * clamp((1110.0 - P.x) / 220.0, 0.0, 1.0);
+        c = mix(c, float3(178.0, 178.0, 180.0) / 255.0, exp(-h * h * h * h) * fade * 0.8 * dash / 12.0);
     }
     return half4(half3(clamp(c, 0.0, 1.0)), original.a);
 }

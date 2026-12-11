@@ -140,9 +140,10 @@ struct DrivingMotion<Photo: View>: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: AnimationRate.normal, paused: !running)) { tl in
             let m = meter.advance(to: tl.date.timeIntervalSinceReferenceDate, fallback: speed)
+            let still = Image(uiImage: UIImage(named: "car_stopped.jpg") ?? UIImage())
             photo().visualEffect { content, geo in
                 content.layerEffect(ShaderLibrary.drivingMotion(.float(geo.size.width), .float(m.s), .float(m.kmh),
-                                                                .float(m.angle), .float(m.glint)),
+                                                                .float(m.angle), .float(m.glint), .image(still)),
                                     maxSampleOffset: CGSize(width: 90, height: 40))
             }
         }
