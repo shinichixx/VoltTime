@@ -52,8 +52,8 @@ S3XY Commander listens hard only for a minute after opening, a Wi-Fi change, or 
     (home Wi-Fi address first, Tailscale when it does not answer; Menu › Connection shows which one is in use).
   The 9 scenario photos are built in (`Sources/Photos`, JPEG at iPhone width, ~1 MB total).
 - Parked and asleep, the running light on the My Car photo is out.
-- In D / R / N the My Car photo moves: wheels spin, its wind and dust flow back and the road line runs at the
-  tyres’ speed (one Metal shader, resting when My Car is not in front).
+- In D / R / N the My Car photo moves at the phone's GPS speed (else Tessie's): wheels, road line, a trail following the
+  road's perspective and a faint wake (one Metal shader; still at 0 km/h; resting when My Car is not in front).
 - While driving, My Car’s *Charging* row shows the charger sites within 5 km of the vehicle, counted on the phone
   from a saved 25 km Open Charge Map area centred 10 km ahead (new area at 15 km from its centre or after 24 hours,
   at most one request a minute).

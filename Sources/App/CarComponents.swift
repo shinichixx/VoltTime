@@ -55,7 +55,7 @@ struct CarScene: View {
         let img = CarArt.image(for: car)
         let aspect = img.map { $0.size.width / max($0.size.height, 1) } ?? 2.17
         ZStack {
-            CrossFadingPhoto(name: CarArt.name(for: car), driving: CarArt.isDriving(car), moving: moving)
+            CrossFadingPhoto(name: CarArt.name(for: car), driving: CarArt.isDriving(car), moving: moving, speed: car.speedKmh)
             if let lamp = CarArt.lampOff(for: car) {
                 GeometryReader { g in
                     let r = CarArt.lampRect
@@ -91,6 +91,7 @@ private struct CrossFadingPhoto: View {
     let name: String
     let driving: Bool
     let moving: Bool
+    let speed: Double?
     @State private var shown: String?
     @State private var shownDriving = false
     @State private var previous: String?
@@ -120,27 +121,34 @@ private struct CrossFadingPhoto: View {
     @ViewBuilder private func layer(_ n: String, driving: Bool) -> some View {
         if let img = UIImage(named: n) {
             let photo = Image(uiImage: img).resizable().scaledToFit()
-            if driving { DrivingMotion(moving: moving) { photo } } else { photo }
+            if driving { DrivingMotion(moving: moving, speed: speed) { photo } } else { photo }
         }
     }
 }
 
-/// Spinning wheels, drifting wind and dust and a moving road line on the driving photo (Driving.metal).
+/// Spinning wheels, trailing air and a moving road line on the driving photo (Driving.metal), at the phone's speed.
 struct DrivingMotion<Photo: View>: View {
     var moving: Bool
+    var speed: Double?
     @ViewBuilder var photo: () -> Photo
     @Environment(\.scenePhase) private var phase
     @Environment(\.sceneLive) private var live
+    @State private var meter = DriveSpeed()
+
+    private var running: Bool { moving && live && phase == .active }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: AnimationRate.normal, paused: !moving || !live || phase != .active)) { tl in
-            let loop = 1.44   // seconds
-            let p = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: loop) / loop
+        TimelineView(.animation(minimumInterval: AnimationRate.normal, paused: !running)) { tl in
+            let m = meter.advance(to: tl.date.timeIntervalSinceReferenceDate, fallback: speed)
             photo().visualEffect { content, geo in
-                content.layerEffect(ShaderLibrary.drivingMotion(.float(geo.size.width), .float(p)),
-                                    maxSampleOffset: CGSize(width: 40, height: 12))
+                content.layerEffect(ShaderLibrary.drivingMotion(.float(geo.size.width), .float(m.s), .float(m.kmh),
+                                                                .float(m.angle), .float(m.glint)),
+                                    maxSampleOffset: CGSize(width: 90, height: 40))
             }
         }
+        .onAppear { if running { meter.start() } }
+        .onChange(of: running) { _, on in on ? meter.start() : meter.stop() }
+        .onDisappear { meter.stop() }
     }
 }
 
