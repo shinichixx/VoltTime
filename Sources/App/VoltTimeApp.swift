@@ -1,10 +1,13 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct VoltTimeApp: App {
     init() {
         BackupReminder.registerDefaults()
         BatteryAlerts.registerDefaults()
+        // Set at launch so a tap that opens the app is delivered too.
+        UNUserNotificationCenter.current().delegate = NotificationTap.shared
     }
 
     var body: some Scene {
@@ -139,6 +142,7 @@ struct ContentView: View {
                 switch route {
                 case .energy: EnergyView(store: energy)
                 case .energyView(let c): EnergyView(store: energy, start: c)
+                case .backup: BackupPage(energy: energy, home: home)
                 case .settings: SettingsPage(energy: energy, myHome: myHome, path: $path)
                 case .energyGraph: EnergyGraphPage()
                 case .calibration: CalibrationListPage(energy: energy)
@@ -197,6 +201,12 @@ struct ContentView: View {
             LimitSheet(model: home)
                 .presentationDetents([.height(450)])
                 .presentationDragIndicator(.visible)
+        }
+        .onReceive(NotificationTap.shared.$openBackup) { open in
+            guard open else { return }
+            home.showLimitSheet = false
+            path = [.menu, .backup]
+            NotificationTap.shared.openBackup = false
         }
         .onOpenURL { url in
             // volttime://limit (notification "Others…") or volttime://home -> My Home → Charging

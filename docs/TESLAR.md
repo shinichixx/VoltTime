@@ -1,6 +1,6 @@
 # Teslar – how the app works
 
-**Current build: 282 · 11 Dec 2026**
+**Current build: 285 · 11 Dec 2026**
 This document is updated with every build. Repo: `shinichixx/VoltTime` (bundle and build ID stay "VoltTime"; the app and the .ipa are named Teslar).
 
 ---
@@ -130,7 +130,7 @@ All in **Application Support** (private to the app), following Apple's guideline
 | Settings (`tariff.`, `home.`, `car.`, `profile.`, `gridPeaks.`…) | Rate plan, AFA (bill rates from Dec 2025), General-tariff months (`tariff.generalMonths`), bill calibration, holidays, destinations, tyre log, grid current peaks… | small | ✔ |
 | **Keychain** | Tessie, Home Assistant, Open Charge Map, Tesla Fleet credentials | — | ✘ never |
 
-**Backup:** one compressed file saved to iCloud Drive (weekly reminder). On the phone: one compressed snapshot a day (last 3) and one before every restore, in `Application Support/Snapshots`, excluded from iCloud backup.
+**Backup:** one compressed file saved to iCloud Drive (weekly reminder; tapping it opens Backup & restore). On the phone: one compressed snapshot a day (last 3) and one before every restore, in `Application Support/Snapshots`, excluded from iCloud backup.
 
 **Re-download History** (Menu › Connection) reads everything again from the start (Home Energy also clears the grid current peaks).
 

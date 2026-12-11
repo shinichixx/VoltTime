@@ -7,6 +7,7 @@ enum Route: Hashable {
     case energy, settings, tripCharge, vehicleCharging, ratePlan, chargeDetails, homeAssistant, charge, impact, energyGraph, calibration
     case menu, carDetail(CarDetail), energyView(EnergyComponent)
     case chargeSession(Double)   // a Charge History session, by its start time
+    case backup   // opened by the weekly reminder
 }
 
 // MARK: - Shared dark building blocks

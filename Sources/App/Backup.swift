@@ -248,7 +248,7 @@ enum BackupReminder {
     static let enabledKey = "backupReminder.on"
     static let weekdayKey = "backupReminder.weekday"    // 1 = Sunday … 7 = Saturday
     static let minutesKey = "backupReminder.minutes"    // minutes after midnight
-    private static let id = "volttime-weekly-backup"
+    static let id = "volttime-weekly-backup"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [enabledKey: true, weekdayKey: 1, minutesKey: 21 * 60])
@@ -270,6 +270,21 @@ enum BackupReminder {
         when.minute = d.integer(forKey: minutesKey) % 60
         let trigger = UNCalendarNotificationTrigger(dateMatching: when, repeats: true)
         try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+    }
+}
+
+/// Tapping the weekly reminder asks ContentView to open Backup & restore.
+final class NotificationTap: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
+    static let shared = NotificationTap()
+    @Published var openBackup = false
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let backup = response.notification.request.identifier == BackupReminder.id
+        DispatchQueue.main.async {
+            if backup { self.openBackup = true }
+            completionHandler()
+        }
     }
 }
 
