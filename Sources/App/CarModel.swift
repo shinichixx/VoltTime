@@ -201,21 +201,54 @@ final class CarModel: ObservableObject {
         didSet {
             // While driving you're in the car: the phone's position replaces Tessie's slower one.
             let d = ["D", "R", "N"].contains(car.gear)
-            if d != drivePhone.on { d ? drivePhone.start() : drivePhone.stop() }
-            if d, let f = drivePhone.fix { overlay(f) }
+            if d != drivePhone.on {
+                d ? drivePhone.start() : drivePhone.stop()
+                if !d { mismatches = 0; phoneSpeed = nil; if car.phoneAway == true { car.phoneAway = false } }
+            }
+            guard d else { return }
+            checkPhoneIsWithCar()
+            if car.phoneAway != true, let f = drivePhone.fix { overlay(f) }
         }
     }
     private lazy var drivePhone: DrivePhone = {
         let p = DrivePhone()
         p.onFix = { [weak self] f in
-            guard let self, self.driving else { return }
+            guard let self, self.driving, self.car.phoneAway != true else { return }
+            // Fixes come every second while My Car shows the speed: move the map only every 100 m, as before.
+            if let la = self.car.lat, let lo = self.car.lon, f.distance(from: CLLocation(latitude: la, longitude: lo)) < 100 { return }
             var c = self.car; c.lat = f.coordinate.latitude; c.lon = f.coordinate.longitude
             if f.course >= 0 { c.heading = f.course }
             self.car = c
         }
         p.onTown = { [weak self] t in self?.phoneTown = t }
+        p.onSpeed = { [weak self] v in
+            let r = v.map { $0.rounded() }
+            if self?.phoneSpeed != r { self?.phoneSpeed = r }
+        }
         return p
     }()
+    /// The phone's GPS speed (km/h), only while My Car is on screen in Drive.
+    @Published var phoneSpeed: Double?
+    func trackSpeed(_ on: Bool) { drivePhone.speedMode(on); if !on { phoneSpeed = nil } }
+    /// Speed for the status line: the phone's, else Tessie's.
+    var shownSpeed: Double { (car.phoneAway == true ? nil : phoneSpeed) ?? car.speedKmh ?? 0 }
+
+    private var checkedAt = 0.0
+    private var mismatches = 0
+    /// Tessie lags, so compare its position with where the phone was at that same moment.
+    /// Two readings in a row more than 2 km apart: the phone isn't with the car. One match brings it back.
+    private func checkPhoneIsWithCar() {
+        guard let at = car.tessieAt, at != checkedAt, let la = car.tessieLat, let lo = car.tessieLon,
+              let p = drivePhone.position(at: Date(timeIntervalSince1970: at)) else { return }
+        checkedAt = at
+        mismatches = p.distance(from: CLLocation(latitude: la, longitude: lo)) > 2000 ? mismatches + 1 : 0
+        let away = mismatches >= 2
+        guard away != (car.phoneAway == true) else { return }
+        var c = car
+        c.phoneAway = away
+        if away { c.lat = la; c.lon = lo }
+        car = c
+    }
     @Published var phoneTown: String?
     private func overlay(_ f: CLLocation) {
         guard car.lat != f.coordinate.latitude || car.lon != f.coordinate.longitude else { return }
@@ -885,7 +918,7 @@ final class CarModel: ObservableObject {
 
     /// Town the car is in, from Tessie's address ("Kemaman, Terengganu, Malaysia" → "Kemaman").
     var townWord: String? {
-        if driving, let t = phoneTown { return t }
+        if driving, car.phoneAway != true, let t = phoneTown { return t }
         guard let a = car.address, let first = a.split(separator: ",").first else { return nil }
         let t = first.trimmingCharacters(in: .whitespaces)
         return t.isEmpty ? nil : t
@@ -984,6 +1017,20 @@ final class CarModel: ObservableObject {
     var fix: CLLocation? { manager.location.flatMap { Date().timeIntervalSince($0.timestamp) < 15 ? $0 : nil } }
     var onFix: (CLLocation) -> Void = { _ in }
     var onTown: (String?) -> Void = { _ in }
+    var onSpeed: (Double?) -> Void = { _ in }
+    private var trail: [CLLocation] = []   // last 15 min, to match against Tessie's older position
+    private var speedExpiry: Task<Void, Never>?
+    /// Where the phone was at `t` (a fix within 15 s of it), else nil.
+    func position(at t: Date) -> CLLocation? {
+        let near = trail.min { abs($0.timestamp.timeIntervalSince(t)) < abs($1.timestamp.timeIntervalSince(t)) }
+        return near.flatMap { abs($0.timestamp.timeIntervalSince(t)) <= 15 ? $0 : nil }
+    }
+    /// Every GPS fix while the speed is on screen; the lighter 100 m steps otherwise.
+    func speedMode(_ on: Bool) {
+        manager.desiredAccuracy = on ? kCLLocationAccuracyBest : kCLLocationAccuracyNearestTenMeters
+        manager.distanceFilter = on ? kCLDistanceFilterNone : 100
+        if !on { speedExpiry?.cancel() }
+    }
 
     override init() {
         super.init()
@@ -998,10 +1045,20 @@ final class CarModel: ObservableObject {
         if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
         manager.startUpdatingLocation()
     }
-    func stop() { on = false; manager.stopUpdatingLocation(); lastTownAt = nil; onTown(nil) }
+    func stop() { on = false; manager.stopUpdatingLocation(); speedExpiry?.cancel(); trail = []; lastTownAt = nil; onTown(nil) }
 
     private func got(_ l: CLLocation) {
         guard on, l.horizontalAccuracy >= 0, l.horizontalAccuracy < 100 else { return }
+        trail.append(l)
+        trail.removeAll { l.timestamp.timeIntervalSince($0.timestamp) > 900 }
+        if l.speed >= 0, l.speedAccuracy >= 0, l.speedAccuracy < 5 {
+            onSpeed(l.speed < 0.6 ? 0 : l.speed * 3.6)   // GPS jitter at a red light
+            speedExpiry?.cancel()
+            speedExpiry = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(5))
+                if !Task.isCancelled { self?.onSpeed(nil) }   // signal lost: fall back to Tessie
+            }
+        }
         onFix(l)
         if let a = lastTownAt, l.distance(from: a) < 1000 { return }
         lastTownAt = l

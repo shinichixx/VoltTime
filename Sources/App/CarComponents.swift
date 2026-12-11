@@ -55,7 +55,8 @@ struct CarScene: View {
         let img = CarArt.image(for: car)
         let aspect = img.map { $0.size.width / max($0.size.height, 1) } ?? 2.17
         ZStack {
-            CrossFadingPhoto(name: CarArt.name(for: car), driving: CarArt.isDriving(car), moving: moving, speed: car.speedKmh)
+            CrossFadingPhoto(name: CarArt.name(for: car), driving: CarArt.isDriving(car), moving: moving, speed: car.speedKmh,
+                              usePhone: car.phoneAway != true)
             if let lamp = CarArt.lampOff(for: car) {
                 GeometryReader { g in
                     let r = CarArt.lampRect
@@ -92,6 +93,7 @@ private struct CrossFadingPhoto: View {
     let driving: Bool
     let moving: Bool
     let speed: Double?
+    var usePhone = true
     @State private var shown: String?
     @State private var shownDriving = false
     @State private var previous: String?
@@ -121,7 +123,7 @@ private struct CrossFadingPhoto: View {
     @ViewBuilder private func layer(_ n: String, driving: Bool) -> some View {
         if let img = UIImage(named: n) {
             let photo = Image(uiImage: img).resizable().scaledToFit()
-            if driving { DrivingMotion(moving: moving, speed: speed) { photo } } else { photo }
+            if driving { DrivingMotion(moving: moving, speed: speed, usePhone: usePhone) { photo } } else { photo }
         }
     }
 }
@@ -130,6 +132,7 @@ private struct CrossFadingPhoto: View {
 struct DrivingMotion<Photo: View>: View {
     var moving: Bool
     var speed: Double?
+    var usePhone = true
     @ViewBuilder var photo: () -> Photo
     @Environment(\.scenePhase) private var phase
     @Environment(\.sceneLive) private var live
@@ -139,7 +142,7 @@ struct DrivingMotion<Photo: View>: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: AnimationRate.normal, paused: !running)) { tl in
-            let m = meter.advance(to: tl.date.timeIntervalSinceReferenceDate, fallback: speed)
+            let m = meter.advance(to: tl.date.timeIntervalSinceReferenceDate, fallback: speed, usePhone: usePhone)
             let still = Image(uiImage: UIImage(named: "car_stopped.jpg") ?? UIImage())
             photo().visualEffect { content, geo in
                 content.layerEffect(ShaderLibrary.drivingMotion(.float(geo.size.width), .float(m.s), .float(m.kmh),

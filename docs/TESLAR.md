@@ -1,6 +1,6 @@
 # Teslar – how the app works
 
-**Current build: 285 · 11 Dec 2026**
+**Current build: 286 · 11 Dec 2026**
 This document is updated with every build. Repo: `shinichixx/VoltTime` (bundle and build ID stay "VoltTime"; the app and the .ipa are named Teslar).
 
 ---
@@ -173,6 +173,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 286 | 11 Dec 2026 | My Car in Drive: speed on the status line (phone GPS, else Tessie’s), tracked only while My Car is on screen; phone ignored if two Tessie positions are over 2 km from where it was at those moments |
 | 282 | 11 Dec 2026 | Stopped in D / R / N: clean photo with driver, no trail or dust, still dotted road line that moves off with the car |
 | 281 | 11 Dec 2026 | Driving animation follows the phone’s GPS speed (else Tessie’s); trail follows the road’s perspective; faint wake; motion-blurred wheels; still at 0 km/h |
 | 280 | 11 Dec 2026 | Energy day graph smoothing (My Home › Settings › Energy Graph: Off / Light / Medium, Light by default); drawing only, tapped values and totals unchanged |

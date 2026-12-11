@@ -25,8 +25,8 @@ import CoreLocation
     func stop() { manager.stopUpdatingLocation(); gps = nil; last = nil }
 
     /// Moves the picture on to time `t`.
-    func advance(to t: Double, fallback: Double?) -> (s: Double, kmh: Double, angle: Double, glint: Double) {
-        let fresh = gps.flatMap { Date().timeIntervalSince($0.at) < 4 ? $0.kmh : nil }
+    func advance(to t: Double, fallback: Double?, usePhone: Bool = true) -> (s: Double, kmh: Double, angle: Double, glint: Double) {
+        let fresh = !usePhone ? nil : gps.flatMap { Date().timeIntervalSince($0.at) < 4 ? $0.kmh : nil }
         var target = fresh ?? fallback ?? 40
         if !target.isFinite { target = 0 }
         target = min(max(target, 0), 160)

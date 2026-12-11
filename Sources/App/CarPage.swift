@@ -200,6 +200,7 @@ struct CarView2: View {
                         await myHome.keepLive()   // shared with My Home: one loop
                     }
                 Color.clear
+                    .onChange(of: chargersLive, initial: true) { _, on in model.trackSpeed(on) }
                     .task(id: chargersLive) {
                         // The loop only looks at the saved position; Open Charge Map is read when a new area is due.
                         while chargersLive, !Task.isCancelled {
@@ -390,7 +391,8 @@ struct CarView2: View {
         if c.chargingState == "Complete" { return "Charge complete" }
         let place = model.whereLine
         // "Driving · Kemaman" already says it: don't repeat "Driving" from the status word
-        return (model.statusWord == "Driving" ? [place] : [model.statusWord, place]).joined(separator: " · ")
+        if model.statusWord != "Driving" { return model.statusWord + " · " + place }
+        return model.driving ? place + " · \(Int(model.shownSpeed.rounded())) km/h" : place
     }
 
     // MARK: Charging box (Tesla app: 10 pt margins, 4 pt corners, 178 + 1 + 46 pt)

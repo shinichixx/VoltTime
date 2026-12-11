@@ -192,6 +192,11 @@ struct CarSnapshot: Codable, Equatable {
     var odometerKm: Double?
     var gear = "P"
     var speedKmh: Double?
+    // Build 286: Tessie's own position with the moment it was taken, and whether the phone was found elsewhere.
+    var tessieLat: Double? = nil
+    var tessieLon: Double? = nil
+    var tessieAt: Double? = nil          // seconds since 1970
+    var phoneAway: Bool? = nil
     var lat: Double?
     var lon: Double?
     var address: String?
@@ -337,6 +342,9 @@ struct CarSnapshot: Codable, Equatable {
         if let v = vs?["car_version"] as? String, let first = v.split(separator: " ").first { software = String(first) }
         gear = (ds?["shift_state"] as? String) ?? "P"
         speedKmh = d(ds, "speed").map { $0 * 1.609344 }
+        tessieLat = d(ds, "latitude")
+        tessieLon = d(ds, "longitude")
+        tessieAt = d(ds, "gps_as_of") ?? d(ds, "timestamp").map { $0 / 1000 }
         lat = d(ds, "latitude") ?? lat
         lon = d(ds, "longitude") ?? lon
         heading = d(ds, "heading") ?? heading
