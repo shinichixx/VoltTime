@@ -3,7 +3,8 @@ import SwiftUI
 /// My Home's sky, light and weather. Picked from Home Assistant: the sun's height (sun.sun), the current
 /// weather (Pirate Weather; met.no while it is unavailable) and the solar power.
 ///   1. Sun below the horizon → night.
-///   2. Raining (and solar under 2 kW, so a wrong forecast can't rain on a sunny roof) → rain.
+///   2. Raining (and solar under 2 kW, so a wrong forecast can't rain on a sunny roof) → falling rain, over the dark
+///      rain sky below 0.5 kW, else the overcast sky.
 ///   3. Sun under 15° → sunrise / sunset, or a cloudy low-sun sky when it's cloudy.
 ///   4. Sun higher → solar kW (3-minute average, like the Excess Solar automation) sets the sky: ≤2 overcast, ≤3 mostly cloudy, ≤4 partly cloudy, ≤5 mostly sunny, above clear.
 /// Each sky has 4 photos (car charging / plugged in / garage shut / home, unplugged). To keep the app small
@@ -77,7 +78,11 @@ enum HomeSky: Int, CaseIterable {
             morning = hour < 12.5
         }
         if !up { return .night }
-        if raining(r) { return .rain }
+        // Rain: the dark photo only when solar is very low; brighter days get the overcast sky, with the rain over it.
+        if raining(r) {
+            let darkBelow = previous == .rain ? 650.0 : 500.0
+            return (r.solarW ?? 0) < darkBelow ? .rain : .overcast
+        }
         // Cloud cover with a buffer: cloudy from 80 %, clear again only below 65 %.
         let cloudLimit = previous == .lowSunCloudy ? 65.0 : 80.0
         let cloudy = (r.weather.map { cloudyStates.contains($0) } ?? false) || (r.cloud ?? 0) >= cloudLimit
