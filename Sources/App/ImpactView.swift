@@ -482,7 +482,8 @@ struct ForecastCurveView: View {
     let peakToday: Date?
     let peakTomorrow: Date?
     var showTomorrow = false
-    var bars: [Double] = []      // today's actual kWh per clock hour
+    var bars: [Double] = []      // actual kWh per clock hour
+    var day: Date? = nil         // a past day (its saved curve is passed as `today`)
     static let barColor = Color(red: 1, green: 0.93, blue: 0.67).opacity(0.42)
 
     private let cal = Calendar.current
@@ -510,7 +511,7 @@ struct ForecastCurveView: View {
 
     var body: some View {
         Canvas { ctx, size in
-            let start = cal.startOfDay(for: Date())
+            let start = cal.startOfDay(for: day ?? Date())
             let tStart = cal.date(byAdding: .day, value: 1, to: start) ?? start
             let ft = series(today, todayKWh, peakToday, start)
             let fm = series(tomorrow, tomorrowKWh, peakTomorrow, tStart)
@@ -553,7 +554,7 @@ struct ForecastCurveView: View {
                     ctx.fill(Path(roundedRect: r, cornerRadius: min(3, r.height / 2)), with: .color(Self.barColor))
                 }
             }
-            ctx.stroke(path(f, h0, h1), with: .color(Self.yellow), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            if hs.contains(where: { f($0) > 0 }) { ctx.stroke(path(f, h0, h1), with: .color(Self.yellow), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)) }
             // peak marker
             let peakH = hs.max { f($0) < f($1) } ?? 12.5
             if f(peakH) > 0.05 {
@@ -565,7 +566,7 @@ struct ForecastCurveView: View {
             }
             // now
             let now = Date().timeIntervalSince(start) / 3600
-            if !showTomorrow && now > h0 && now < h1 {
+            if day == nil && !showTomorrow && now > h0 && now < h1 {
                 let x = pt(now, 0).x
                 ctx.stroke(Path { $0.move(to: CGPoint(x: x, y: 0)); $0.addLine(to: CGPoint(x: x, y: plotH)) }, with: .color(.white), lineWidth: 1.2)
                 let p = pt(now, ft(now))

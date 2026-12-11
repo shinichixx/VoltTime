@@ -396,7 +396,7 @@ final class EnergyStore: ObservableObject {
             if let p = peakTomorrow { d.set(p.timeIntervalSince1970, forKey: "impact.forecastPeak") } else { d.removeObject(forKey: "impact.forecastPeak") }
         }
         forecastToday = s[ImpactStat.forecastToday]?.number.map { $0 * k } ?? forecastToday
-        let ct = Self.detailed(s[ImpactStat.forecastToday]); if !ct.isEmpty { forecastCurveToday = ct }
+        let ct = Self.detailed(s[ImpactStat.forecastToday]); if !ct.isEmpty { forecastCurveToday = ct; SolarForecastLog.shared.noteCurve(ct) }
         let cm = Self.detailed(s[ImpactStat.forecastTomorrow]); if !cm.isEmpty { forecastCurveTomorrow = cm }
         peakToday = s[ImpactStat.peakToday].flatMap { HAClient.parseISO($0.state) } ?? peakToday
         if SolarSensors.current.isSolcast {

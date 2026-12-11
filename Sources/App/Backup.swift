@@ -47,6 +47,7 @@ struct BackupContents {
     var carPhotos: [String: Data] = [:]   // "car.png", "car-charging.png"
     var battery: Data? = nil              // battery-history.json
     var forecast: Data? = nil             // solar-forecast.json
+    var forecastCurves: Data? = nil       // solar-forecast-curves.json
     var vehicle: Data? = nil              // vehicle-history.plist (Charge Level and the car's use)
     var charges: Data? = nil              // charges-history.json (charges and drives)
     var fusion: Data? = nil               // history-fusionsolar.json (FusionSolar daily totals)
@@ -78,6 +79,9 @@ enum VoltArchive {
         }
         if fm.fileExists(atPath: SolarForecastLog.file.path) {   // daily solar forecasts
             try fm.copyItem(at: SolarForecastLog.file, to: stage.appendingPathComponent("solar-forecast.json"))
+        }
+        if fm.fileExists(atPath: SolarForecastLog.curveFile.path) {
+            try fm.copyItem(at: SolarForecastLog.curveFile, to: stage.appendingPathComponent("solar-forecast-curves.json"))
         }
         if fm.fileExists(atPath: VehicleHistory.file.path) {   // Charge Level and the car's use, per day
             try fm.copyItem(at: VehicleHistory.file, to: stage.appendingPathComponent("vehicle-history.plist"))
@@ -147,8 +151,10 @@ enum VoltArchive {
         let fusion = try? Data(contentsOf: dest.appendingPathComponent("history-fusionsolar.json"))
         let sessions = try? Data(contentsOf: dest.appendingPathComponent("wallconnector-sessions.json"))
         guard energy != nil || settings != nil || !photos.isEmpty || battery != nil || forecast != nil || vehicle != nil || charges != nil || fusion != nil || sessions != nil else { throw BadFile() }
-        return BackupContents(curves: energy ?? [:], settings: settings, carPhotos: photos, battery: battery, forecast: forecast, vehicle: vehicle, charges: charges,
+        var out = BackupContents(curves: energy ?? [:], settings: settings, carPhotos: photos, battery: battery, forecast: forecast, vehicle: vehicle, charges: charges,
                               fusion: fusion, sessions: sessions)
+        out.forecastCurves = try? Data(contentsOf: dest.appendingPathComponent("solar-forecast-curves.json"))
+        return out
     }
 
     /// A VoltTime backup of either kind: .aar (build 30 on) or the older CSV.
@@ -620,6 +626,7 @@ struct BackupPage: View {
             let n = SolarForecastLog.shared.merge(f)
             if n > 0 { parts.append("\(n) solar forecasts back") }
         }
+        if let c = p.contents.forecastCurves { SolarForecastLog.shared.mergeCurves(c) }
         if let v = p.contents.vehicle {
             let n = VehicleHistory.shared.merge(v)
             if n > 0 { parts.append("\(n) days of charge level back") }

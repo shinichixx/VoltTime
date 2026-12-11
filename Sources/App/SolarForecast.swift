@@ -119,6 +119,44 @@ final class SolarForecastLog: ObservableObject {
         save()
     }
 
+    // Build 284: each day's forecast curve (48 half-hour kW), saved the first time it is seen, never fetched again.
+    nonisolated static var curveFile: URL { AppData.support.appendingPathComponent("solar-forecast-curves.json") }
+    private lazy var curves: [String: [Float]] = (try? Data(contentsOf: Self.curveFile))
+        .flatMap { try? JSONDecoder().decode([String: [Float]].self, from: $0) } ?? [:]
+
+    private func saveCurves() {
+        try? FileManager.default.createDirectory(at: AppData.support, withIntermediateDirectories: true)
+        if let d = try? JSONEncoder().encode(curves) { try? d.write(to: Self.curveFile, options: .atomic) }
+    }
+
+    func noteCurve(_ pts: [ForecastPoint]) {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let k = EnergyStore.keyFormatter.string(from: today)
+        let mine = pts.filter { cal.isDate($0.time, inSameDayAs: today) }
+        guard curves[k] == nil, mine.count > 3 else { return }
+        var slots = [Float](repeating: 0, count: 48)
+        for p in mine {
+            let i = min(max(Int(p.time.timeIntervalSince(today) / 1800), 0), 47)
+            slots[i] = (Float(p.kw) * 100).rounded() / 100
+        }
+        curves[k] = slots
+        saveCurves()
+    }
+
+    func curve(_ day: Date) -> [ForecastPoint] {
+        let start = Calendar.current.startOfDay(for: day)
+        return (curves[EnergyStore.keyFormatter.string(from: day)] ?? []).enumerated().map {
+            ForecastPoint(time: start.addingTimeInterval(Double($0.offset) * 1800 + 900), kw: Double($0.element))
+        }
+    }
+
+    func mergeCurves(_ data: Data) {
+        guard let v = try? JSONDecoder().decode([String: [Float]].self, from: data) else { return }
+        curves.merge(v) { mine, _ in mine }
+        saveCurves()
+    }
+
     /// Restore: adds days the app doesn't have.
     func merge(_ data: Data) -> Int {
         guard let v = try? JSONDecoder().decode([String: Double].self, from: data) else { return 0 }
@@ -148,6 +186,7 @@ struct FBucket: Identifiable {
 struct ForecastNumbers {
     var buckets: [FBucket] = []
     var typicalMiss: Double? = nil   // average size of the daily difference (finished days only)
+    var average: Double? = nil       // actual per finished day
 }
 
 /// Grey within ±10 %, green when the sun beat the forecast, amber 10–30 % short, red beyond.
@@ -167,6 +206,7 @@ extension EnergyStore {
         if let n = forecastCache[key] { return n }
         var out = ForecastNumbers()
         var miss = 0.0, missDays = 0
+        var total = 0.0, totalDays = 0
         let todayEnd = cal.date(byAdding: .day, value: 1, to: todayStart) ?? Date()
         var d = byMonth ? (cal.dateInterval(of: .month, for: r.start)?.start ?? r.start) : r.start
         while d < r.end {
@@ -175,7 +215,7 @@ extension EnergyStore {
             var x = max(d, cal.startOfDay(for: r.start))
             while x < min(next, r.end, todayEnd) {
                 let ax = flow(x)?.solar
-                if let ax { a += ax; anyA = true }
+                if let ax { a += ax; anyA = true; if x < todayStart { total += ax; totalDays += 1 } }
                 if let fx = log.forecast(x) {
                     f += fx; m += ax ?? 0; anyF = true
                     if x < todayStart, fx > 0, let ax { miss += abs(ax - fx) / fx * 100; missDays += 1 }
@@ -190,6 +230,7 @@ extension EnergyStore {
             d = next
         }
         out.typicalMiss = missDays > 0 ? miss / Double(missDays) : nil
+        out.average = totalDays > 0 ? total / Double(totalDays) : nil
         forecastCache[key] = out
         return out
     }
@@ -239,6 +280,7 @@ struct SolarForecastCard: View {
                 }
                 .buttonStyle(.plain).foregroundStyle(TeslaDark.labelGrey)
             }
+            .frame(height: 24)   // same with or without the Today / Tomorrow switch
             if isToday { if showTomorrow { tomorrow } else { today } }
             else if singleDay { pastDay(range.start) }
             else { longer }
@@ -285,11 +327,9 @@ struct SolarForecastCard: View {
                           todayKWh: model.forecastToday, tomorrowKWh: model.forecastTomorrow,
                           peakToday: model.peakToday, peakTomorrow: model.peakTomorrow,
                           showTomorrow: tomorrow, bars: bars)
-            .frame(height: 150)
-            .padding(.top, 14)
     }
 
-    private func legend(actual: Bool) -> some View {
+    private func legend(actual: Bool, line: Bool, note: String? = nil) -> some View {
         HStack(spacing: 16) {
             if actual {
                 HStack(spacing: 6) {
@@ -297,15 +337,52 @@ struct SolarForecastCard: View {
                     Text("Actual")
                 }
             }
-            HStack(spacing: 6) {
-                Capsule().fill(Self.yellow).frame(width: 14, height: 2)
-                Text(SolarSensors.current.isSolcast ? "Solcast forecast" : "Forecast")
+            if line {
+                HStack(spacing: 6) {
+                    Capsule().fill(Self.yellow).frame(width: 14, height: 2)
+                    Text("Forecast")
+                }
             }
+            if let note { Text(note) }
         }
-        .font(.app(size: 9)).foregroundStyle(TeslaDark.rowLabel)
-        .frame(maxWidth: .infinity)
-        .padding(.top, 10)
     }
+
+    private typealias Row = (name: String, note: String?, value: String)
+
+    /// Every view of the card is built from the same parts, so they are all the same height.
+    private func layout<C: View, L: View>(_ big: Double?, _ sub: String, _ first: Row, _ second: Row,
+                                          @ViewBuilder chart: () -> C, @ViewBuilder legend: () -> L) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            bigNumber(big.map { k($0) } ?? "—").padding(.top, 8)
+            Text(sub.isEmpty ? " " : sub).font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
+                .lineLimit(1).minimumScaleFactor(0.75)
+                .padding(.top, 2)
+            chart().frame(height: 150).padding(.top, 14)
+            legend()
+                .font(.app(size: 9)).foregroundStyle(TeslaDark.rowLabel)
+                .frame(maxWidth: .infinity).frame(height: 12)
+                .padding(.top, 10)
+            divider.padding(.top, 14)
+            footRow(first)
+            divider.padding(.top, 12)
+            footRow(second)
+        }
+    }
+
+    private func footRow(_ r: Row) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(r.name).font(.app(size: 12))
+                Text(r.note ?? " ").font(.app(size: 10)).foregroundStyle(TeslaDark.rowLabel)
+            }
+            .lineLimit(1)
+            Spacer()
+            Text(r.value).font(.app(size: 13, weight: .semibold)).lineLimit(1)
+        }
+        .padding(.top, 12)
+    }
+
+    private func kwh(_ v: Double?) -> String { v.map { k($0) + " kWh" } ?? "—" }
 
     private var today: some View {
         let morning = log.forecast(range.start)
@@ -313,30 +390,33 @@ struct SolarForecastCard: View {
         let share: String? = made.flatMap { a in
             model.forecastToday.flatMap { f in f > 0 ? String(format: "%.0f%% of forecast", a / f * 100) : nil }
         }
-        return VStack(alignment: .leading, spacing: 0) {
-            bigNumber(model.forecastToday.map { Num.one($0) } ?? "—").padding(.top, 8)
-            if SolarSensors.current.isSolcast, !readLine.isEmpty {
-                Text(readLine).font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 2)
-            }
+        let set = morning == nil ? "Not saved yet" : (log.isSolcast(range.start) ? log.readTime(range.start).map { "Set \(hm($0))" } : nil)
+        return layout(model.forecastToday, SolarSensors.current.isSolcast ? readLine : "",
+                      ("Morning forecast", set, kwh(morning)), ("Actual so far", share, kwh(made))) {
             curveView(tomorrow: false, bars: hourlyActual)
-            legend(actual: true)
-            divider.padding(.top, 14)
-            footRow("Morning forecast",
-                    morning == nil ? "Not saved yet" : (log.isSolcast(range.start) ? log.readTime(range.start).map { "Set \(hm($0))" } : nil),
-                    morning)
-            divider.padding(.top, 12)
-            footRow("Actual so far", share, made)
+        } legend: {
+            legend(actual: true, line: true)
         }
     }
 
+    /// First and last time tomorrow's curve is at 3 kW or more.
+    private var strongSun: String {
+        let cal = Calendar.current
+        let p = model.forecastCurveTomorrow.filter { cal.isDateInTomorrow($0.time) && $0.kw >= 3 }
+        guard let a = p.first, let b = p.last else { return "—" }
+        return "\(hm(a.time.addingTimeInterval(-900))) – \(hm(b.time.addingTimeInterval(900)))"
+    }
+
     private var tomorrow: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            bigNumber(model.forecastTomorrow.map { Num.one($0) } ?? "—").padding(.top, 8)
-            if let p = model.peakTomorrow {
-                Text("Peak \(hm(p))").font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 2)
-            }
-            curveView(tomorrow: true, bars: hourlyActual)
-            legend(actual: false)
+        let t = model.forecastTomorrow
+        let diff = t.flatMap { x in model.forecastToday.map { x - $0 } }
+        return layout(t, model.peakTomorrow.map { "Peak \(hm($0))" } ?? "",
+                      ("Compared with today", model.forecastToday.map { "Today \(k($0)) kWh" },
+                       diff.map { ($0 < 0 ? "−" : "+") + k(abs($0)) + " kWh" } ?? "—"),
+                      ("Strong sun", "3 kW or more", strongSun)) {
+            curveView(tomorrow: true, bars: [])
+        } legend: {
+            legend(actual: false, line: true)
         }
     }
 
@@ -347,73 +427,29 @@ struct SolarForecastCard: View {
         return parts.joined(separator: " · ")
     }
 
-    private func footRow(_ name: String, _ note: String?, _ v: Double?) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.app(size: 12))
-                if let note { Text(note).font(.app(size: 10)).foregroundStyle(TeslaDark.rowLabel) }
-            }
-            Spacer()
-            Text(v.map { Num.one($0) + " kWh" } ?? "—").font(.app(size: 13, weight: .semibold))
-        }
-        .padding(.top, 12)
-    }
-
     // MARK: A past day
 
     private func pastDay(_ day: Date) -> some View {
         let f = log.forecast(day)
         let a = model.flow(day)?.solar
-        let top = max(f ?? 0, a ?? 0, 1) * 1.1
-        return VStack(alignment: .leading, spacing: 0) {
-            bigNumber(a.map { Num.one($0) } ?? "—").padding(.top, 8)
-            HStack(alignment: .top, spacing: 0) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Forecast").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
-                    Text(f.map { Num.one($0) + " kWh" } ?? "—").font(.app(size: 24, weight: .semibold))
-                    if f != nil, log.isSolcast(day), let t = log.readTime(day) {
-                        Text("Set \(hm(t))").font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Actual").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
-                    Text(a.map { Num.one($0) + " kWh" } ?? "—").font(.app(size: 24, weight: .semibold)).foregroundStyle(Self.yellow)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.top, 14)
-            if let f, let a, f > 0 {
-                let p = (a - f) / f * 100
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(String(format: "%+.0f%%", p)).font(.app(size: 22, weight: .semibold)).foregroundStyle(forecastDiffColor(p))
-                    Text("actual came \(Num.one(abs(a - f))) kWh \(a < f ? "lower" : "higher")")
-                        .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
-                }
-                .padding(.top, 14)
-            } else if f == nil {
-                Text("No forecast saved for this day").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 14)
-            }
-            bar("Forecast", f, top, .white).padding(.top, 16)
-            bar("Actual", a, top, Self.yellow).padding(.top, 12)
+        let pts = log.curve(day)
+        let hours = hourlyActual
+        let best = hours.indices.max { hours[$0] < hours[$1] }.flatMap { hours[$0] > 0 ? $0 : nil }
+        let line: String
+        if let f, let a, f > 0 {
+            let p = (a - f) / f * 100
+            line = "Actual \(k(a)) kWh · \(String(format: "%.0f", abs(p)))% \(p < 0 ? "lower" : "higher") than forecast"
+        } else {
+            line = (a.map { "Actual \(k($0)) kWh · " } ?? "") + (f == nil ? "No forecast saved" : "")
         }
-    }
-
-    private func bar(_ name: String, _ v: Double?, _ top: Double, _ c: Color) -> some View {
-        VStack(spacing: 5) {
-            HStack {
-                Text(name).foregroundStyle(TeslaDark.rowLabel)
-                Spacer()
-                Text(v.map { Num.one($0) } ?? "—")
-            }
-            .font(.app(size: 11))
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color(white: 0.22))
-                    if let v, v > 0 { Capsule().fill(c).frame(width: g.size.width * min(v / top, 1)) }
-                }
-            }
-            .frame(height: 12)
+        let set = f != nil && log.isSolcast(day) ? log.readTime(day).map { hm($0) } : nil
+        return layout(f, line,
+                      ("Forecast set", log.isSolcast(day) ? "Solcast" : "Forecast.Solar", set ?? "—"),
+                      ("Best hour", best.map { String(format: "%02d:00", $0) }, kwh(best.map { hours[$0] }))) {
+            ForecastCurveView(today: pts, tomorrow: [], todayKWh: nil, tomorrowKWh: nil,
+                              peakToday: nil, peakTomorrow: nil, bars: hours, day: day)
+        } legend: {
+            legend(actual: true, line: !pts.isEmpty)
         }
     }
 
@@ -426,7 +462,8 @@ struct SolarForecastCard: View {
         let f = bs.compactMap(\.forecast).reduce(0, +)
         let a = bs.compactMap(\.actual).reduce(0, +)
         let m = bs.compactMap(\.matchedActual).reduce(0, +)
-        let big: Double? = sel.map { $0.actual } ?? (bs.contains { $0.actual != nil } ? a : nil)
+        let anyActual = bs.contains { $0.actual != nil }
+        let big: Double? = sel.map { $0.forecast } ?? (f > 0 ? f : nil)
         let line: String
         if let s = sel {
             let name = byMonth ? s.date.formatted(.dateTime.month(.abbreviated).year())
@@ -434,21 +471,23 @@ struct SolarForecastCard: View {
             let diff = s.isToday
                 ? (s.forecast.flatMap { x in s.actual.map { String(format: "%.0f%% so far", $0 / max(x, 0.01) * 100) } })
                 : s.diff.map { String(format: "%+.0f%%", $0) }
-            line = [name, s.forecast.map { "Forecast \(k($0)) kWh" } ?? "No forecast", diff].compactMap { $0 }.joined(separator: " · ")
+            line = [name, s.actual.map { "Actual \(k($0)) kWh" }, diff].compactMap { $0 }.joined(separator: " · ")
         } else if f > 0 {
             let p = (m - f) / f * 100
-            line = "Forecast \(k(f)) kWh · \(String(format: "%.0f", abs(p)))% \(p < 0 ? "lower" : "higher") than forecast"
+            line = "Actual \(k(a)) kWh · \(String(format: "%.0f", abs(p)))% \(p < 0 ? "lower" : "higher") than forecast"
         } else {
-            line = "No forecast saved for these days yet"
+            line = (anyActual ? "Actual \(k(a)) kWh · " : "") + "No forecast saved"
         }
-        return VStack(alignment: .leading, spacing: 0) {
-            bigNumber(big.map { k($0) } ?? "—").padding(.top, 8)
-            Text(line).font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
-                .lineLimit(1).minimumScaleFactor(0.75)
-                .padding(.top, 2)
+        let best = bs.filter { $0.actual != nil }.max { $0.actual! < $1.actual! }
+        let bestDate = best.map {
+            byMonth ? $0.date.formatted(.dateTime.month(.wide).year())
+                    : $0.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        }
+        return layout(big, line,
+                      (byMonth ? "Best month" : "Best day", bestDate, kwh(best?.actual)),
+                      ("Average per day", "Actual", kwh(n.average))) {
             ForecastBars(buckets: bs, labels: labels(bs), picked: picked)
                 .equatable()
-                .frame(height: 176)
                 .overlay {
                     GeometryReader { g in
                         Color.clear.contentShape(Rectangle())
@@ -459,20 +498,8 @@ struct SolarForecastCard: View {
                             }
                     }
                 }
-                .padding(.top, 16)
-            HStack(spacing: 18) {
-                HStack(spacing: 5) { Circle().fill(Self.yellow).frame(width: 8, height: 8); Text("Actual") }
-                HStack(spacing: 5) { Capsule().fill(.white).frame(width: 14, height: 2.5); Text("Forecast") }
-            }
-            .font(.app(size: 10)).foregroundStyle(TeslaDark.rowLabel)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 8)
-            if let miss = n.typicalMiss {
-                Text("Typical miss ±\(String(format: "%.0f", miss))%")
-                    .font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 10)
-            }
+        } legend: {
+            legend(actual: true, line: true, note: n.typicalMiss.map { "Typical miss ±\(String(format: "%.0f", $0))%" })
         }
     }
 
