@@ -453,7 +453,7 @@ final class HAWebSocket {
         c.path = (c.path.hasSuffix("/") ? String(c.path.dropLast()) : c.path) + "/api/websocket"
         guard let url = c.url else { throw APIError(message: "Bad Home Assistant URL") }
         let task = URLSession.shared.webSocketTask(with: url)
-        task.maximumMessageSize = 64 * 1024 * 1024
+        task.maximumMessageSize = 16 * 1024 * 1024   // same cap as the live link; history is read a month at a time
         task.resume()
         let ws = HAWebSocket(task: task)
         let auth: [String: Any]

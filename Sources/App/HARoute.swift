@@ -9,7 +9,16 @@ actor HARoute {
 
     static let homeKey = "haHomeURL"
     static let autoKey = "haAutoSwitch"
-    static let defaultHome = "http://192.168.0.211:8123"
+    /// No built-in address: you type your own under Connection. (Builds before 289 assumed one; see `migrateLegacyHome`.)
+    static let defaultHome = ""
+    private static let legacyHome = "http://192.168.0.211:8123"
+
+    /// Once: someone who set up Home Assistant while the old built-in address was in use keeps it as a typed address.
+    static func migrateLegacyHome() {
+        let d = UserDefaults.standard
+        guard d.string(forKey: homeKey) == nil, d.string(forKey: HAClient.urlKey) != nil || Keychain.get(Keychain.homeAssistant) != nil else { return }
+        d.set(legacyHome, forKey: homeKey)
+    }
 
     private let monitor = NWPathMonitor()
     private var started = false

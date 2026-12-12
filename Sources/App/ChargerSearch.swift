@@ -138,19 +138,8 @@ enum ChargerSearch {
     /// `covered`: the radius the answer is complete for (smaller than asked when the result limit was reached).
     static func fetch(_ co: CLLocationCoordinate2D, radius: Double, max limit: Int,
                       key: String) async throws -> (sites: [NearbyCharger], covered: Double) {
-        var c = URLComponents(string: "https://api.openchargemap.io/v3/poi/")!
-        c.queryItems = ["output": "json", "latitude": "\(co.latitude)", "longitude": "\(co.longitude)", "distance": "\(radius)",
-                        "distanceunit": "KM", "maxresults": "\(limit)", "compact": "false", "verbose": "false"]
-            .map { URLQueryItem(name: $0.key, value: $0.value) }
-        var req = URLRequest(url: c.url!, timeoutInterval: 30)
-        req.setValue(key, forHTTPHeaderField: "X-API-Key")
-        req.setValue("Teslar", forHTTPHeaderField: "User-Agent")
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 401 || status == 403 { throw APIError(message: "Open Charge Map rejected the API key") }
-        guard status == 200, let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-            throw APIError(message: "Open Charge Map didn't answer (\(status))")
-        }
+        let list = try await OpenChargeMap.pois(["latitude": "\(co.latitude)", "longitude": "\(co.longitude)", "distance": "\(radius)",
+                                                 "distanceunit": "KM", "maxresults": "\(limit)", "compact": "false"], key: key, timeout: 30)
         let here = CLLocation(latitude: co.latitude, longitude: co.longitude)
         var farthest = 0.0
         let sites = list.compactMap { poi -> NearbyCharger? in
@@ -495,4 +484,24 @@ final class PhonePosition: NSObject, ObservableObject, CLLocationManagerDelegate
     }
     func stop() { manager.stopUpdatingLocation() }
     func locationManager(_ m: CLLocationManager, didUpdateLocations l: [CLLocation]) { coordinate = l.last?.coordinate }
+}
+
+
+/// The one Open Charge Map request, shared by the nearby search and the route planner.
+enum OpenChargeMap {
+    static func pois(_ query: [String: String], key: String, timeout: TimeInterval) async throws -> [[String: Any]] {
+        var c = URLComponents(string: "https://api.openchargemap.io/v3/poi/")!
+        c.queryItems = query.merging(["output": "json", "verbose": "false"]) { a, _ in a }
+            .map { URLQueryItem(name: $0.key, value: $0.value) }
+        var req = URLRequest(url: c.url!, timeoutInterval: timeout)
+        req.setValue(key, forHTTPHeaderField: "X-API-Key")
+        req.setValue("Teslar", forHTTPHeaderField: "User-Agent")
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 || status == 403 { throw APIError(message: "Open Charge Map rejected the API key") }
+        guard status == 200, let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            throw APIError(message: "Open Charge Map didn't answer (\(status))")
+        }
+        return list
+    }
 }

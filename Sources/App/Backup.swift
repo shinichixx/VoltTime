@@ -19,11 +19,13 @@ enum AppData {
     static var energy: URL { support.appendingPathComponent("energy.plist") }
 
     /// Settings that go into a backup (the Home Assistant token stays in the Keychain, never in a file).
-    private static let settingPrefixes = ["tariff.", "home.", "sim.", "pub.", "energy.period", "impact.period", "backupReminder", "car.", "profile.", "gridPeaks.", HAClient.urlKey, HARoute.homeKey, HARoute.autoKey]
+    private static let settingPrefixes = ["tariff.", "home.", "sim.", "pub.", "energy.period", "impact.period", "backupReminder", "car.", "profile.", "gridPeaks.", HARoute.autoKey]
+    /// Never written to a backup file: identifies the car or where you live (VIN, home gate zone, Home Assistant addresses).
+    private static let privateKeys: Set<String> = [TessieClient.vinKey, "car.homeZoneSaved", HAClient.urlKey, HARoute.homeKey]
 
     static func settingsData() -> Data? {
         let all = UserDefaults.standard.dictionaryRepresentation()
-        let mine = all.filter { k, _ in settingPrefixes.contains { k.hasPrefix($0) } }
+        let mine = all.filter { k, _ in !privateKeys.contains(k) && settingPrefixes.contains { k.hasPrefix($0) } }
         return try? PropertyListSerialization.data(fromPropertyList: mine, format: .binary, options: 0)
     }
 
@@ -31,7 +33,7 @@ enum AppData {
     static func applySettings(_ data: Data) -> Int {
         guard let dict = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] else { return 0 }
         var n = 0
-        for (k, v) in dict where settingPrefixes.contains(where: { k.hasPrefix($0) }) {
+        for (k, v) in dict where !privateKeys.contains(k) && settingPrefixes.contains(where: { k.hasPrefix($0) }) {
             if k == GridPeakStore.daysKey, let d = v as? Data { GridPeakStore.restoreDays(d) }   // adds missing days only
             else { UserDefaults.standard.set(v, forKey: k) }
             n += 1

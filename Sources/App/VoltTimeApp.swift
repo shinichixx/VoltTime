@@ -4,6 +4,7 @@ import UserNotifications
 @main
 struct VoltTimeApp: App {
     init() {
+        HARoute.migrateLegacyHome()
         BackupReminder.registerDefaults()
         BatteryAlerts.registerDefaults()
         // Set at launch so a tap that opens the app is delivered too.
