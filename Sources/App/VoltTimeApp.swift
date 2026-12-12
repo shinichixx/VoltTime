@@ -69,18 +69,35 @@ struct ContentView: View {
             // Behind the pager: the car and the house stay put and cross-fade as you swipe
             // (car gone by half way, house in over the second half), and fade to 8% as their page scrolls.
             TeslaDark.bg.ignoresSafeArea()
+            // The car photo runs edge to edge from the top of the screen and fades into the page below
+            // the icon row (build 287). Measured from the page top, the same as the pager's pages.
             GeometryReader { g in
                 let w = g.size.width
-                CarScene(car: car.car, meterW: car.isHome ? myHome.liveCarW : nil,
-                         moving: page == 0 && path.isEmpty)
-                    .environment(\.sceneLive, path.isEmpty && PagerFX.swipe(fx.carX, w) > 0)
-                    .frame(width: w * 1.095)
-                    .frame(width: w, height: 215)
-                    .clipped()
+                let top = (g.safeAreaInsets.top > 0 ? g.safeAreaInsets.top : 59) - 17
+                let h = w / CarArt.aspect
+                Color.clear
+                    .overlay(alignment: .top) {
+                        CarScene(car: car.car, meterW: car.isHome ? myHome.liveCarW : nil,
+                                 moving: page == 0 && path.isEmpty)
+                            .environment(\.sceneLive, path.isEmpty && PagerFX.swipe(fx.carX, w) > 0)
+                            .frame(width: w, height: h)
+                            .offset(y: top + CarArt.carMidY - h * CarArt.carMidFraction)
+                    }
+                    .mask(alignment: .top) {
+                        VStack(spacing: 0) {
+                            Color.black.frame(height: top + CarArt.fadeStart)
+                            LinearGradient(stops: CarArt.fadeStops, startPoint: .top, endPoint: .bottom)
+                                .frame(height: CarArt.fadeEnd - CarArt.fadeStart)
+                            Color.clear
+                        }
+                    }
                     .compositingGroup()
                     .opacity(min(PagerFX.swipe(fx.carX, w), PagerFX.scrolled(fx.carScroll)))
-                    .padding(.top, 120)   // clear of the header, with room to fade (build 113)
                     .allowsHitTesting(false)
+            }
+            .ignoresSafeArea()
+            GeometryReader { g in
+                let w = g.size.width
                 MyHomeView(model: myHome, path: $path, layer: .backdrop)
                     .environment(\.sceneLive, path.isEmpty && PagerFX.swipe(fx.homeX, w) > 0)
                     .opacity(min(PagerFX.swipe(fx.homeX, w), PagerFX.scrolled(fx.homeScroll)))

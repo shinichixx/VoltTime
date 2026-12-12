@@ -25,26 +25,40 @@ enum CarArt {
         guard c.state == "asleep", !isDriving(c) else { return nil }
         return UIImage(named: c.cableConnected ? "car_plugged_lamp_off.png" : "car_parked_lamp_off.png")
     }
-    /// Where that patch sits (fractions of the 1179 × 544 photos).
-    static let lampRect = CGRect(x: 224.0 / 1179, y: 244.0 / 544, width: 236.0 / 1179, height: 110.0 / 544)
+    /// Where that patch sits (fractions of the 756 × 1344 photos).
+    static let lampRect = CGRect(x: 145.0 / 756, y: 712.0 / 1344, width: 121.0 / 756, height: 36.0 / 1344)
+
+    /// Full-screen portrait photos (build 287): width ÷ height, and the car's middle as a fraction of the height.
+    static let aspect: CGFloat = 756.0 / 1344
+    static let carMidFraction: CGFloat = 725.0 / 1344
+    /// Where the car's middle sits, in points below the page top (between the header and the icon row).
+    static let carMidY: CGFloat = 238
+    /// The photo is solid down through the icon row, then fades into the page below it.
+    static let fadeStart: CGFloat = 392
+    static let fadeEnd: CGFloat = 472
+    /// Solid → clear, eased (smootherstep) so no band shows.
+    static let fadeStops: [Gradient.Stop] = (0...16).map { i in
+        let t = Double(i) / 16
+        return Gradient.Stop(color: .black.opacity(1 - t * t * t * (t * (t * 6 - 15) + 10)), location: t)
+    }
 
     /// Green energy flow along the cable while charging.
     static func showsFlow(for c: CarSnapshot) -> Bool { c.charging && c.cableConnected }
 
-    // Cable centre line on car_plugged.jpg, from the floor to where it meets the charger handle (retraced in build 44).
+    // Cable centre line on car_plugged.jpg, from the floor at the right edge to the charger handle (build 287).
     static let cablePath: [CGPoint] = [
-        CGPoint(x: 0.7457, y: 1.0000), CGPoint(x: 0.7346, y: 0.9626), CGPoint(x: 0.7145, y: 0.9369), CGPoint(x: 0.6861, y: 0.9103),
-        CGPoint(x: 0.6615, y: 0.8877), CGPoint(x: 0.6529, y: 0.8692), CGPoint(x: 0.6581, y: 0.8523), CGPoint(x: 0.6693, y: 0.8410),
-        CGPoint(x: 0.6989, y: 0.8164), CGPoint(x: 0.7519, y: 0.7913), CGPoint(x: 0.8108, y: 0.7754), CGPoint(x: 0.8499, y: 0.7656),
-        CGPoint(x: 0.8617, y: 0.7528), CGPoint(x: 0.8475, y: 0.7385), CGPoint(x: 0.8267, y: 0.7210), CGPoint(x: 0.8203, y: 0.7000),
-        CGPoint(x: 0.8184, y: 0.6667), CGPoint(x: 0.8196, y: 0.6256), CGPoint(x: 0.8239, y: 0.5795), CGPoint(x: 0.8262, y: 0.5333),
-        CGPoint(x: 0.8258, y: 0.5026), CGPoint(x: 0.8229, y: 0.4692), CGPoint(x: 0.8182, y: 0.4513), CGPoint(x: 0.8120, y: 0.4405),
-        CGPoint(x: 0.8061, y: 0.4359),
+        CGPoint(x: 1.0000, y: 0.6652), CGPoint(x: 0.9526, y: 0.6644), CGPoint(x: 0.8860, y: 0.6626), CGPoint(x: 0.8197, y: 0.6588),
+        CGPoint(x: 0.7666, y: 0.6544), CGPoint(x: 0.7269, y: 0.6484), CGPoint(x: 0.7066, y: 0.6430), CGPoint(x: 0.7031, y: 0.6383),
+        CGPoint(x: 0.7113, y: 0.6336), CGPoint(x: 0.7366, y: 0.6269), CGPoint(x: 0.7757, y: 0.6195), CGPoint(x: 0.8196, y: 0.6142),
+        CGPoint(x: 0.8726, y: 0.6105), CGPoint(x: 0.9217, y: 0.6075), CGPoint(x: 0.9518, y: 0.6049), CGPoint(x: 0.9557, y: 0.6044),
+        CGPoint(x: 0.9495, y: 0.6008), CGPoint(x: 0.9283, y: 0.5978), CGPoint(x: 0.9112, y: 0.5922), CGPoint(x: 0.9041, y: 0.5828),
+        CGPoint(x: 0.9061, y: 0.5707), CGPoint(x: 0.9100, y: 0.5582), CGPoint(x: 0.9153, y: 0.5457), CGPoint(x: 0.9180, y: 0.5336),
+        CGPoint(x: 0.9173, y: 0.5208), CGPoint(x: 0.9148, y: 0.5137), CGPoint(x: 0.9095, y: 0.5077), CGPoint(x: 0.9012, y: 0.5040),
+        CGPoint(x: 0.8901, y: 0.5026), CGPoint(x: 0.8824, y: 0.5026),
     ]
 }
 
 /// The car picture for the current state, with the charging flow drawn on the cable.
-/// The photos fade into the page on all sides by themselves, so the car is never dimmed.
 struct CarScene: View {
     let car: CarSnapshot
     /// The home Wall Connector's reading while the car is at home; nil elsewhere (Tessie's figure is used).
@@ -53,7 +67,7 @@ struct CarScene: View {
     var moving = true
     var body: some View {
         let img = CarArt.image(for: car)
-        let aspect = img.map { $0.size.width / max($0.size.height, 1) } ?? 2.17
+        let aspect = img.map { $0.size.width / max($0.size.height, 1) } ?? CarArt.aspect
         ZStack {
             CrossFadingPhoto(name: CarArt.name(for: car), driving: CarArt.isDriving(car), moving: moving, speed: car.speedKmh,
                               usePhone: car.phoneAway != true)
@@ -70,19 +84,7 @@ struct CarScene: View {
             }
         }
         .aspectRatio(aspect, contentMode: .fit)
-        // A long, soft fade into the page on every side, so the photo has no visible edge.
-        .mask {
-            LinearGradient(stops: Self.fade(from: 0.043, to: 0.19, and: 0.81, 0.957), startPoint: .leading, endPoint: .trailing)
-                .mask { LinearGradient(stops: Self.fade(from: 0, to: 0.32, and: 0.76, 1), startPoint: .top, endPoint: .bottom) }
-        }
-    }
-
-    /// Clear → solid between `a` and `b`, solid → clear between `c` and `d`, eased (smootherstep) so no band shows.
-    private static func fade(from a: Double, to b: Double, and c: Double, _ d: Double) -> [Gradient.Stop] {
-        let steps = (0...12).map { Double($0) / 12 }
-        func ease(_ t: Double) -> Double { t * t * t * (t * (t * 6 - 15) + 10) }
-        return steps.map { Gradient.Stop(color: .black.opacity(ease($0)), location: a + (b - a) * $0) }
-            + steps.map { Gradient.Stop(color: .black.opacity(ease(1 - $0)), location: c + (d - c) * $0) }
+        // Edge to edge; the fade into the page is laid on by ContentView, below the icon row.
     }
 }
 
@@ -143,10 +145,9 @@ struct DrivingMotion<Photo: View>: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: AnimationRate.normal, paused: !running)) { tl in
             let m = meter.advance(to: tl.date.timeIntervalSinceReferenceDate, fallback: speed, usePhone: usePhone)
-            let still = Image(uiImage: UIImage(named: "car_stopped.jpg") ?? UIImage())
             photo().visualEffect { content, geo in
                 content.layerEffect(ShaderLibrary.drivingMotion(.float(geo.size.width), .float(m.s), .float(m.kmh),
-                                                                .float(m.angle), .float(m.glint), .image(still)),
+                                                                .float(m.angle), .float(m.glint)),
                                     maxSampleOffset: CGSize(width: 90, height: 40))
             }
         }
@@ -173,8 +174,8 @@ struct ChargeFlow: View {
         GeometryReader { geo in
             let poly = route.map { r in r.map { CGPoint(x: $0.x * geo.size.width, y: $0.y * geo.size.height) } }
                 ?? CableShape.polyline(in: CGRect(origin: .zero, size: geo.size))
-            // The My Car photo is 1.095 × the screen wide; the same weight and speed on any other picture.
-            let width = route == nil ? geo.size.width : scale * 393 * 1.095
+            // Weight and speed as before build 287 (photo then 1.095 × the screen wide), on every picture.
+            let width = (route == nil ? geo.size.width : scale * 393) * 1.095
             if solid {
                 Canvas { ctx, _ in drawSolid(poly, width, &ctx) }
             } else {
@@ -214,7 +215,7 @@ struct ChargeFlow: View {
             return CGPoint(x: pts[lo].x + (pts[hi].x - pts[lo].x) * r, y: pts[lo].y + (pts[hi].y - pts[lo].y) * r)
         }
         let unit = Double(width / 393)
-        let screen = unit / 1.095                                   // the picture is 1.095 × the screen wide
+        let screen = unit / 1.095                                   // points on screen
         let speed = FlowSpeed.pointsPerSecond(watts: watts) * screen
         let tail = total * 0.65
         let cycle = total + tail                                   // next streak starts once the last has gone into the plug
