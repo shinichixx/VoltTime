@@ -1,6 +1,6 @@
 # Teslar – how the app works
 
-**Current build: 287 · 12 Dec 2026**
+**Current build: 288 · 12 Dec 2026**
 This document is updated with every build. Repo: `shinichixx/VoltTime` (bundle and build ID stay "VoltTime"; the app and the .ipa are named Teslar).
 
 ---
@@ -173,6 +173,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 288 | 12 Dec 2026 | Impact: the Time-of-Use card keeps the same height on every date and period, with or without usage |
 | 287 | 12 Dec 2026 | My Car: new full-screen car photos (parked, plugged in, driving), edge to edge from the top of the screen and fading into the page below the icon row; charging line, asleep headlight and driving animation (wheels, dotted lane lines, wind) redrawn for the new photos |
 | 286 | 11 Dec 2026 | My Car in Drive: speed on the status line (phone GPS, else Tessie’s), tracked only while My Car is on screen; phone ignored if two Tessie positions are over 2 km from where it was at those moments |
 | 282 | 11 Dec 2026 | Stopped in D / R / N: clean photo with driver, no trail or dust, still dotted road line that moves off with the car |

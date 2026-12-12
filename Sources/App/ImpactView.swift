@@ -255,16 +255,19 @@ struct ImpactView: View {
             }
             .padding(.top, 14)
             divider()
-            if curTotal > 0 {
-                VStack(spacing: 18) {
-                    bar("Solar", cur.solar, Self.solarColor)
-                    bar("Grid", cur.grid, Self.gridColor)
+            // Bars always laid out (hidden when empty) so the card keeps one height.
+            VStack(spacing: 18) {
+                bar("Solar", cur.solar, Self.solarColor)
+                bar("Grid", cur.grid, Self.gridColor)
+            }
+            .padding(.top, 16)
+            .opacity(curTotal > 0 ? 1 : 0)
+            .accessibilityHidden(curTotal <= 0)
+            .overlay {
+                if curTotal <= 0 {
+                    Text(touPeak ? "No peak-time use in this period" : "No off-peak use in this period")
+                        .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
                 }
-                .padding(.top, 16)
-            } else {
-                Text(touPeak ? "No peak-time use in this period" : "No off-peak use in this period")
-                    .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
-                    .frame(maxWidth: .infinity).padding(.vertical, 22)
             }
             Color.clear.frame(height: 0).infoSheet($showTouInfo, title: "Time-of-Use",
                 text: touPeak
