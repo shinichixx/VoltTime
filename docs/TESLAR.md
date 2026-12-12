@@ -33,7 +33,7 @@ The ☰ Menu (on My Car and My Home) holds My Products, **Connection**, Notifica
 
 | Connection | What it's for | Credential |
 |---|---|---|
-| **Home Assistant** | Solar, grid, home and Wall Connector power, energy history, weather, solar forecast, Tuya meter, charging automations. Home Wi-Fi address first (http://192.168.0.211:8123), Tailscale when away | Token · Keychain |
+| **Home Assistant** | Solar, grid, home and Wall Connector power, energy history, weather, solar forecast, Tuya meter, charging automations. Home Wi-Fi address first (the one you type), Tailscale when away | Token · Keychain |
 
 Home Assistant itself reaches Tessie, the Tuya meter, the Wall Connector, the Huawei inverter, Solcast and Pirate Weather; Teslar only reads Home Assistant for those.
 
@@ -53,7 +53,7 @@ Home Assistant itself reaches Tessie, the Tuya meter, the Wall Connector, the Hu
 
 ---|---|---|---|---|
 | 1 | **Tessie** (api.tessie.com) | Everything about the car: state, battery, location, tyres, drives, charges, state history, battery health, commands | HTTPS REST | Tessie token, **Keychain** |
-| 2 | **Home Assistant** | House power (solar, grid, home, Wall Connector), energy history, weather, solar forecast, charging-mode automations, Tuya meter | HTTPS / WebSocket. Home Wi-Fi address first (`http://192.168.0.211:8123`), Tailscale address when away | HA long-lived token, **Keychain** |
+| 2 | **Home Assistant** | House power (solar, grid, home, Wall Connector), energy history, weather, solar forecast, charging-mode automations, Tuya meter | HTTPS / WebSocket. Home Wi-Fi address first (the one you type), Tailscale address when away | HA long-lived token, **Keychain** |
 | 3 | **Tesla Fleet API** (build 256) | Supercharger history only: meter "Energy Delivered" and amount billed | HTTPS REST, OAuth sign-in with your own developer app | Client ID / Secret / tokens, **Keychain** |
 | 4 | **S3XY Commander** | Cell balance (cell voltage gap) | Car's Wi-Fi "S3XY_OBD", UDP `192.168.4.1:1338` (Panda feed) | none |
 | 5 | **Open Charge Map** | Charger sites on the map, nearby count, charging stops on trips | HTTPS REST | API key, **Keychain** |
@@ -127,7 +127,7 @@ All in **Application Support** (private to the app), following Apple's guideline
 | `wallconnector-sessions.json` | Wall Connector home sessions from the Tesla app export (from 15 Aug 2026): start, minutes, kWh. Fill the Vehicle share only on days with no vehicle energy recorded (Tuya meter reached Home Assistant in late Sep 2026). Restore adds missing sessions | ~5 KB | ✔ |
 | `solar-forecast.json` | One forecast a day | small | ✔ |
 | `recents.json`, `elevation.json`, `car-state.json` | Location recents, trip elevation, last car state | small | rebuildable |
-| Settings (`tariff.`, `home.`, `car.`, `profile.`, `gridPeaks.`…) | Rate plan, AFA (bill rates from Dec 2025), General-tariff months (`tariff.generalMonths`), bill calibration, holidays, destinations, tyre log, grid current peaks… | small | ✔ |
+| Settings (not the VIN, home gate zone or Home Assistant addresses: those stay on this phone; `tariff.`, `home.`, `car.`, `profile.`, `gridPeaks.`…) | Rate plan, AFA (bill rates from Dec 2025), General-tariff months (`tariff.generalMonths`), bill calibration, holidays, destinations, tyre log, grid current peaks… | small | ✔ |
 | **Keychain** | Tessie, Home Assistant, Open Charge Map, Tesla Fleet credentials | — | ✘ never |
 
 **Backup:** one compressed file saved to iCloud Drive (weekly reminder; tapping it opens Backup & restore). On the phone: one compressed snapshot a day (last 3) and one before every restore, in `Application Support/Snapshots`, excluded from iCloud backup.
@@ -173,6 +173,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 289 | 13 Dec 2026 | Privacy and leaner code: backups no longer carry the VIN, home gate zone or Home Assistant addresses; no built-in home address (existing setups keep theirs); plain http only for home-network and Tailscale addresses; Home Assistant message cap 64 → 16 MB; one shared Open Charge Map request |
 | 288 | 12 Dec 2026 | Impact: the Time-of-Use card keeps the same height on every date and period, with or without usage |
 | 287 | 12 Dec 2026 | My Car: new full-screen car photos (parked, plugged in, driving), edge to edge from the top of the screen and fading into the page below the icon row; charging line, asleep headlight and driving animation (wheels, dotted lane lines, wind) redrawn for the new photos |
 | 286 | 11 Dec 2026 | My Car in Drive: speed on the status line (phone GPS, else Tessie’s), tracked only while My Car is on screen; phone ignored if two Tessie positions are over 2 km from where it was at those moments |

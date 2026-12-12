@@ -137,20 +137,8 @@ enum ChargePlanner {
         let at = path.map(\.at.coordinate)
         let lats = at.map(\.latitude), lons = at.map(\.longitude)
         let pad = 0.1     // degrees, about 11 km
-        var c = URLComponents(string: "https://api.openchargemap.io/v3/poi/")!
-        c.queryItems = ["output": "json",
-                        "boundingbox": "(\(lats.max()! + pad),\(lons.min()! - pad)),(\(lats.min()! - pad),\(lons.max()! + pad))",
-                        "levelid": "3", "maxresults": "500", "compact": "true", "verbose": "false"]
-            .map { URLQueryItem(name: $0.key, value: $0.value) }
-        var req = URLRequest(url: c.url!, timeoutInterval: 25)
-        req.setValue(key, forHTTPHeaderField: "X-API-Key")
-        req.setValue("Teslar", forHTTPHeaderField: "User-Agent")
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 401 || status == 403 { throw APIError(message: "Open Charge Map rejected the API key") }
-        guard status == 200, let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-            throw APIError(message: "Open Charge Map didn't answer (\(status))")
-        }
+        let list = try await OpenChargeMap.pois(["boundingbox": "(\(lats.max()! + pad),\(lons.min()! - pad)),(\(lats.min()! - pad),\(lons.max()! + pad))",
+                                                 "levelid": "3", "maxresults": "500", "compact": "true"], key: key, timeout: 25)
         return list.compactMap { poi -> RouteCharger? in
             func n(_ o: [String: Any], _ k: String) -> Double? { (o[k] as? NSNumber)?.doubleValue }
             // Left out: private sites and anything listed as unavailable or removed.
