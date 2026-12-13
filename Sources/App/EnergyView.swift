@@ -126,6 +126,7 @@ struct EnergyView: View {
     @State private var chargeHold = false
     /// Links the two graphs' paging.
     @StateObject private var link = PagerLink()
+    @Environment(\.scenePhase) private var phase
     /// Where the plot sits inside the graph (the same for every period).
     @State private var plot = CGRect.zero
 
@@ -301,6 +302,18 @@ struct EnergyView: View {
         .task(id: "\(periodRaw)|\(offset)") {
             // Saved days show at once; this only tops up today / missing days (at most once a minute).
             await store.refresh()
+        }
+        .task(id: "auto|\(phase == .active)|\(offset == 0)") {
+            // Keeps today current while the page is open and the app is in front: one top-up a minute
+            // (refresh skips itself if the last one was under a minute ago). Stops when the page is covered
+            // or the app goes to the background; coming back to the front tops up at once.
+            guard phase == .active, offset == 0 else { return }
+            await store.refresh()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                if Task.isCancelled { break }
+                await store.refresh()
+            }
         }
         .task(id: "car|\(periodRaw)|\(offset)|\(compRaw)") {
             // Vehicle: the car's use and battery % from Tessie (saved days aren't read again).
