@@ -13,21 +13,8 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - ATS: `NSAllowsArbitraryLoads: true` (Build 290). Narrow config (`NSAllowsLocalNetworking` + `ts.net`) broke plain-http HA on raw IPs (192.168.x.x and Tailscale 100.x) in Build 289, and IP literals can't be whitelisted per host.
 - No analytics, no print/NSLog.
 
-## Build 289 summary (audit)
-- Backups no longer include VIN, home zone or HA addresses (re-enter/reselect after restoring on a new phone).
-- Removed built-in home IP; `HARoute.migrateLegacyHome` keeps it once for existing setups.
-- Plain http only for local/Tailscale addresses.
-- HA history WebSocket cap 64 → 16 MB.
-- OCM request deduplicated.
-- Not done: ~24 separate DateFormatters (low value); big files LocationPage/CarModel unsplit.
-
-## Build 290 summary (ATS fix)
-- Build 289 restricted ATS to local networking + ts.net; Home Assistant then failed on http://192.168.0.211:8123 and http://100.78.53.119:8123 ("App Transport Security policy requires a secure connection").
-- Restored `NSAllowsArbitraryLoads` so plain http to raw-IP HA hosts works again. Narrow options can't cover Tailscale CGNAT IPs reliably and CI can't device-test.
-
-## Build 291 summary (solar panel sweep)
-- My Home: a soft green sheen sweeps across the roof panels (FusionSolar style) while solar power is above 50 W; fades out when zero/unavailable.
-- `SolarGlow.swift` draws one soft-edged curved wave (elliptical rings spreading from a source above the roof top right, radial gradient in a sideways-stretched space, so it mostly moves down the roof) filling the panel outlines (reuses `HouseTapAreas.solar`), travelling top-right → bottom-left (towards the inverter) in the cable-flow green (`PowerFlowOverlay.green`); speed (6.5 s cycle at a trickle → 2.5 s at 6 kW) and brightness scale with kW, with a short dark rest each cycle, copied from FusionSolar, brightness scales with kW.
-- Uses the solar reading `MyHomeModel` already fetches; no new polling. 24 fps timeline, paused when page hidden/app inactive; static tint under Reduce Motion.
-- Settings › Roof Sweep page (row in Home Settings) has the switch (`home.roofSweep`, default on, included in backups) turns it off.
-- Only drawn on the nine scenario photos. Untested on device (CI-only): stripe width/brightness may need tuning.
+## Recent changes (builds 289-291; details in CHANGELOG.md)
+- 289: audit. Backups exclude VIN, home zone and HA addresses (re-enter after restoring on a new phone); built-in home IP removed (`HARoute.migrateLegacyHome` keeps it once for existing setups); HA history WebSocket cap 16 MB; OCM request deduplicated.
+- 290: ATS back to `NSAllowsArbitraryLoads` (see above).
+- 291: My Home roof sweep (`SolarGlow.swift`): green sheen over the solar panels while solar > 50 W, speed/brightness scale with kW, 24 fps, static under Reduce Motion. Switch at Settings > Roof Sweep (`home.roofSweep`, default on, in backups). Only on the nine scenario photos. Untested on device: stripe width/brightness may need tuning.
+- Not done: ~24 separate DateFormatters (low value); LocationPage/CarModel unsplit.
