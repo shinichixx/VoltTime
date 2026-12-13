@@ -27,6 +27,6 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 
 ## Build 291 summary (solar panel sweep)
 - My Home: a soft green sheen sweeps across the roof panels (FusionSolar style) while solar power is above 50 W; fades out when zero/unavailable.
-- `SolarGlow.swift` draws two moving gradient bands clipped to the panel outlines (reuses `HouseTapAreas.solar`), 3.2 s per sweep, brightness scales with kW (full at 6 kW, the roof max).
+- `SolarGlow.swift` draws one soft-edged wave filling the panel outlines (reuses `HouseTapAreas.solar`), travelling top-right → bottom-left (towards the inverter), 4.5 s cycle with a short dark rest, copied from FusionSolar, brightness scales with kW (full at 6 kW, the roof max).
 - Uses the solar reading `MyHomeModel` already fetches; no new polling. 24 fps timeline, paused when page hidden/app inactive; static tint under Reduce Motion.
 - Only drawn on the nine scenario photos. Untested on device (CI-only): stripe width/brightness may need tuning.
