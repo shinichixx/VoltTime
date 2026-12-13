@@ -4,7 +4,7 @@ Older history: `docs/TESLAR.md` section 8 (kept there because Menu › Documenta
 
 ## Build 291 (13 Dec 2026)
 - My Home: a green sheen sweeps across the solar panels while generating (respects Reduce Motion).
-- Settings: Roof Sweep on/off switch.
+- Settings › Roof Sweep (own page) has an on/off switch.
 
 ## Build 290 (13 Dec 2026)
 - Fix: restored NSAllowsArbitraryLoads so Home Assistant works over http on raw IPs (home Wi-Fi and Tailscale).

@@ -481,6 +481,23 @@ struct EnergyGraphPage: View {
     }
 }
 
+/// My Home › Settings › Roof Sweep: the green wave over the roof panels while solar is generating.
+struct RoofSweepPage: View {
+    @AppStorage(SolarGlowOverlay.enabledKey) private var on = true
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                TRow("Roof Sweep", icon: "sun.max", last: true) {
+                    Toggle("", isOn: $on).labelsHidden().tint(TSurface.green)
+                }
+                TFootnote(text: "A soft green wave runs across the roof panels on My Home while solar power is being generated. It moves faster and brighter as generation rises, and stays still with Reduce Motion.")
+            }
+        }
+        .teslaPage("Roof Sweep", black: true)
+    }
+}
+
 /// A product's name as Teslar shows it. Saving it empty (or unchanged from the original) goes back to the original.
 struct EditNamePage: View {
     let key: String

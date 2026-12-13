@@ -163,6 +163,7 @@ struct ContentView: View {
                 case .backup: BackupPage(energy: energy, home: home)
                 case .settings: SettingsPage(energy: energy, myHome: myHome, path: $path)
                 case .energyGraph: EnergyGraphPage()
+                case .roofSweep: RoofSweepPage()
                 case .calibration: CalibrationListPage(energy: energy)
                 case .ratePlan: UtilityRatePlanPage(firstDay: energy.startDay)
                 case .vehicleCharging: VehicleChargingPage(home: home, myHome: myHome, energy: energy, car: car, path: $path)

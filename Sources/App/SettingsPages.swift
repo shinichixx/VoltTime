@@ -4,7 +4,7 @@ import SwiftUI
 enum Route: Hashable {
     case charging, chargeHistory, chargeCost, chargerMap
     case costDetail(CostKind)
-    case energy, settings, tripCharge, vehicleCharging, ratePlan, chargeDetails, homeAssistant, charge, impact, energyGraph, calibration
+    case energy, settings, tripCharge, vehicleCharging, ratePlan, chargeDetails, homeAssistant, charge, impact, energyGraph, roofSweep, calibration
     case menu, carDetail(CarDetail), energyView(EnergyComponent)
     case chargeSession(Double)   // a Charge History session, by its start time
     case backup   // opened by the weekly reminder
@@ -187,19 +187,10 @@ struct SettingsPage: View {
                             icon: AnyView(Image(systemName: "chart.xyaxis.line").font(.system(size: 20, weight: .semibold))
                                 .foregroundStyle(SettingsRow.grey)),
                             subtitle: EnergyGraphSetting.label(graphStep)) { path.append(.energyGraph) }
-                // Roof Sweep: a switch rather than a page, same row layout as the others.
-                HStack(spacing: 0) {
-                    Image(systemName: "sun.max").font(.system(size: 20, weight: .semibold)).foregroundStyle(SettingsRow.grey)
-                        .frame(width: 28).padding(.leading, 20)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Roof Sweep").font(.app(size: 15.0, weight: .semibold)).foregroundStyle(Color(white: 0.95))
-                        Text(roofSweep ? "On" : "Off").font(.app(size: 12.0, weight: .semibold)).foregroundStyle(SettingsRow.grey)
-                    }
-                    .padding(.leading, 15)
-                    Spacer(minLength: 12)
-                    Toggle("", isOn: $roofSweep).labelsHidden().tint(TSurface.green).padding(.trailing, 20)
-                }
-                .frame(height: 60)
+                SettingsRow(title: "Roof Sweep",
+                            icon: AnyView(Image(systemName: "sun.max").font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(SettingsRow.grey)),
+                            subtitle: roofSweep ? "On" : "Off") { path.append(.roofSweep) }
                 caption("YOUR PRODUCTS").padding(.top, 30.3)
                 SettingsRow(title: "Vehicle Charging", icon: AnyView(VehicleFrontGlyph()),
                             subtitle: myHome.carAway == true && (myHome.mode ?? "Routine") != "Off"
