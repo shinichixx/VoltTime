@@ -10,7 +10,7 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 ## Privacy / storage rules
 - Tokens, client ID/secret, charger key: Keychain only, never in backups.
 - Backup settings = UserDefaults by prefix (Backup.swift `settingPrefixes`) minus `privateKeys` (VIN, home gate zone, HA addresses). New settings that identify the car or home must go in `privateKeys`.
-- ATS: no arbitrary loads. `NSAllowsLocalNetworking` + `ts.net` exception allow plain http for HA. A Tailscale/HA host with another public name needs https.
+- ATS: `NSAllowsArbitraryLoads: true` (Build 290). Narrow config (`NSAllowsLocalNetworking` + `ts.net`) broke plain-http HA on raw IPs (192.168.x.x and Tailscale 100.x) in Build 289, and IP literals can't be whitelisted per host.
 - No analytics, no print/NSLog.
 
 ## Build 289 summary (audit)
@@ -20,3 +20,7 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - HA history WebSocket cap 64 → 16 MB.
 - OCM request deduplicated.
 - Not done: ~24 separate DateFormatters (low value); big files LocationPage/CarModel unsplit.
+
+## Build 290 summary (ATS fix)
+- Build 289 restricted ATS to local networking + ts.net; Home Assistant then failed on http://192.168.0.211:8123 and http://100.78.53.119:8123 ("App Transport Security policy requires a secure connection").
+- Restored `NSAllowsArbitraryLoads` so plain http to raw-IP HA hosts works again. Narrow options can't cover Tailscale CGNAT IPs reliably and CI can't device-test.
