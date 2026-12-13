@@ -521,7 +521,8 @@ final class CarModel: ObservableObject {
                 let dist = m < 1000 ? "\(Int((m / 10).rounded() * 10)) m" : String(format: "%.1f km", m / 1000)
                 return ("You're not at home", "You're \(dist) from home.\nOpen the front gate anyway?", "Open Gate", true)
             }
-            return ("Open the front gate?", "Couldn't check where you are.", "Yes", false)
+            let denied = [CLAuthorizationStatus.denied, .restricted].contains(CLLocationManager().authorizationStatus)
+            return ("Open the front gate?", denied ? "Location is off for Teslar, so I can't check where you are. Turn it on in Settings › Privacy › Location Services › Teslar." : "Couldn't get your phone's location.", "Yes", false)
         }
         let q = c.question(car)
         return (q.title, q.message, q.action, false)
@@ -551,17 +552,10 @@ final class CarModel: ObservableObject {
 
     private func tapGate() async {
         busy = .gate
-        // The phone's own position (you drive the car); Tessie only if the phone can't tell.
+        // The phone's own position only (one fresh fix per press); Tessie's car location is not used.
         async let phoneFix = PhoneFix.current()
         let zone = await loadZone()
-        var here = await phoneFix
-        if here == nil {
-            let fresh = car.located.map { Date().timeIntervalSince($0) < 120 } ?? false
-            if !fresh, let t = TessieClient.configured(), let vin, let l = try? await t.location(vin) {
-                var c = car; c.apply(location: l); car = c
-            }
-            if let la = car.lat, let lo = car.lon { here = CLLocation(latitude: la, longitude: lo) }
-        }
+        let here = await phoneFix
         busy = nil
         if let zone, let here {
             let m = here.distance(from: CLLocation(latitude: zone.lat, longitude: zone.lon))
@@ -984,7 +978,7 @@ final class CarModel: ObservableObject {
             case .denied, .restricted: finish(nil); return
             default: manager.requestLocation()
             }
-            Task { @MainActor in try? await Task.sleep(for: .seconds(6)); self.finish(self.manager.location) }
+            Task { @MainActor in try? await Task.sleep(for: .seconds(6)); self.finish(self.manager.location.flatMap { Date().timeIntervalSince($0.timestamp) < 60 ? $0 : nil }) }
         }
     }
 

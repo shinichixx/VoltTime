@@ -261,7 +261,7 @@ struct AutogatePage: View {
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .background(RoundedRectangle(cornerRadius: 8).fill(TSurface.field))
                 }
-                TFootnote(text: "The Gate button turns this switch on for 1 second, then off: one RF pulse, the same as your autogate script. With Ask before sending on, you confirm it first. If the vehicle is outside the home zone, it always asks, and says how far away the vehicle is. Uses the Home Assistant address and token from Menu › Connection › Home Assistant.")
+                TFootnote(text: "The Gate button turns this switch on for 1 second, then off: one RF pulse, the same as your autogate script. With Ask before sending on, you confirm it first. If you (your phone) are outside the home zone, or the phone can't tell where you are, it always asks. Only the phone's location is used, never the car's. Uses the Home Assistant address and token from Menu › Connection › Home Assistant.")
             }
         }
         .teslaPage("Autogate", black: true)
