@@ -44,9 +44,11 @@ struct SolarGlowOverlay: View {
         .onDisappear { visible = false }
     }
 
-    /// Where the wave starts, in photo pixels (top right of the roof), and how far it travels before it's gone.
-    private static let source = CGPoint(x: 960, y: 760)
-    private static let reach: CGFloat = 700
+    /// Where the wave starts, in photo pixels (above the roof's top right), how far it travels before it's gone, and how
+    /// much wider than tall the rings are (so the wave mostly moves down the roof, bending across to the left).
+    private static let stretch: CGFloat = 2
+    private static let source = CGPoint(x: 950, y: 420)
+    private static let reach: CGFloat = 600
 
     private func draw(_ ctx: inout GraphicsContext, t: Double) {
         let k = width / Self.photoWidth
@@ -62,14 +64,24 @@ struct SolarGlowOverlay: View {
             let a = 1 - e * e * (3 - 2 * e)   // lit ring with soft edges, like FusionSolar
             return .init(color: Self.green.opacity(0.7 * strength * a), location: loc)
         }
-        let shading = GraphicsContext.Shading.radialGradient(Gradient(stops: stops),
-                                                             center: CGPoint(x: Self.source.x * k, y: Self.source.y * k),
-                                                             startRadius: 0, endRadius: Self.reach * k)
+        let sx = Self.source.x * k, sy = Self.source.y * k
+        // Rings are drawn in a space stretched sideways, so each panel's corners are mapped into it.
+        var layer = ctx
+        layer.translateBy(x: sx, y: sy)
+        layer.scaleBy(x: Self.stretch, y: 1)
+        let shading = GraphicsContext.Shading.radialGradient(Gradient(stops: stops), center: .zero, startRadius: 0, endRadius: Self.reach * k)
         for pts in panels {
             var panel = Path()
-            panel.addLines(pts)
+            panel.addLines(pts.map { CGPoint(x: ($0.x - sx) / Self.stretch, y: $0.y - sy) })
             panel.closeSubpath()
-            if reduceMotion { ctx.fill(panel, with: .color(Self.green.opacity(0.30 * strength))) } else { ctx.fill(panel, with: shading) }
+            if reduceMotion {
+                var flat = Path()
+                flat.addLines(pts)
+                flat.closeSubpath()
+                ctx.fill(flat, with: .color(Self.green.opacity(0.30 * strength)))
+            } else {
+                layer.fill(panel, with: shading)
+            }
         }
     }
 }
