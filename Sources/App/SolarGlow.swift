@@ -10,9 +10,12 @@ struct SolarGlowOverlay: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.sceneLive) private var live
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(SolarGlowOverlay.enabledKey) private var enabled = true   // Settings › Roof Sweep
     @State private var visible = false
     @State private var clock = SweepClock()
 
+    /// Backed up with the other `home.` settings.
+    static let enabledKey = "home.roofSweep"
     private static let photoWidth: CGFloat = 1179
     private static let photoHeight: CGFloat = 1579
     private static let green = PowerFlowOverlay.green   // same green as the power flowing in the cables
@@ -21,7 +24,7 @@ struct SolarGlowOverlay: View {
     /// 0...1 of the roof's 6 kW maximum.
     private var fraction: Double { min(1, max(0, (solarW ?? 0) / 6000)) }
 
-    private var generating: Bool { (solarW ?? 0) > 50 && ScenarioPhotos.numbers.contains(photo) }
+    private var generating: Bool { enabled && (solarW ?? 0) > 50 && ScenarioPhotos.numbers.contains(photo) }
     /// Brightness: 0.25 at a trickle up to 1.0 at 6 kW.
     private var strength: Double { 0.25 + 0.75 * fraction }
 

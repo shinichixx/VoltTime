@@ -29,4 +29,5 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - My Home: a soft green sheen sweeps across the roof panels (FusionSolar style) while solar power is above 50 W; fades out when zero/unavailable.
 - `SolarGlow.swift` draws one soft-edged curved wave (elliptical rings spreading from a source above the roof top right, radial gradient in a sideways-stretched space, so it mostly moves down the roof) filling the panel outlines (reuses `HouseTapAreas.solar`), travelling top-right → bottom-left (towards the inverter) in the cable-flow green (`PowerFlowOverlay.green`); speed (6.5 s cycle at a trickle → 2.5 s at 6 kW) and brightness scale with kW, with a short dark rest each cycle, copied from FusionSolar, brightness scales with kW.
 - Uses the solar reading `MyHomeModel` already fetches; no new polling. 24 fps timeline, paused when page hidden/app inactive; static tint under Reduce Motion.
+- Settings › Roof Sweep switch (`home.roofSweep`, default on, included in backups) turns it off.
 - Only drawn on the nine scenario photos. Untested on device (CI-only): stripe width/brightness may need tuning.
