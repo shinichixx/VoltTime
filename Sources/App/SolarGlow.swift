@@ -17,8 +17,8 @@ struct SolarGlowOverlay: View {
     private static let green = Color(red: 0.30, green: 0.95, blue: 0.45)
 
     private var generating: Bool { (solarW ?? 0) > 50 && ScenarioPhotos.numbers.contains(photo) }
-    /// 0.45 at ~0.1 kW up to 1.0 from about 4 kW.
-    private var strength: Double { min(1, 0.45 + ((solarW ?? 0) / 4000) * 0.55) }
+    /// 0.15 near zero up to 1.0 at 6 kW (the roof's maximum).
+    private var strength: Double { 0.15 + 0.85 * min(1, (solarW ?? 0) / 6000) }
 
     var body: some View {
         ZStack {

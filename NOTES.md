@@ -27,6 +27,6 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 
 ## Build 291 summary (solar glow)
 - My Home: roof panels glow soft green while solar power is above 50 W; fades out when zero/unavailable.
-- `SolarGlow.swift` draws blurred green polygons over the panel outlines (reuses `HouseTapAreas.solar`), brightness scales with kW, slow ~4 s breathing.
+- `SolarGlow.swift` draws blurred green polygons over the panel outlines (reuses `HouseTapAreas.solar`), brightness scales with kW (full at 6 kW, the roof max), slow ~4 s breathing.
 - Uses the solar reading `MyHomeModel` already fetches; no new polling. 20 fps timeline, paused when page hidden/app inactive; static glow under Reduce Motion.
 - Only drawn on the nine scenario photos. Untested on device (CI-only): glow strength/blur may need tuning.
