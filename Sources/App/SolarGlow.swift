@@ -45,8 +45,8 @@ struct SolarGlowOverlay: View {
     }
 
     /// Where the wave starts, in photo pixels (top right of the roof), and how far it travels before it's gone.
-    private static let source = CGPoint(x: 1000, y: 700)
-    private static let reach: CGFloat = 720
+    private static let source = CGPoint(x: 960, y: 760)
+    private static let reach: CGFloat = 700
 
     private func draw(_ ctx: inout GraphicsContext, t: Double) {
         let k = width / Self.photoWidth
