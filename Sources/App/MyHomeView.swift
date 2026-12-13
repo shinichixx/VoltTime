@@ -449,6 +449,8 @@ struct MyHomeView: View {
                 .offset(y: Self.photoY)
             PowerFlowOverlay(model: model, width: w)   // moving pulses along the wires
                 .offset(y: Self.photoY)
+            SolarGlowOverlay(solarW: model.solarW, photo: model.photoNumber, width: w)   // green glow while generating
+                .offset(y: Self.photoY)
             if model.raining {
                 RainOverlay(width: w)   // over the flow; the labels and their lines stay on top
                     .offset(y: Self.photoY)
