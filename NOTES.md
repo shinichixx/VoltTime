@@ -24,3 +24,10 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 ## Build 290 summary (ATS fix)
 - Build 289 restricted ATS to local networking + ts.net; Home Assistant then failed on http://192.168.0.211:8123 and http://100.78.53.119:8123 ("App Transport Security policy requires a secure connection").
 - Restored `NSAllowsArbitraryLoads` so plain http to raw-IP HA hosts works again. Narrow options can't cover Tailscale CGNAT IPs reliably and CI can't device-test.
+
+## Build 291 summary (solar panel sweep)
+- My Home: a soft green sheen sweeps across the roof panels (FusionSolar style) while solar power is above 50 W; fades out when zero/unavailable.
+- `SolarGlow.swift` draws one soft-edged curved wave (elliptical rings spreading from a source above the roof top right, radial gradient in a sideways-stretched space, so it mostly moves down the roof) filling the panel outlines (reuses `HouseTapAreas.solar`), travelling top-right → bottom-left (towards the inverter) in the cable-flow green (`PowerFlowOverlay.green`); speed (6.5 s cycle at a trickle → 2.5 s at 6 kW) and brightness scale with kW, with a short dark rest each cycle, copied from FusionSolar, brightness scales with kW.
+- Uses the solar reading `MyHomeModel` already fetches; no new polling. 24 fps timeline, paused when page hidden/app inactive; static tint under Reduce Motion.
+- Settings › Roof Sweep page (row in Home Settings) has the switch (`home.roofSweep`, default on, included in backups) turns it off.
+- Only drawn on the nine scenario photos. Untested on device (CI-only): stripe width/brightness may need tuning.

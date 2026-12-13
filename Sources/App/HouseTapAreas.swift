@@ -15,7 +15,7 @@ struct HouseTapAreas {
     private static let car: [[(CGFloat, CGFloat)]] = [
         [(352, 1073), (385, 1043), (450, 1003), (500, 992), (540, 998), (540, 1193), (500, 1193), (440, 1178), (360, 1143)],
     ]
-    private static let solar: [[(CGFloat, CGFloat)]] = [
+    static let solar: [[(CGFloat, CGFloat)]] = [
         [(268, 594), (703, 523), (824, 678), (390, 760)],
         [(465, 778), (912, 692), (1048, 856), (604, 954)],
     ]

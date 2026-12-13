@@ -4,7 +4,7 @@ import SwiftUI
 enum Route: Hashable {
     case charging, chargeHistory, chargeCost, chargerMap
     case costDetail(CostKind)
-    case energy, settings, tripCharge, vehicleCharging, ratePlan, chargeDetails, homeAssistant, charge, impact, energyGraph, calibration
+    case energy, settings, tripCharge, vehicleCharging, ratePlan, chargeDetails, homeAssistant, charge, impact, energyGraph, roofSweep, calibration
     case menu, carDetail(CarDetail), energyView(EnergyComponent)
     case chargeSession(Double)   // a Charge History session, by its start time
     case backup   // opened by the weekly reminder
@@ -160,6 +160,7 @@ struct SettingsPage: View {
     @Binding var path: [Route]
     @AppStorage(Tariff.revKey) private var tariffRev = 0
     @AppStorage(EnergyGraphSetting.key) private var graphStep = 5
+    @AppStorage(SolarGlowOverlay.enabledKey) private var roofSweep = true
 
     private var rateSubtitle: String {
         Tariff.recordedAFA(Date()) != nil ? "TOU" : "TOU · Record \(Date().formatted(.dateTime.month(.wide).locale(Num.en))) AFA"
@@ -186,6 +187,10 @@ struct SettingsPage: View {
                             icon: AnyView(Image(systemName: "chart.xyaxis.line").font(.system(size: 20, weight: .semibold))
                                 .foregroundStyle(SettingsRow.grey)),
                             subtitle: EnergyGraphSetting.label(graphStep)) { path.append(.energyGraph) }
+                SettingsRow(title: "Roof Sweep",
+                            icon: AnyView(Image(systemName: "sun.max").font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(SettingsRow.grey)),
+                            subtitle: roofSweep ? "On" : "Off") { path.append(.roofSweep) }
                 caption("YOUR PRODUCTS").padding(.top, 30.3)
                 SettingsRow(title: "Vehicle Charging", icon: AnyView(VehicleFrontGlyph()),
                             subtitle: myHome.carAway == true && (myHome.mode ?? "Routine") != "Off"
