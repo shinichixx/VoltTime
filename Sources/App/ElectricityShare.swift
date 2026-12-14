@@ -44,7 +44,7 @@ enum ElectricityShare {
             "thresholds": d.dictionary(forKey: Tariff.thresholdKey) as? [String: Double] ?? [:],
             "standard_threshold": Tariff.standardThreshold,
             "parts": parts,
-            "cost": costs,                  // "yyyy-MM": [car's share of the TNB bill, solar instalment share] = Teslar's home charging cost
+            "cost": costs,                  // "yyyy-MM": [car's share of the TNB bill, solar instalment share, (home kWh, public RM, public kWh)] = Teslar's charging cost
             "months": months,               // "yyyy-MM": [days, peak, off, exp, carPeak, carOff, homeGrid, carGrid, homeSP, homeSO, carSP, carSO]
             "calibration": calibration,     // "yyyy-MM": [inPeak, inOff, exPeak, exOff, amount, apply 0/1]
             "holidays": days.sorted(),
@@ -119,7 +119,9 @@ extension EnergyStore {
             let r = ChargeLog.month(-back)
             let c = ChargeCost.make(r, energy: self, log: ChargeLog.shared)
             guard c.hasHome else { continue }
-            out[Tariff.month(r.start)] = [c.gridBill, c.directRM + c.exportRM].map { ($0 * 10000).rounded() / 10000 }
+            var row = [c.gridBill, c.directRM + c.exportRM]
+            if c.publicKnown { row += [c.homeKWh, c.publicRM, c.publicKWh] }     // Charge Cost page: Home kWh, Public RM and kWh
+            out[Tariff.month(r.start)] = row.map { ($0 * 10000).rounded() / 10000 }
         }
         return out
     }
