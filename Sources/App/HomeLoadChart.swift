@@ -112,12 +112,12 @@ struct HomeLoadChart: View, Equatable {
             RuleMark(y: .value("Fuse", y(GridLimit.mainDB))).foregroundStyle(Self.gridColor.opacity(0.85))
                 .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [6, 4]))
                 .annotation(position: .top, alignment: .trailing, spacing: 2) {
-                    Text("63 A fuse limit").font(.app(size: 10.5)).foregroundStyle(Self.gridColor).padding(.trailing, 8)
+                    Text("63 A fuse limit").font(.app(size: 10.5, weight: .bold)).foregroundStyle(Self.gridColor).padding(.trailing, 8)
                 }
             RuleMark(y: .value("Limit", yt(HomeLoadData.cableLimit))).foregroundStyle(Self.cableColor.opacity(0.85))
                 .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [6, 4]))
                 .annotation(position: .bottom, alignment: .leading, spacing: 2) {
-                    Text("70 °C cable limit").font(.app(size: 10.5)).foregroundStyle(Self.cableColor).padding(.leading, 24)
+                    Text("70 °C cable limit").font(.app(size: 10.5, weight: .bold)).foregroundStyle(Self.cableColor).padding(.leading, 24)
                 }
             if let t = data.peakAt, let a = data.peakA, hold == nil {
                 PointMark(x: .value("Peak", t), y: .value("Peak", y(a))).foregroundStyle(GridLimit.color(a) == .white ? Color.orange : GridLimit.color(a)).symbolSize(55)
