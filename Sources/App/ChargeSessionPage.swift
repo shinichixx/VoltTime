@@ -559,9 +559,9 @@ struct ChargeSessionPage: View {
         Text("Charge Curve").font(.app(size: 17, weight: .semibold)).padding(.horizontal, 24).padding(.top, 22)
         if let d = curve {
             grid {
-                stat(Self.icon("bolt", EnergyColor.vehicle), d.dc ? "PEAK POWER" : "PEAK AMPS",
+                stat(Self.icon("bolt", EnergyColor.vehicle), d.dc ? "PEAK POWER" : "PEAK CHARGE AMPS",
                      d.peak.map { "\(Int($0.rounded())) \(d.unit)" } ?? "–", extra: d.dc ? d.peakSoc.map { "\(Int($0))%" } : nil)
-                stat(Self.icon("thermometer.high", Self.orange), "PEAK TEMP", s.tempMax.map { "\(Num.one($0)) °C" } ?? "–")
+                stat(Self.icon("thermometer.high", Self.orange), "PEAK BATTERY TEMP", s.tempMax.map { "\(Num.one($0)) °C" } ?? "–")
             }
             .padding(.top, 16)
             ChargeCurveChart(data: d).equatable().padding(.top, 20)

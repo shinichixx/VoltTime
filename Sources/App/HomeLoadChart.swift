@@ -75,14 +75,13 @@ struct HomeLoadData: Equatable {
         let top = points.compactMap(\.amps).max() ?? 0
         let peak = points.filter { $0.amps != nil }.max { ($0.amps ?? 0) < ($1.amps ?? 0) }
         peakA = peak?.amps; peakAt = peak?.t
-        // Flexible scales. Amps: room above the peak (at least 20 A); from 45 A up the scale reaches the 63 A fuse
-        // (70 A), so the fuse line shows only when it matters. Cable: its own range in steps of 5 °C; from 55 °C up
-        // it reaches the 70 °C limit. A limit line is drawn only when it is inside the scale.
-        self.top = top >= 45 ? max(70, ((top + 5) / 10).rounded(.up) * 10) : max(20, ((top * 1.3) / 10).rounded(.up) * 10)
+        // Flexible scales: each curve's peak fills at least 3/4 of the height (steps of 5). A limit line is drawn only
+        // when it is inside the scale (fuse from a ~47 A peak, cable limit from a ~60 °C peak).
+        self.top = max(10, (top / 0.75 / 5).rounded(.up) * 5)
         let c = points.compactMap(\.cable)
         let cmin = c.min() ?? 30, cmax = c.max() ?? 40
         lo = ((cmin - 2) / 5).rounded(.down) * 5
-        hi = cmax >= 55 ? max(70, ((cmax + 2) / 5).rounded(.up) * 5) : max(((cmax + 2) / 5).rounded(.up) * 5, lo + 10)
+        hi = lo + max(10, ((cmax - lo) / 0.75 / 5).rounded(.up) * 5)
         a = points[0].t; b = points[points.count - 1].t
         cableSmooth = Self.ramp(points.compactMap { p in p.cable.map { (p.t, $0) } })
         id = "\(s.start)|\(t.count)|\(top)"
