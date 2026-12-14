@@ -43,6 +43,13 @@ struct ChargeSession: Codable, Identifiable {
     var curveTemp: [Int]? = nil       // hottest module, °C × 10
     var tempMax: Double? = nil        // peak of the hottest module
     var curveVersion: Int? = nil      // 2: read with times (build 257); older reads are read again once
+    // Build 297: home electrical status during a home session, from Home Assistant (read once, kept for good).
+    var homeT: [Int]? = nil           // seconds from the session's start, 30 s steps
+    var homeA: [Int]? = nil           // whole-home grid current (sensor.grid_current), A × 10, highest in each step
+    var cableC: [Int]? = nil          // cable temperature at the Tuya meter, °C × 10 (-9999: no reading)
+    var gridPeakA: Double? = nil      // highest grid amps during the session
+    var cablePeakC: Double? = nil     // highest cable temperature during the session
+    var homeVersion: Int? = nil       // 1: read; set even when Home Assistant had nothing
     var capacityKWh: Double? = nil    // Tessie's pack capacity nearest the session (buffer included)
     var id: Double { start }
     var date: Date { Date(timeIntervalSince1970: start) }
@@ -101,6 +108,7 @@ final class ChargeLog: ObservableObject {
     private var task: Task<Void, Never>?
     var curveReads: [Double: Task<Bool, Never>] = [:]
     var prefetching = false
+    var prefetchingHome = false
 
     struct Saved: Codable {
         var sessions: [ChargeSession] = []

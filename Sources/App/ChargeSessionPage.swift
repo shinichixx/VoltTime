@@ -54,6 +54,10 @@ extension ChargeSession {
             curveT = old.curveT; curveSoc = old.curveSoc; curveKW = old.curveKW; curveA = old.curveA
             curveTemp = old.curveTemp; tempMax = old.tempMax; curveVersion = old.curveVersion
         }
+        if homeVersion == nil {
+            homeT = old.homeT; homeA = old.homeA; cableC = old.cableC
+            gridPeakA = old.gridPeakA; cablePeakC = old.cablePeakC; homeVersion = old.homeVersion
+        }
         if capacityKWh == nil { capacityKWh = old.capacityKWh }
     }
 }
@@ -186,6 +190,60 @@ extension ChargeLog {
             guard await readCurve(start) else { return }
             try? await Task.sleep(nanoseconds: 400_000_000)
         }
+    }
+
+    /// Build 297: reads the home's grid amps and the cable temperature from Home Assistant for every finished
+    /// home session that hasn't had them yet (newest first; Home Assistant keeps about 10 days, older ones are left).
+    func prefetchHome() async {
+        guard !prefetchingHome, HAClient.configured() != nil else { return }
+        prefetchingHome = true
+        defer { prefetchingHome = false }
+        let now = Date().timeIntervalSince1970
+        let todo = saved.sessions.filter {
+            $0.homeVersion == nil && HomePlace.isHome($0) == true && $0.end > $0.start
+                && $0.end < now - 180 && now - $0.start < Self.haKeeps
+        }.sorted { $0.start > $1.start }.map(\.start)
+        for start in todo {
+            if Task.isCancelled { return }
+            guard await readHome(start) else { return }
+        }
+    }
+
+    @discardableResult
+    func readHome(_ start: Double) async -> Bool {
+        guard let s = saved.sessions.first(where: { $0.start == start }) else { return true }
+        let now = Date().timeIntervalSince1970
+        guard s.homeVersion == nil, HomePlace.isHome(s) == true, s.end > s.start, s.end < now - 180,
+              now - s.start < Self.haKeeps else { return true }
+        guard let ha = HAClient.configured() else { return false }
+        let a = Date(timeIntervalSince1970: s.start - 600), b = Date(timeIntervalSince1970: s.end + 60)
+        guard let h = try? await ha.history([Entity.gridCurrent, Entity.cableTemp], since: a, until: b, allChanges: true, timeout: 20) else { return false }
+        let grid = (h[Entity.gridCurrent] ?? []).map { ($0.0.timeIntervalSince1970, $0.1) }.sorted { $0.0 < $1.0 }
+        let cable = (h[Entity.cableTemp] ?? []).map { ($0.0.timeIntervalSince1970, $0.1) }.sorted { $0.0 < $1.0 }
+        var m = s
+        m.homeVersion = 1
+        if grid.isEmpty && cable.isEmpty { store([m], capacity: nil); return true }
+        let n = Int(((s.end - s.start) / 30).rounded(.up)) + 1
+        var t: [Int] = [], amps: [Int] = [], temp: [Int] = []
+        var gi = 0, ci = 0
+        var gridNow: Double? = nil, cableNow: Double? = nil
+        // Readings hold until the next one; each 30 s step keeps the highest grid reading in it.
+        while gi < grid.count, grid[gi].0 <= s.start { gridNow = grid[gi].1; gi += 1 }
+        while ci < cable.count, cable[ci].0 <= s.start { cableNow = cable[ci].1; ci += 1 }
+        for k in 0..<n {
+            let t0 = s.start + Double(k) * 30, t1 = t0 + 30
+            var hi = gridNow
+            while gi < grid.count, grid[gi].0 < t1 { gridNow = grid[gi].1; hi = max(hi ?? gridNow!, gridNow!); gi += 1 }
+            while ci < cable.count, cable[ci].0 < t1 { cableNow = cable[ci].1; ci += 1 }
+            t.append(k * 30)
+            amps.append(hi.map { Int(($0 * 10).rounded()) } ?? -9999)
+            temp.append(cableNow.map { Int(($0 * 10).rounded()) } ?? -9999)
+        }
+        m.homeT = t; m.homeA = amps; m.cableC = temp
+        m.gridPeakA = amps.filter { $0 > -9000 }.max().map { Double($0) / 10 }
+        m.cablePeakC = temp.filter { $0 > -9000 }.max().map { Double($0) / 10 }
+        store([m], capacity: nil)
+        return true
     }
 
     private func fetchCurve(_ start: Double) async -> Bool {
@@ -330,12 +388,13 @@ struct ChargeSessionPage: View {
         .teslaPage(s.map(HomePlace.name) ?? "Charge", subtitle: s.map(subtitle), tesla: true)
         .task {
             await log.readCurve(start)
+            await log.readHome(start)
             await log.measure(energy: energy, capacityNow: car.health.capacityKWh)
         }
         .task(id: "\(tariffRev)|\(s?.wallKWh ?? 0)|\(s?.teslaCost ?? -1)") {
             if let s { cost = sessionCost(s, home: HomePlace.isHome(s) == true) }
         }
-        .task(id: "\(s?.curveVersion ?? 0)|\(s?.curveT?.count ?? 0)") {
+        .task(id: "\(s?.curveVersion ?? 0)|\(s?.curveT?.count ?? 0)|\(s?.homeVersion ?? 0)") {
             if let s { curve = makeCurve(s) }
         }
         .infoSheet($showInfo, title: "How energy is measured", text: s.map(explanation) ?? "")
@@ -368,6 +427,7 @@ struct ChargeSessionPage: View {
 
             if home || s.energyUsed != nil || s.addedKWh != nil { energySection(s, home: home) }
             chargeCurve(s)
+            if home, s.homeVersion != nil, s.gridPeakA != nil || s.cablePeakC != nil { homeLoad(s) }
         }
         .padding(.bottom, 34)
     }
@@ -507,6 +567,25 @@ struct ChargeSessionPage: View {
         }
     }
 
+    /// Build 297: "Home Load": highest home grid amps (with its time) against the main DB's 63 A fuse, the hottest
+    /// the cable got, and one graph of both over the session.
+    @ViewBuilder private func homeLoad(_ s: ChargeSession) -> some View {
+        Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.top, 30)
+        Text("Home Load").font(.app(size: 17, weight: .semibold)).padding(.horizontal, 24).padding(.top, 22)
+        let peakAt = HomeLoadData(s)?.peakAt
+        grid {
+            if let a = s.gridPeakA {
+                stat(Self.icon("house", EnergyColor.home), "PEAK GRID AMPS",
+                     "\(Int(a.rounded())) A", color: GridLimit.color(a), extra: peakAt.map { Self.clock($0.timeIntervalSince1970) })
+            }
+            if let c = s.cablePeakC {
+                stat(Self.icon("thermometer.medium", EnergyColor.vehicle), "PEAK CABLE TEMP", "\(Num.one(c)) °C", color: HomeLoadData.color(c))
+            }
+        }
+        .padding(.top, 16)
+        if let d = HomeLoadData(s) { HomeLoadChart(data: d).equatable().padding(.top, 20) }
+    }
+
     /// Everything the graph needs, worked out once (not on every redraw while scrolling).
     private func makeCurve(_ s: ChargeSession) -> CurveData? {
         guard let t = s.curveT, let soc = s.curveSoc, soc.count == t.count, t.count >= 2 else { return nil }
@@ -640,7 +719,6 @@ struct CurveData: Equatable {
     let raw: [CurvePoint]    // every reading, for tap and hold
     let peak: Double?
     let peakSoc: Double?
-
     static func == (l: CurveData, r: CurveData) -> Bool { l.id == r.id }
 }
 

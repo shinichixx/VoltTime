@@ -92,6 +92,7 @@ Reads use Tessie's saved copy of the car, so **opening Teslar never wakes the ca
 | Live values (power, grid current, charging mode, weather, sun…) | One WebSocket link (`subscribe_entities`) | Pushed on every change while a page needs it; link closes after 1 min unused and when Teslar goes to the background. Without the link: plain requests every 5 s (backing off to 60 s when unreachable) |
 | Energy history (solar, import, export, vehicle) | Recorder statistics | Last ~10 days in **5-minute** steps, older in hourly steps; read once and kept; each refresh (≥ 60 s apart) reads only what's new |
 | Tuya meter power for a home charge (build 254) | History API, every reading | **Once per home session**, within 10 days of it (HA keeps 10 days). 15 s timeout; one failure stops the rest until next visit; sessions with no readings aren't asked again. Older sessions use the saved 5-min / hourly energy |
+| Home grid amps and cable temperature for a home charge (build 297) | History API: `sensor.grid_current` (Huawei meter, import +) and `sensor.tesla_wall_connector_tuya_meter_temperature` | **Once per home session**, in the background when Teslar opens (and when its page opens), only for sessions not yet stored and still within Home Assistant's ~10 days. Kept for good in `charges-history.json` (backups) |
 | Grid current peak import (build 277) | Recorder 5-minute max of `sensor.grid_current`, then the History API for that block (exact minute) | **Every app open**: each of the last 10 days not yet saved, one peak per day, **kept for good**. Longer or older periods use recorder statistics (hourly / daily / monthly), with the saved days giving the minute |
 | Solar forecast | Solcast sensors | One forecast a day, kept for good |
 | Charging plan / helpers | Services on the `volttime_*` helpers | When you change a setting |
@@ -174,6 +175,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 297 | 14 Dec 2026 | Home sessions: new **Home Load** section under Charge Curve. Peak grid amps with its time (orange above 50 A, red above 60 A; main fuse 63 A) and peak cable temperature (main DB to Wall Connector; orange above 60 °C, red above 70 °C), above one graph of both with dashed 63 A fuse and 70 °C limit lines (cable scale 30–70 °C) |
 | 289 | 13 Dec 2026 | Privacy and leaner code: backups no longer carry the VIN, home gate zone or Home Assistant addresses; no built-in home address (existing setups keep theirs); plain http only for home-network and Tailscale addresses; Home Assistant message cap 64 → 16 MB; one shared Open Charge Map request |
 | 288 | 12 Dec 2026 | Impact: the Time-of-Use card keeps the same height on every date and period, with or without usage |
 | 287 | 12 Dec 2026 | My Car: new full-screen car photos (parked, plugged in, driving), edge to edge from the top of the screen and fading into the page below the icon row; charging line, asleep headlight and driving animation (wheels, dotted lane lines, wind) redrawn for the new photos |
