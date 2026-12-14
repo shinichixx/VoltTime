@@ -1,0 +1,81 @@
+import Foundation
+import CryptoKit
+
+// Build 295: Teslar is where the electricity settings are set up; Fleetly (the other app) reads them from Home Assistant.
+// Teslar posts one entity, `sensor.teslar_electricity`, whose attributes hold AFA, TNB bills (calibration), thresholds,
+// public holidays, rate parts and the solar instalment. Home Assistant forgets such an entity when it restarts, so it is
+// posted again after 12 hours at the latest, and whenever something changed. Nothing here identifies the car or home.
+
+enum ElectricityShare {
+    static let entity = "sensor.teslar_electricity"
+    private static let hashKey = "share.electricityHash"      // not backed up ("share." is not a backup prefix)
+    private static let atKey = "share.electricityAt"
+    private static var pending: Task<Void, Never>?
+
+    /// Everything Fleetly needs, as plain JSON values.
+    static func payload() -> [String: Any] {
+        let d = UserDefaults.standard
+        let cal = Calendar(identifier: .gregorian)
+        let year = cal.component(.year, from: Date())
+
+        // Public holidays as dates: the five fixed ones for last, this and next year, plus those typed in.
+        var days = Set<String>()
+        for y in (year - 1)...(year + 1) {
+            for h in Holiday.allCases {
+                if let date = Tariff.holidayDate(h, y) { days.insert(Tariff.dayKey.string(from: date)) }
+            }
+        }
+        for v in (d.dictionary(forKey: Tariff.holidayKey) as? [String: String] ?? [:]).values { days.insert(v) }
+
+        let parts = Dictionary(uniqueKeysWithValues: Tariff.Part.allCases.map { ($0.rawValue, Tariff.part($0)) })
+        let calibration = d.dictionary(forKey: Calibration.key) as? [String: [Double]] ?? [:]
+        let amount = d.object(forKey: SolarInstalment.amountKey) as? Double ?? SolarInstalment.defaultAmount
+        let last = d.object(forKey: SolarInstalment.lastKey) as? Int ?? SolarInstalment.defaultLast
+        let final = d.object(forKey: SolarInstalment.finalKey) as? Double ?? SolarInstalment.defaultFinal
+        let first = d.object(forKey: SolarInstalment.firstKey) as? Int ?? SolarInstalment.defaultFirst
+        func month(_ i: Int) -> String { String(format: "%04d-%02d", i / 12, i % 12 + 1) }
+
+        return [
+            "version": 1,
+            "afa": d.dictionary(forKey: Tariff.afaKey) as? [String: Double] ?? [:],
+            "thresholds": d.dictionary(forKey: Tariff.thresholdKey) as? [String: Double] ?? [:],
+            "standard_threshold": Tariff.standardThreshold,
+            "parts": parts,
+            "calibration": calibration,     // "yyyy-MM": [inPeak, inOff, exPeak, exOff, amount, apply 0/1]
+            "holidays": days.sorted(),
+            "instalment": ["amount": amount, "final": final, "first": month(first), "last": month(last)] as [String: Any]
+        ]
+    }
+
+    /// Posts to Home Assistant when the figures changed since the last post, or the last post is over 12 hours old.
+    @MainActor
+    static func publishIfNeeded(_ ha: HAClient) async {
+        let body = payload()
+        guard let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]) else { return }
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let d = UserDefaults.standard
+        let age = Date().timeIntervalSince1970 - d.double(forKey: atKey)
+        if d.string(forKey: hashKey) == hash, age < 12 * 3600 { return }
+        var attributes = body
+        attributes["updated"] = ISO8601DateFormatter().string(from: Date())
+        attributes["friendly_name"] = "Teslar electricity settings"
+        do {
+            try await ha.setState(entity, state: "ok", attributes: attributes)
+            d.set(hash, forKey: hashKey)
+            d.set(Date().timeIntervalSince1970, forKey: atKey)
+        } catch {
+            // Offline or Home Assistant away: tried again on the next refresh.
+        }
+    }
+
+    /// Called when a setting changes: posts a few seconds later, once, however many changes came together.
+    @MainActor
+    static func settingsChanged() {
+        pending?.cancel()
+        pending = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled, let ha = HAClient.configured() else { return }
+            await publishIfNeeded(ha)
+        }
+    }
+}

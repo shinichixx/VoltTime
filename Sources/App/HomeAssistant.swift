@@ -216,6 +216,11 @@ struct HAClient {
         }
     }
 
+    /// Sets (creates) an entity's state directly; Home Assistant forgets such an entity when it restarts.
+    func setState(_ entity: String, state: String, attributes: [String: Any]) async throws {
+        _ = try await send("/api/states/\(entity)", method: "POST", body: ["state": state, "attributes": attributes])
+    }
+
     func call(_ domain: String, _ service: String, _ data: [String: Any], timeout: TimeInterval = 20) async throws {
         _ = try await send("/api/services/\(domain)/\(service)", method: "POST", body: data, timeout: timeout)
     }
