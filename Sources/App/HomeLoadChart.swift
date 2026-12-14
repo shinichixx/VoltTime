@@ -38,7 +38,7 @@ struct HomeLoadData: Equatable {
         let top = points.compactMap(\.amps).max() ?? 0
         let peak = points.filter { $0.amps != nil }.max { ($0.amps ?? 0) < ($1.amps ?? 0) }
         peakA = peak?.amps; peakAt = peak?.t
-        self.top = max(80, ((top + 5) / 10).rounded(.up) * 10)
+        self.top = max(70, ((top + 5) / 10).rounded(.up) * 10)
         // Cable scale 30–70 °C (it has run 33–56 °C; 70 is the limit, drawn at the top), higher only if it ever goes past.
         let c = points.compactMap(\.cable)
         lo = 30
@@ -114,8 +114,8 @@ struct HomeLoadChart: View, Equatable {
             }
             RuleMark(y: .value("Fuse", y(GridLimit.mainDB))).foregroundStyle(GridLimit.red.opacity(0.85))
                 .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
-                .annotation(position: .bottom, alignment: .leading, spacing: 2) {
-                    Text("63 A fuse").font(.app(size: 10.5)).foregroundStyle(GridLimit.red).padding(.leading, 24)
+                .annotation(position: .top, alignment: .trailing, spacing: 2) {
+                    Text("63 A fuse").font(.app(size: 10.5)).foregroundStyle(GridLimit.red).padding(.trailing, 8)
                 }
             RuleMark(y: .value("Limit", yt(HomeLoadData.cableLimit))).foregroundStyle(Self.cableColor.opacity(0.85))
                 .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
@@ -151,7 +151,7 @@ struct HomeLoadChart: View, Equatable {
             GeometryReader { g in
                 let plot = proxy.plotFrame.map { g[$0] } ?? .zero
                 ZStack(alignment: .topLeading) {
-                    ForEach([0, 50, 100], id: \.self) { v in
+                    ForEach([0, 50], id: \.self) { v in
                         let amps = Int((Double(v) / 100 * data.top).rounded())
                         let temp = Int((data.lo + Double(v) / 100 * (data.hi - data.lo)).rounded())
                         Text("\(amps) A · \(temp) °C")
