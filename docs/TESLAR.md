@@ -175,6 +175,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 303 | 14 Dec 2026 | Session page: always a gap between a tile's label and the next tile's icon (longer names Peak Charge Amps / Peak Battery Temp) |
 | 302 | 14 Dec 2026 | Charge Curve tiles renamed Peak Charge Amps / Peak Battery Temp; Home Load scales fit so each curve's peak reaches at least 3/4 of the graph height |
 | 301 | 14 Dec 2026 | Home Load back to net grid amps (what the 63 A main fuse sees, import or export as |A|; lower than the car's amps by day when solar covers the load); sessions read again |
 | 300 | 14 Dec 2026 | Home Load shows the whole house's amps (solar + grid, from House Total Consumption ÷ grid voltage) instead of net grid current, which falls below the car's amps whenever solar is producing; sessions are read again |
