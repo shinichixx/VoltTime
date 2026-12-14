@@ -747,8 +747,8 @@ struct ChargeCurveChart: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Build 307: the box takes this space (above the graph) while holding, as on Solar.
-            legend.frame(height: 62, alignment: .bottom).padding(.horizontal, 24)
+            // Build 308: tight 26 pt row (was 62); the hold pill takes it while holding.
+            legend.frame(height: 26, alignment: .bottom).padding(.horizontal, 24)
             chart.frame(height: 210)
         }
     }
@@ -759,8 +759,8 @@ struct ChargeCurveChart: View, Equatable {
             Color.clear
         } else {
             HStack(spacing: 14) {
-                key(Self.green, "Charge %")
-                key(EnergyColor.vehicle, data.dc ? "Power kW" : "Amps A")
+                key(Self.green, "SoC %")
+                key(EnergyColor.vehicle, data.dc ? "Charge Power kW" : "Charge amps A")
                 key(Self.orange, "Battery temp °C", dashed: true)
             }
             .font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel)

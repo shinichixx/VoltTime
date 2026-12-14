@@ -109,7 +109,7 @@ struct HomeLoadChart: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            legend.frame(height: 62, alignment: .bottom).padding(.horizontal, 24)
+            legend.frame(height: 26, alignment: .bottom).padding(.horizontal, 24)
             chart.frame(height: 210)
         }
     }
@@ -119,10 +119,10 @@ struct HomeLoadChart: View, Equatable {
             Color.clear   // build 307: the Solar-style box takes this space while holding
         } else {
             HStack(spacing: 14) {
-                HStack(spacing: 5) { Capsule().fill(Self.gridColor).frame(width: 11, height: 3); Text("Grid A") }
+                HStack(spacing: 5) { Capsule().fill(Self.gridColor).frame(width: 11, height: 3); Text("Grid amps A") }
                 HStack(spacing: 5) {
                     HStack(spacing: 2) { ForEach(0..<2, id: \.self) { _ in Capsule().fill(Self.cableColor).frame(width: 4, height: 3) } }
-                    Text("Cable °C")
+                    Text("Cable temp °C")
                 }
             }
             .font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel)
@@ -207,7 +207,7 @@ struct HomeLoadChart: View, Equatable {
                     ForEach(data.showFuse && data.showCableLimit ? [0, 50] : [0, 50, 100], id: \.self) { v in
                         let amps = Int((Double(v) / 100 * data.top).rounded())
                         let temp = Int((data.lo + Double(v) / 100 * (data.hi - data.lo)).rounded())
-                        Text("\(amps) A · \(temp) °C")
+                        Text("\(amps) A")
                             .font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
                             .chartLabelGlow()   // build 305: a glow in the page colour, like the Energy graph, so the figures stand out over the curves
                             .frame(width: 110, alignment: .trailing)

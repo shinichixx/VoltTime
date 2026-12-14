@@ -15,27 +15,23 @@ struct ChartReadingBox: View {
     let items: [Item]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(summary).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
-            HStack(alignment: .bottom, spacing: 14) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, it in
-                    VStack(spacing: 4) {
-                        Group {
-                            switch it.icon {
-                            case .sf(let n): Image(systemName: n).font(.system(size: 13, weight: .medium)).foregroundStyle(it.color)
-                            case .house: FlowGlyph(kind: .home, color: it.color, height: 14, maxWidth: 18)
-                            }
-                        }
-                        .frame(height: 15)
-                        Text(it.text).font(.app(size: 12.5, weight: .semibold).monospacedDigit()).foregroundStyle(.white).fixedSize()
+        // Build 308: one compact pill: time, then each reading as a small icon beside its value.
+        HStack(spacing: 10) {
+            Text(summary).font(.app(size: 12.5).monospacedDigit()).foregroundStyle(TeslaDark.rowLabel)
+            Capsule().fill(Color.white.opacity(0.18)).frame(width: 1, height: 14)
+            ForEach(Array(items.enumerated()), id: \.offset) { _, it in
+                HStack(spacing: 4) {
+                    switch it.icon {
+                    case .sf(let n): Image(systemName: n).font(.system(size: 12, weight: .medium)).foregroundStyle(it.color)
+                    case .house: FlowGlyph(kind: .home, color: it.color, height: 12, maxWidth: 16)
                     }
-                    .frame(minWidth: 28)
+                    Text(it.text).font(.app(size: 12.5, weight: .semibold).monospacedDigit()).foregroundStyle(.white).fixedSize()
                 }
             }
         }
-        .fixedSize(horizontal: true, vertical: true)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(white: 0.21)))
+        .fixedSize()
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(Color(white: 0.21)))
     }
 }
