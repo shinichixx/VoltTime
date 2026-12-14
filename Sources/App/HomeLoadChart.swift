@@ -39,10 +39,10 @@ struct HomeLoadData: Equatable {
         let peak = points.filter { $0.amps != nil }.max { ($0.amps ?? 0) < ($1.amps ?? 0) }
         peakA = peak?.amps; peakAt = peak?.t
         self.top = max(70, ((top + 5) / 10).rounded(.up) * 10)
-        // Cable scale 30–80 °C (it has run 33–56 °C; limit 70), higher only if it ever goes past.
+        // Cable scale 30–70 °C (it has run 33–56 °C; 70 is the limit, drawn at the top), higher only if it ever goes past.
         let c = points.compactMap(\.cable)
         lo = 30
-        hi = max(80, (((c.max() ?? 0) + 5) / 10).rounded(.up) * 10)
+        hi = max(70, (((c.max() ?? 0) + 5) / 10).rounded(.up) * 10)
         a = points[0].t; b = points[points.count - 1].t
         id = "\(s.start)|\(t.count)|\(top)"
     }

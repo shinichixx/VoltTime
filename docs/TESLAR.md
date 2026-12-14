@@ -175,7 +175,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
-| 297 | 14 Dec 2026 | Home sessions: new **Home Load** section under Charge Curve. Peak grid amps with its time (orange above 50 A, red above 60 A; main fuse 63 A) and peak cable temperature (main DB to Wall Connector; orange above 60 °C, red above 70 °C), above one graph of both with dashed 63 A fuse and 70 °C limit lines (cable scale 30–80 °C) |
+| 297 | 14 Dec 2026 | Home sessions: new **Home Load** section under Charge Curve. Peak grid amps with its time (orange above 50 A, red above 60 A; main fuse 63 A) and peak cable temperature (main DB to Wall Connector; orange above 60 °C, red above 70 °C), above one graph of both with dashed 63 A fuse and 70 °C limit lines (cable scale 30–70 °C) |
 | 289 | 13 Dec 2026 | Privacy and leaner code: backups no longer carry the VIN, home gate zone or Home Assistant addresses; no built-in home address (existing setups keep theirs); plain http only for home-network and Tailscale addresses; Home Assistant message cap 64 → 16 MB; one shared Open Charge Map request |
 | 288 | 12 Dec 2026 | Impact: the Time-of-Use card keeps the same height on every date and period, with or without usage |
 | 287 | 12 Dec 2026 | My Car: new full-screen car photos (parked, plugged in, driving), edge to edge from the top of the screen and fading into the page below the icon row; charging line, asleep headlight and driving animation (wheels, dotted lane lines, wind) redrawn for the new photos |
