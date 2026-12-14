@@ -747,8 +747,8 @@ struct ChargeCurveChart: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Build 307: the box takes this space (above the graph) while holding, as on Solar.
-            legend.frame(height: 62, alignment: .bottom).padding(.horizontal, 24)
+            // Build 308: tight 26 pt row (was 62); the hold pill takes it while holding.
+            legend.frame(height: 26, alignment: .bottom).padding(.horizontal, 24)
             chart.frame(height: 210)
         }
     }

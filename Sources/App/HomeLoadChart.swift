@@ -109,7 +109,7 @@ struct HomeLoadChart: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            legend.frame(height: 62, alignment: .bottom).padding(.horizontal, 24)
+            legend.frame(height: 26, alignment: .bottom).padding(.horizontal, 24)
             chart.frame(height: 210)
         }
     }
