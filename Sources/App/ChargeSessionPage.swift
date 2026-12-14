@@ -840,6 +840,7 @@ struct ChargeCurveChart: View, Equatable {
                         let value = Int((Double(v) / 100 * data.top).rounded())
                         Text(v == 100 ? "\(value) \(data.unit)" : "\(value)")
                             .font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
+                            .chartLabelGlow()   // build 306: glow like the Energy graph
                             .frame(width: 80, alignment: .trailing)
                             .position(x: plot.maxX - 46, y: plot.minY + (proxy.position(forY: Double(v)) ?? 0) - 9)
                     }

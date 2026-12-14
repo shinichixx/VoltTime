@@ -175,6 +175,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 306 | 14 Dec 2026 | Charge Curve: axis figures glow like the Energy graph, so they stand out over the curves |
 | 305 | 14 Dec 2026 | Home Load: scales now truly put each peak at 3/4 of the height or higher (top = peak ÷ 0.75 rounded down); axis figures glow like the Energy graph |
 | 304 | 14 Dec 2026 | Shared with Fleetly: each finished month's meter figures are posted too, so Fleetly's closed-month home charging cost matches Teslar to the sen |
 | 303 | 14 Dec 2026 | Session page: always a gap between a tile's label and the next tile's icon (longer names Peak Charge Amps / Peak Battery Temp) |
