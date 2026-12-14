@@ -52,7 +52,8 @@ struct HomeLoadChart: View, Equatable {
     let data: HomeLoadData
     @State private var hold: HomeLoadPoint?
 
-    private static let cableColor = Color(red: 0.4, green: 0.8, blue: 1)
+    private static let cableColor = EnergyColor.vehicle   // red, as Car on Energy
+    private static let gridColor = EnergyColor.home       // blue, as Home on Energy
     private static let gridLine = Color(white: 0.17)
     static func == (l: HomeLoadChart, r: HomeLoadChart) -> Bool { l.data == r.data }
 
@@ -77,7 +78,7 @@ struct HomeLoadChart: View, Equatable {
             .font(.app(size: 12, weight: .semibold))
         } else {
             HStack(spacing: 14) {
-                HStack(spacing: 5) { Capsule().fill(.white).frame(width: 11, height: 3); Text("Home grid A") }
+                HStack(spacing: 5) { Capsule().fill(Self.gridColor).frame(width: 11, height: 3); Text("Home grid A") }
                 HStack(spacing: 5) {
                     HStack(spacing: 2) { ForEach(0..<2, id: \.self) { _ in Capsule().fill(Self.cableColor).frame(width: 4, height: 3) } }
                     Text("Cable °C")
@@ -98,23 +99,23 @@ struct HomeLoadChart: View, Equatable {
         return Chart {
             ForEach(Array(amps.enumerated()), id: \.offset) { _, p in
                 AreaMark(x: .value("Time", p.0), yStart: .value("Lo", 0), yEnd: .value("Grid", y(p.1)), series: .value("S", "grid"))
-                    .foregroundStyle(LinearGradient(colors: [Color.white.opacity(0.18), Color.white.opacity(0)], startPoint: .top, endPoint: .bottom))
+                    .foregroundStyle(LinearGradient(colors: [Self.gridColor.opacity(0.28), Self.gridColor.opacity(0)], startPoint: .top, endPoint: .bottom))
                     .interpolationMethod(.stepEnd)
                 LineMark(x: .value("Time", p.0), y: .value("Grid", y(p.1)), series: .value("S", "grid"))
-                    .foregroundStyle(.white).lineStyle(StrokeStyle(lineWidth: 1.8)).interpolationMethod(.stepEnd)
+                    .foregroundStyle(Self.gridColor).lineStyle(StrokeStyle(lineWidth: 1.8)).interpolationMethod(.stepEnd)
             }
             ForEach(Array(cable.enumerated()), id: \.offset) { _, p in
                 LineMark(x: .value("Time", p.0), y: .value("Cable", yt(p.1)), series: .value("S", "cable"))
                     .foregroundStyle(Self.cableColor).lineStyle(StrokeStyle(lineWidth: 2, dash: [4, 3]))
                     .interpolationMethod(.monotone)
             }
-            RuleMark(y: .value("Fuse", y(GridLimit.mainDB))).foregroundStyle(GridLimit.red.opacity(0.85))
-                .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+            RuleMark(y: .value("Fuse", y(GridLimit.mainDB))).foregroundStyle(Self.gridColor.opacity(0.85))
+                .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [6, 4]))
                 .annotation(position: .top, alignment: .trailing, spacing: 2) {
-                    Text("63 A fuse limit").font(.app(size: 10.5)).foregroundStyle(GridLimit.red).padding(.trailing, 8)
+                    Text("63 A fuse limit").font(.app(size: 10.5)).foregroundStyle(Self.gridColor).padding(.trailing, 8)
                 }
             RuleMark(y: .value("Limit", yt(HomeLoadData.cableLimit))).foregroundStyle(Self.cableColor.opacity(0.85))
-                .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+                .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [6, 4]))
                 .annotation(position: .bottom, alignment: .leading, spacing: 2) {
                     Text("70 °C cable limit").font(.app(size: 10.5)).foregroundStyle(Self.cableColor).padding(.leading, 24)
                 }
@@ -123,7 +124,7 @@ struct HomeLoadChart: View, Equatable {
             }
             if let n = hold {
                 RuleMark(x: .value("Hold", n.t)).foregroundStyle(.white).lineStyle(StrokeStyle(lineWidth: 1))
-                if let a = n.amps { PointMark(x: .value("Hold", n.t), y: .value("Grid", y(a))).foregroundStyle(.white).symbolSize(45) }
+                if let a = n.amps { PointMark(x: .value("Hold", n.t), y: .value("Grid", y(a))).foregroundStyle(Self.gridColor).symbolSize(45) }
                 if let c = n.cable { PointMark(x: .value("Hold", n.t), y: .value("Cable", yt(c))).foregroundStyle(Self.cableColor).symbolSize(45) }
             }
         }

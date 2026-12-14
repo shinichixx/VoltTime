@@ -575,11 +575,11 @@ struct ChargeSessionPage: View {
         let peakAt = HomeLoadData(s)?.peakAt
         grid {
             if let a = s.gridPeakA {
-                stat(Self.icon("house", GridLimit.color(a) == .white ? .white : GridLimit.color(a)), "PEAK GRID AMPS",
+                stat(Self.icon("house", EnergyColor.home), "PEAK GRID AMPS",
                      "\(Int(a.rounded())) A", color: GridLimit.color(a), extra: peakAt.map { Self.clock($0.timeIntervalSince1970) })
             }
             if let c = s.cablePeakC {
-                stat(Self.icon("thermometer.medium", Color(red: 0.4, green: 0.8, blue: 1)), "PEAK CABLE TEMP", "\(Num.one(c)) °C", color: HomeLoadData.color(c))
+                stat(Self.icon("thermometer.medium", EnergyColor.vehicle), "PEAK CABLE TEMP", "\(Num.one(c)) °C", color: HomeLoadData.color(c))
             }
         }
         .padding(.top, 16)
