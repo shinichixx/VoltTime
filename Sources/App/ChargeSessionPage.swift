@@ -759,8 +759,8 @@ struct ChargeCurveChart: View, Equatable {
             Color.clear
         } else {
             HStack(spacing: 14) {
-                key(Self.green, "Charge %")
-                key(EnergyColor.vehicle, data.dc ? "Power kW" : "Amps A")
+                key(Self.green, "SoC %")
+                key(EnergyColor.vehicle, data.dc ? "Charge Power kW" : "Charge Amps A")
                 key(Self.orange, "Battery temp °C", dashed: true)
             }
             .font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel)
