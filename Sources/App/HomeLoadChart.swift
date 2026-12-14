@@ -91,7 +91,11 @@ struct HomeLoadData: Equatable {
 
 struct HomeLoadChart: View, Equatable {
     let data: HomeLoadData
-    @State private var hold: HomeLoadPoint?
+    @ObservedObject var shared: ChartHold
+    private var hold: HomeLoadPoint? {
+        guard let t = shared.time, t >= data.a, t <= data.b else { return nil }
+        return data.points.min { abs($0.t.timeIntervalSince(t)) < abs($1.t.timeIntervalSince(t)) }
+    }
 
     private static let cableColor = EnergyColor.vehicle   // red, as Car on Energy
     private static let gridColor = EnergyColor.home       // blue, as Home on Energy
@@ -105,20 +109,14 @@ struct HomeLoadChart: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            legend.frame(height: 16).padding(.horizontal, 24)
+            legend.frame(height: 62, alignment: .bottom).padding(.horizontal, 24)
             chart.frame(height: 210)
         }
     }
 
     @ViewBuilder private var legend: some View {
-        if let n = hold {
-            HStack {
-                Text(SharedFormat.date("HH:mm", locale: "en_US_POSIX").string(from: n.t)).foregroundStyle(TeslaDark.rowLabel)
-                Spacer()
-                Text([n.amps.map { "\(Int($0.rounded())) A" }, n.cable.map { "\(Num.one($0)) °C" }].compactMap { $0 }.joined(separator: " · "))
-                    .foregroundStyle(.white)
-            }
-            .font(.app(size: 12, weight: .semibold))
+        if hold != nil {
+            Color.clear   // build 307: the Solar-style box takes this space while holding
         } else {
             HStack(spacing: 14) {
                 HStack(spacing: 5) { Capsule().fill(Self.gridColor).frame(width: 11, height: 3); Text("Grid A") }
@@ -176,6 +174,12 @@ struct HomeLoadChart: View, Equatable {
             }
             if let n = hold {
                 RuleMark(x: .value("Hold", n.t)).foregroundStyle(.white).lineStyle(StrokeStyle(lineWidth: 1))
+                    .annotation(position: .top, alignment: .center, spacing: 6,
+                                overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                        ChartReadingBox(summary: SharedFormat.date("HH:mm", locale: "en_US_POSIX").string(from: n.t), items:
+                            (n.amps.map { [ChartReadingBox.Item(icon: .house, color: Self.gridColor, text: "\(Int($0.rounded())) A")] } ?? []) +
+                            (n.cable.map { [ChartReadingBox.Item(icon: .sf("thermometer.medium"), color: Self.cableColor, text: "\(Num.one($0)) °C")] } ?? []))
+                    }
                 if let a = n.amps { PointMark(x: .value("Hold", n.t), y: .value("Grid", y(a))).foregroundStyle(Self.gridColor).symbolSize(45) }
                 if let c = n.cable { PointMark(x: .value("Hold", n.t), y: .value("Cable", yt(c))).foregroundStyle(Self.cableColor).symbolSize(45) }
             }
@@ -211,8 +215,8 @@ struct HomeLoadChart: View, Equatable {
                     }
                     Rectangle().fill(Color.clear).contentShape(Rectangle())
                         .holdToRead { x in
-                            guard let x, let d: Date = proxy.value(atX: x - plot.minX) else { hold = nil; return }
-                            hold = data.points.min { abs($0.t.timeIntervalSince(d)) < abs($1.t.timeIntervalSince(d)) }
+                            guard let x, let d: Date = proxy.value(atX: x - plot.minX) else { shared.time = nil; return }
+                            shared.time = data.points.min { abs($0.t.timeIntervalSince(d)) < abs($1.t.timeIntervalSince(d)) }?.t
                         }
                 }
             }
