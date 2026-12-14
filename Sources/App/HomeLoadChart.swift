@@ -121,7 +121,7 @@ struct HomeLoadChart: View, Equatable {
             .font(.app(size: 12, weight: .semibold))
         } else {
             HStack(spacing: 14) {
-                HStack(spacing: 5) { Capsule().fill(Self.gridColor).frame(width: 11, height: 3); Text("Home load A") }
+                HStack(spacing: 5) { Capsule().fill(Self.gridColor).frame(width: 11, height: 3); Text("Grid A") }
                 HStack(spacing: 5) {
                     HStack(spacing: 2) { ForEach(0..<2, id: \.self) { _ in Capsule().fill(Self.cableColor).frame(width: 4, height: 3) } }
                     Text("Cable °C")

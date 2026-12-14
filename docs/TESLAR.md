@@ -92,7 +92,7 @@ Reads use Tessie's saved copy of the car, so **opening Teslar never wakes the ca
 | Live values (power, grid current, charging mode, weather, sun…) | One WebSocket link (`subscribe_entities`) | Pushed on every change while a page needs it; link closes after 1 min unused and when Teslar goes to the background. Without the link: plain requests every 5 s (backing off to 60 s when unreachable) |
 | Energy history (solar, import, export, vehicle) | Recorder statistics | Last ~10 days in **5-minute** steps, older in hourly steps; read once and kept; each refresh (≥ 60 s apart) reads only what's new |
 | Tuya meter power for a home charge (build 254) | History API, every reading | **Once per home session**, within 10 days of it (HA keeps 10 days). 15 s timeout; one failure stops the rest until next visit; sessions with no readings aren't asked again. Older sessions use the saved 5-min / hourly energy |
-| Home grid amps and cable temperature for a home charge (build 297) | History API: `sensor.house_total_consumption` ÷ `sensor.tesla_wall_connector_grid_voltage` (whole-house amps, build 300; before that `sensor.grid_current`) and `sensor.tesla_wall_connector_tuya_meter_temperature` | **Once per home session**, in the background when Teslar opens (and when its page opens), only for sessions not yet stored and still within Home Assistant's ~10 days. Kept for good in `charges-history.json` (backups) |
+| Home grid amps and cable temperature for a home charge (build 297) | History API: `sensor.grid_current` (net grid amps at the meter, as |A|; build 300 briefly used whole-house load) and `sensor.tesla_wall_connector_tuya_meter_temperature` | **Once per home session**, in the background when Teslar opens (and when its page opens), only for sessions not yet stored and still within Home Assistant's ~10 days. Kept for good in `charges-history.json` (backups) |
 | Grid current peak import (build 277) | Recorder 5-minute max of `sensor.grid_current`, then the History API for that block (exact minute) | **Every app open**: each of the last 10 days not yet saved, one peak per day, **kept for good**. Longer or older periods use recorder statistics (hourly / daily / monthly), with the saved days giving the minute |
 | Solar forecast | Solcast sensors | One forecast a day, kept for good |
 | Charging plan / helpers | Services on the `volttime_*` helpers | When you change a setting |
@@ -175,6 +175,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 301 | 14 Dec 2026 | Home Load back to net grid amps (what the 63 A main fuse sees, import or export as |A|; lower than the car's amps by day when solar covers the load); sessions read again |
 | 300 | 14 Dec 2026 | Home Load shows the whole house's amps (solar + grid, from House Total Consumption ÷ grid voltage) instead of net grid current, which falls below the car's amps whenever solar is producing; sessions are read again |
 | 299 | 14 Dec 2026 | Home Load: the cable temperature curve is drawn smooth instead of in whole-degree steps (readings and peak unchanged) |
 | 298 | 14 Dec 2026 | Home Load scales fit each session (amps up to 1.3 × the peak, cable from its own range); the 63 A fuse and 70 °C cable limit lines appear only when the scale reaches them (peak above ~45 A / cable above ~55 °C) |
