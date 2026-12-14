@@ -75,13 +75,14 @@ struct HomeLoadData: Equatable {
         let top = points.compactMap(\.amps).max() ?? 0
         let peak = points.filter { $0.amps != nil }.max { ($0.amps ?? 0) < ($1.amps ?? 0) }
         peakA = peak?.amps; peakAt = peak?.t
-        // Flexible scales: each curve's peak fills at least 3/4 of the height (steps of 5). A limit line is drawn only
-        // when it is inside the scale (fuse from a ~47 A peak, cable limit from a ~60 °C peak).
-        self.top = max(10, (top / 0.75 / 5).rounded(.up) * 5)
+        // Flexible scales: each curve's peak sits at 3/4 of the height or higher (build 305: the top is the peak / 0.75
+        // rounded DOWN to a whole number, never below peak + 1). A limit line is drawn only when it is inside the scale
+        // (fuse from a ~47 A peak, cable limit from a ~60 °C peak).
+        self.top = max(6, (top / 0.75).rounded(.down), top.rounded(.up) + 1)
         let c = points.compactMap(\.cable)
         let cmin = c.min() ?? 30, cmax = c.max() ?? 40
         lo = ((cmin - 2) / 5).rounded(.down) * 5
-        hi = lo + max(10, ((cmax - lo) / 0.75 / 5).rounded(.up) * 5)
+        hi = lo + max(10, ((cmax - lo) / 0.75).rounded(.down), (cmax - lo).rounded(.up) + 1)
         a = points[0].t; b = points[points.count - 1].t
         cableSmooth = Self.ramp(points.compactMap { p in p.cable.map { (p.t, $0) } })
         id = "\(s.start)|\(t.count)|\(top)"
@@ -204,6 +205,7 @@ struct HomeLoadChart: View, Equatable {
                         let temp = Int((data.lo + Double(v) / 100 * (data.hi - data.lo)).rounded())
                         Text("\(amps) A · \(temp) °C")
                             .font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
+                            .chartLabelGlow()   // build 305: a glow in the page colour, like the Energy graph, so the figures stand out over the curves
                             .frame(width: 110, alignment: .trailing)
                             .position(x: plot.maxX - 61, y: plot.minY + (proxy.position(forY: Double(v)) ?? 0) - 9)
                     }
