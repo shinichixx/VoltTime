@@ -13,6 +13,7 @@ enum ElectricityShare {
     private static var pending: Task<Void, Never>?
     /// Finished months' meter figures as Teslar worked them out, kept from the last Energy refresh (build 304).
     private static var months: [String: [Double]] = [:]
+    private static var costs: [String: [Double]] = [:]
 
     /// Everything Fleetly needs, as plain JSON values.
     static func payload() -> [String: Any] {
@@ -38,11 +39,12 @@ enum ElectricityShare {
         func month(_ i: Int) -> String { String(format: "%04d-%02d", i / 12, i % 12 + 1) }
 
         return [
-            "version": 2,
+            "version": 3,
             "afa": d.dictionary(forKey: Tariff.afaKey) as? [String: Double] ?? [:],
             "thresholds": d.dictionary(forKey: Tariff.thresholdKey) as? [String: Double] ?? [:],
             "standard_threshold": Tariff.standardThreshold,
             "parts": parts,
+            "cost": costs,                  // "yyyy-MM": [car's share of the TNB bill, solar instalment share] = Teslar's home charging cost
             "months": months,               // "yyyy-MM": [days, peak, off, exp, carPeak, carOff, homeGrid, carGrid, homeSP, homeSO, carSP, carSO]
             "calibration": calibration,     // "yyyy-MM": [inPeak, inOff, exPeak, exOff, amount, apply 0/1]
             "holidays": days.sorted(),
@@ -53,7 +55,7 @@ enum ElectricityShare {
     /// Posts to Home Assistant when the figures changed since the last post, or the last post is over 12 hours old.
     @MainActor
     static func publishIfNeeded(_ ha: HAClient, energy: EnergyStore? = nil) async {
-        if let energy { months = energy.shareMonths() }
+        if let energy { months = energy.shareMonths(); costs = energy.shareCosts() }
         let body = payload()
         guard let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]) else { return }
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
@@ -101,6 +103,23 @@ extension EnergyStore {
             guard days > 0 else { continue }
             out[Tariff.month(m)] = [days, u.peak, u.off, u.exp, u.carPeak, u.carOff, u.homeGrid, u.carGrid, u.homeSP, u.homeSO, u.carSP, u.carSO]
                 .map { ($0 * 1000).rounded() / 1000 }
+        }
+        return out
+    }
+
+    /// Teslar's own home charging cost (Charge Cost page) for every month since Sep 2026, this month so far included:
+    /// the car's share of the TNB bill and the solar instalment share. Fleetly shows exactly these figures.
+    func shareCosts() -> [String: [Double]] {
+        let cal = Calendar.current
+        guard let first = cal.date(from: DateComponents(year: 2026, month: 9, day: 1)),
+              let now = cal.dateInterval(of: .month, for: Date())?.start else { return [:] }
+        let n = cal.dateComponents([.month], from: first, to: now).month ?? 0
+        var out: [String: [Double]] = [:]
+        for back in 0...max(n, 0) {
+            let r = ChargeLog.month(-back)
+            let c = ChargeCost.make(r, energy: self, log: ChargeLog.shared)
+            guard c.hasHome else { continue }
+            out[Tariff.month(r.start)] = [c.gridBill, c.directRM + c.exportRM].map { ($0 * 10000).rounded() / 10000 }
         }
         return out
     }
