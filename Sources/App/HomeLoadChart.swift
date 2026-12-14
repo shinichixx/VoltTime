@@ -119,10 +119,10 @@ struct HomeLoadChart: View, Equatable {
             Color.clear   // build 307: the Solar-style box takes this space while holding
         } else {
             HStack(spacing: 14) {
-                HStack(spacing: 5) { Capsule().fill(Self.gridColor).frame(width: 11, height: 3); Text("Grid Amps A") }
+                HStack(spacing: 5) { Capsule().fill(Self.gridColor).frame(width: 11, height: 3); Text("Grid amps A") }
                 HStack(spacing: 5) {
                     HStack(spacing: 2) { ForEach(0..<2, id: \.self) { _ in Capsule().fill(Self.cableColor).frame(width: 4, height: 3) } }
-                    Text("Cable Temp °C")
+                    Text("Cable temp °C")
                 }
             }
             .font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel)
