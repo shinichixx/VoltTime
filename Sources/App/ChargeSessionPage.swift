@@ -481,7 +481,7 @@ struct ChargeSessionPage: View {
     }
 
     private func grid<C: View>(@ViewBuilder _ c: () -> C) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 18) { c() }
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 16, alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 18) { c() }
             .padding(.horizontal, 24)
     }
 
@@ -494,7 +494,8 @@ struct ChargeSessionPage: View {
                     + Text(extra.map { " · " + $0 } ?? "").font(.app(size: 12.5, weight: .medium)).foregroundColor(TeslaDark.rowLabel))
                     .font(.app(size: 15.5, weight: .semibold))
             }
-            .lineLimit(1).minimumScaleFactor(0.8)
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .padding(.trailing, 12)   // build 303: always a gap before the next tile's icon
         }
     }
 
