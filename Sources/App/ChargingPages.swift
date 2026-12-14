@@ -99,6 +99,8 @@ final class ChargeLog: ObservableObject {
     @Published var costOffset = 0
     private var syncedAt: Date?
     private var task: Task<Void, Never>?
+    private var curveReads: [Double: Task<Bool, Never>] = [:]
+    private var prefetching = false
 
     struct Saved: Codable {
         var sessions: [ChargeSession] = []

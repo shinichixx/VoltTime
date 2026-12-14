@@ -81,7 +81,7 @@ Reads use Tessie's saved copy of the car, so **opening Teslar never wakes the ca
 | Charges | `/{vin}/charges` | On launch / return from background (≥ 60 s apart): from 36 h before the last read. Full re-read once in builds 254 and 256 to pick up battery % and Tessie's energy used |
 | Drives | `/{vin}/drives` | Same as charges |
 | State history (5-min) | `/{vin}/states` | Charge Level / vehicle use graphs: only what's new since the last reading; older history once, newest first |
-| Charge Curve (build 257) | `/{vin}/states` (30 s steps): battery %, charger power, current, hottest module | **Once per session** (home and public), when its page is first opened; kept for good. Sessions read by build 256 are read once more (times were missing) |
+| Charge Curve (build 257) | `/{vin}/states` (30 s steps): battery %, charger power, current, hottest module | **Once per session** (home and public). Build 296: read in the background every time Teslar opens or returns to the front (finished sessions without a curve, newest first, one at a time); opening a row reads it only if that hasn't happened yet. Kept for good. Sessions read by build 256 are read once more (times were missing) |
 | Tyre pressures | `/{vin}/tire_pressure` | At most every 15 min, only what's new |
 | Commands | `/{vin}/command/…`, `/{vin}/wake` | Only when you press a button |
 

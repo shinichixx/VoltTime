@@ -160,12 +160,41 @@ extension ChargeLog {
 
     /// A session's charge curve from Tessie's states every 30 s: battery %, charger power, current and the
     /// hottest module (once per session; kept for good).
-    func readCurve(_ start: Double) async {
-        guard let s = saved.sessions.first(where: { $0.start == start }), (s.curveVersion ?? 0) < 2,
-              s.end > s.start, s.end < Date().timeIntervalSince1970 - 180,
-              let t = TessieClient.configured(), let vin = UserDefaults.standard.string(forKey: TessieClient.vinKey), !vin.isEmpty,
+    @discardableResult
+    func readCurve(_ start: Double) async -> Bool {
+        // One read per session at a time: opening a row while the background prefetch is on it just waits for it.
+        if let t = curveReads[start] { return await t.value }
+        let t = Task { @MainActor in await self.fetchCurve(start) }
+        curveReads[start] = t
+        let ok = await t.value
+        curveReads[start] = nil
+        return ok
+    }
+
+    /// Build 296: at app open, reads the curve of every finished session that doesn't have one yet (newest first,
+    /// one at a time, a short pause between requests). Sessions already read are never asked again. A failure
+    /// (offline, rate limit) stops the run quietly; the next open carries on.
+    func prefetchCurves() async {
+        guard !prefetching, TessieClient.configured() != nil else { return }
+        prefetching = true
+        defer { prefetching = false }
+        let now = Date().timeIntervalSince1970
+        let todo = saved.sessions.filter { ($0.curveVersion ?? 0) < 2 && $0.end > $0.start && $0.end < now - 180 }
+            .sorted { $0.start > $1.start }.map(\.start)
+        for start in todo {
+            if Task.isCancelled { return }
+            guard await readCurve(start) else { return }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+        }
+    }
+
+    private func fetchCurve(_ start: Double) async -> Bool {
+        guard let s = saved.sessions.first(where: { $0.start == start }) else { return true }
+        if (s.curveVersion ?? 0) >= 2 { return true }
+        guard s.end > s.start, s.end < Date().timeIntervalSince1970 - 180 else { return true }
+        guard let t = TessieClient.configured(), let vin = UserDefaults.standard.string(forKey: TessieClient.vinKey), !vin.isEmpty,
               let rows = try? await t.history(vin, from: Date(timeIntervalSince1970: s.start - 60),
-                                              to: Date(timeIntervalSince1970: s.end + 60), interval: 30) else { return }
+                                              to: Date(timeIntervalSince1970: s.end + 60), interval: 30) else { return false }
         func num(_ r: [String: Any], _ k: String) -> Double? { (r[k] as? NSNumber)?.doubleValue ?? (r[k] as? String).flatMap(Double.init) }
         var ts: [Int] = [], soc: [Int] = [], kw: [Int] = [], amps: [Int] = [], temp: [Int] = []
         for r in rows {
@@ -190,6 +219,7 @@ extension ChargeLog {
         m.curveVersion = 2
         if ts.isEmpty { m.curveT = nil; m.curveSoc = nil; m.curveKW = nil; m.curveA = nil; m.curveTemp = nil }
         store([m], capacity: nil)
+        return true
     }
 
     /// The Tuya meter's power readings: each holds until the next. Power-on is the rise nearest Tessie's start,

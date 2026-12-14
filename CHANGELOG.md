@@ -2,6 +2,10 @@
 
 Older history: `docs/TESLAR.md` section 8 (kept there because Menu › Documentation shows it in the app). Read only when needed.
 
+## Build 296 (14 Dec 2026)
+- Charge curves are fetched in the background at app open / return to front (`ChargeLog.prefetchCurves`), only for finished sessions without a curve (`curveVersion < 2`), newest first, one request at a time with a 0.4 s pause. A failure (offline, rate limit) stops the run quietly; next open retries. One run at a time; a row opened mid-run joins the running read instead of starting a second. Storage and backup format unchanged (curves already live in `charges-history.json`).
+- Why: the curve was read only when a row was opened, ~1 s wait. Now it is already on the phone.
+
 ## Build 295 (14 Dec 2026)
 - Electricity settings are shared with Fleetly: Teslar posts AFA, TNB bills (calibration), thresholds, public holidays, rate parts and the solar instalment to Home Assistant as `sensor.teslar_electricity` (new `ElectricityShare.swift`). Set them up once here; Fleetly reads them.
 - Why: Fleetly's home charging cost differed from Teslar's because Fleetly had no TNB bills. Posted whenever a setting changes, when the Energy page refreshes and something differs, and at least every 12 hours (Home Assistant forgets the entity on restart). Contains no VIN, address or token.
