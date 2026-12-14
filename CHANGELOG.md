@@ -2,6 +2,12 @@
 
 Older history: `docs/TESLAR.md` section 8 (kept there because Menu › Documentation shows it in the app). Read only when needed.
 
+## Build 304 (14 Dec 2026)
+- `sensor.teslar_electricity` (version 3) now also carries `months`: for every finished month since Sep 2026, the days with data and the month's meter figures (peak / off-peak import, export, car and home grid and solar) exactly as Utility Bill counts them (`EnergyStore.shareMonths`).
+- Version 3 adds `cost`: Teslar's own home charging cost per month since Aug 2026 (this month so far included) as [car's share of the TNB bill, solar instalment share] (`EnergyStore.shareCosts`). Fleetly shows these exact figures.
+- Also posts `sensor.teslar_sessions` (`ElectricityShare.publishSessionsIfNeeded`): every charge session since 15 Aug 2026 as [start, end, home 1 / away 0 / unknown -1, kWh from the wall, paid RM or -1]. Fleetly takes the energy, home / away and the public price from it, so its session list and any date range match Teslar.
+- Why: Fleetly's Nov 2026 home charging cost was RM 307.83 vs Teslar's RM 307.02. Same TNB bill, threshold and holidays, but Fleetly only has hourly Home Assistant data for days older than 9 days, so its car / house split differed. Fleetly now uses these figures for closed months.
+
 ## Build 296 (14 Dec 2026)
 - Charge curves are fetched in the background at app open / return to front (`ChargeLog.prefetchCurves`), only for finished sessions without a curve (`curveVersion < 2`), newest first, one request at a time with a 0.4 s pause. A failure (offline, rate limit) stops the run quietly; next open retries. One run at a time; a row opened mid-run joins the running read instead of starting a second. Storage and backup format unchanged (curves already live in `charges-history.json`).
 - Why: the curve was read only when a row was opened, ~1 s wait. Now it is already on the phone.
