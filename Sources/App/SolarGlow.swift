@@ -7,12 +7,15 @@ struct SolarGlowOverlay: View {
     let solarW: Double?
     let photo: Int
     let width: CGFloat
+    /// Home Assistant not answering: a pass already running finishes, no new one starts until it's back.
+    var offline = false
     @Environment(\.scenePhase) private var phase
     @Environment(\.sceneLive) private var live
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(SolarGlowOverlay.enabledKey) private var enabled = true   // Settings › Roof Sweep
     @State private var visible = false
     @State private var clock = SweepClock()
+    @State private var parked = false   // offline and the last pass has finished: timeline stops
 
     /// Backed up with the other `home.` settings.
     static let enabledKey = "home.roofSweep"
@@ -31,9 +34,10 @@ struct SolarGlowOverlay: View {
     var body: some View {
         ZStack {
             if generating {
-                TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduceMotion || !visible || !live || phase != .active)) { tl in
+                TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduceMotion || parked || !visible || !live || phase != .active)) { tl in
                     // Phase advances by elapsed time at the current speed, so a change in power never makes the sweep jump.
-                    let t = clock.advance(to: tl.date.timeIntervalSinceReferenceDate, cycle: period)
+                    let t = clock.advance(to: tl.date.timeIntervalSinceReferenceDate, cycle: period, allowNew: !offline)
+                    let _ = notePark()
                     Canvas { ctx, _ in draw(&ctx, t: t) }
                         .blendMode(.plusLighter)
                 }
@@ -43,8 +47,13 @@ struct SolarGlowOverlay: View {
         .animation(.easeInOut(duration: 1.0), value: generating)
         .frame(width: width, height: width * Self.photoHeight / Self.photoWidth)
         .allowsHitTesting(false)
+        .onChange(of: offline) { _, now in if !now { parked = false; clock.parked = false } }
         .onAppear { visible = true }
         .onDisappear { visible = false }
+    }
+
+    private func notePark() {
+        if clock.parked && !parked { DispatchQueue.main.async { parked = true } }
     }
 
     /// Where the wave starts, in photo pixels (above the roof's top right), how far it travels before it's gone, and how
@@ -93,9 +102,19 @@ struct SolarGlowOverlay: View {
 final class SweepClock {
     private var phase = 0.0
     private var last: Double?
-    func advance(to now: Double, cycle: Double) -> Double {
-        if let l = last { phase = (phase + min(max(now - l, 0), 0.5) / cycle).truncatingRemainder(dividingBy: 1) }
-        last = now
+    /// True while offline once the running pass has finished (phase held at 0, nothing drawn).
+    var parked = false
+    func advance(to now: Double, cycle: Double, allowNew: Bool = true) -> Double {
+        defer { last = now }
+        if parked && !allowNew { return 0 }
+        guard let l = last else { if !allowNew && phase == 0 { parked = true }; return phase }
+        let next = phase + min(max(now - l, 0), 0.5) / cycle
+        if !allowNew && (next >= 1 || phase == 0) {
+            // Offline: let the pass that was running reach its end, then hold dark; never start another.
+            phase = 0; parked = true; return 0
+        }
+        parked = false
+        phase = next.truncatingRemainder(dividingBy: 1)
         return phase
     }
 }
