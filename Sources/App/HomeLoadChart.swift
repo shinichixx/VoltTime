@@ -21,6 +21,8 @@ struct HomeLoadData: Equatable {
     let peakAt: Date?
     let peakA: Double?
 
+    var showFuse: Bool { top >= GridLimit.mainDB }
+    var showCableLimit: Bool { hi >= Self.cableLimit }
     static let cableLimit = 70.0
     static let cableWarn = 60.0
     static func color(_ c: Double) -> Color { c > cableLimit ? GridLimit.red : c > cableWarn ? GridLimit.orange : .white }
@@ -28,7 +30,8 @@ struct HomeLoadData: Equatable {
     /// A curve passes through the "63 A fuse limit" label (under the fuse line, right quarter of the time axis).
     var fuseLabelHit: Bool {
         let from = a.addingTimeInterval(b.timeIntervalSince(a) * 0.72)
-        let band = 63 - 5.0 * 70 / top        // the label is about 5 A (on a 70 A scale) tall
+        guard showFuse else { return false }
+        let band = 63 - top / 15              // the label is about 1/15 of the height
         return points.contains { p in
             guard p.t >= from else { return false }
             if let x = p.amps, x >= band && x <= 63 + 1 { return true }
@@ -53,11 +56,14 @@ struct HomeLoadData: Equatable {
         let top = points.compactMap(\.amps).max() ?? 0
         let peak = points.filter { $0.amps != nil }.max { ($0.amps ?? 0) < ($1.amps ?? 0) }
         peakA = peak?.amps; peakAt = peak?.t
-        self.top = max(70, ((top + 5) / 10).rounded(.up) * 10)
-        // Cable scale 30–70 °C (it has run 33–56 °C; 70 is the limit, drawn at the top), higher only if it ever goes past.
+        // Flexible scales. Amps: room above the peak (at least 20 A); from 45 A up the scale reaches the 63 A fuse
+        // (70 A), so the fuse line shows only when it matters. Cable: its own range in steps of 5 °C; from 55 °C up
+        // it reaches the 70 °C limit. A limit line is drawn only when it is inside the scale.
+        self.top = top >= 45 ? max(70, ((top + 5) / 10).rounded(.up) * 10) : max(20, ((top * 1.3) / 10).rounded(.up) * 10)
         let c = points.compactMap(\.cable)
-        lo = 30
-        hi = max(70, (((c.max() ?? 0) + 5) / 10).rounded(.up) * 10)
+        let cmin = c.min() ?? 30, cmax = c.max() ?? 40
+        lo = ((cmin - 2) / 5).rounded(.down) * 5
+        hi = cmax >= 55 ? max(70, ((cmax + 2) / 5).rounded(.up) * 5) : max(((cmax + 2) / 5).rounded(.up) * 5, lo + 10)
         a = points[0].t; b = points[points.count - 1].t
         id = "\(s.start)|\(t.count)|\(top)"
     }
@@ -126,6 +132,7 @@ struct HomeLoadChart: View, Equatable {
                     .foregroundStyle(Self.cableColor).lineStyle(StrokeStyle(lineWidth: 2, dash: [4, 3]))
                     .interpolationMethod(.monotone)
             }
+            if data.showFuse {
             RuleMark(y: .value("Fuse", y(GridLimit.mainDB))).foregroundStyle(Self.limitLine)
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
                 .annotation(position: .bottom, alignment: .trailing, spacing: 2) {
@@ -136,11 +143,14 @@ struct HomeLoadChart: View, Equatable {
                         .shadow(color: data.fuseLabelHit ? .white.opacity(0.6) : .clear, radius: 8)
                         .padding(.trailing, 8)
                 }
+            }
+            if data.showCableLimit {
             RuleMark(y: .value("Limit", yt(HomeLoadData.cableLimit))).foregroundStyle(Self.limitLine)
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
                 .annotation(position: .bottom, alignment: .leading, spacing: 2) {
                     Text("70 °C cable limit").font(.app(size: 10.5, weight: .bold)).foregroundStyle(Self.limitText).padding(.leading, 8)
                 }
+            }
             if let t = data.peakAt, let a = data.peakA, hold == nil {
                 PointMark(x: .value("Peak", t), y: .value("Peak", y(a))).foregroundStyle(GridLimit.color(a) == .white ? Color.orange : GridLimit.color(a)).symbolSize(55)
             }
@@ -170,7 +180,7 @@ struct HomeLoadChart: View, Equatable {
             GeometryReader { g in
                 let plot = proxy.plotFrame.map { g[$0] } ?? .zero
                 ZStack(alignment: .topLeading) {
-                    ForEach([0, 50], id: \.self) { v in
+                    ForEach(data.showFuse && data.showCableLimit ? [0, 50] : [0, 50, 100], id: \.self) { v in
                         let amps = Int((Double(v) / 100 * data.top).rounded())
                         let temp = Int((data.lo + Double(v) / 100 * (data.hi - data.lo)).rounded())
                         Text("\(amps) A · \(temp) °C")
