@@ -107,11 +107,11 @@ extension EnergyStore {
         return out
     }
 
-    /// Teslar's own home charging cost (Charge Cost page) for every month since Sep 2026, this month so far included:
+    /// Teslar's own home charging cost (Charge Cost page) for every month since Aug 2026 (Teslar has figures from 15 Aug), this month so far included:
     /// the car's share of the TNB bill and the solar instalment share. Fleetly shows exactly these figures.
     func shareCosts() -> [String: [Double]] {
         let cal = Calendar.current
-        guard let first = cal.date(from: DateComponents(year: 2026, month: 9, day: 1)),
+        guard let first = cal.date(from: DateComponents(year: 2026, month: 8, day: 1)),
               let now = cal.dateInterval(of: .month, for: Date())?.start else { return [:] }
         let n = cal.dateComponents([.month], from: first, to: now).month ?? 0
         var out: [String: [Double]] = [:]

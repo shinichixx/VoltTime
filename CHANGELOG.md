@@ -4,7 +4,7 @@ Older history: `docs/TESLAR.md` section 8 (kept there because Menu › Documenta
 
 ## Build 304 (14 Dec 2026)
 - `sensor.teslar_electricity` (version 3) now also carries `months`: for every finished month since Sep 2026, the days with data and the month's meter figures (peak / off-peak import, export, car and home grid and solar) exactly as Utility Bill counts them (`EnergyStore.shareMonths`).
-- Version 3 adds `cost`: Teslar's own home charging cost per month since Sep 2026 (this month so far included) as [car's share of the TNB bill, solar instalment share] (`EnergyStore.shareCosts`). Fleetly shows these exact figures.
+- Version 3 adds `cost`: Teslar's own home charging cost per month since Aug 2026 (this month so far included) as [car's share of the TNB bill, solar instalment share] (`EnergyStore.shareCosts`). Fleetly shows these exact figures.
 - Why: Fleetly's Nov 2026 home charging cost was RM 307.83 vs Teslar's RM 307.02. Same TNB bill, threshold and holidays, but Fleetly only has hourly Home Assistant data for days older than 9 days, so its car / house split differed. Fleetly now uses these figures for closed months.
 
 ## Build 296 (14 Dec 2026)
