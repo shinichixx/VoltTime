@@ -55,6 +55,8 @@ struct HomeLoadChart: View, Equatable {
     private static let cableColor = EnergyColor.vehicle   // red, as Car on Energy
     private static let gridColor = EnergyColor.home       // blue, as Home on Energy
     private static let gridLine = Color(white: 0.17)
+    private static let limitLine = Color(white: 0.55)   // limits in neutral grey: the curves keep the colours
+    private static let limitText = Color(white: 0.7)
     static func == (l: HomeLoadChart, r: HomeLoadChart) -> Bool { l.data == r.data }
 
     private func y(_ a: Double) -> Double { a / data.top * 100 }
@@ -109,15 +111,15 @@ struct HomeLoadChart: View, Equatable {
                     .foregroundStyle(Self.cableColor).lineStyle(StrokeStyle(lineWidth: 2, dash: [4, 3]))
                     .interpolationMethod(.monotone)
             }
-            RuleMark(y: .value("Fuse", y(GridLimit.mainDB))).foregroundStyle(Self.gridColor.opacity(0.85))
-                .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [6, 4]))
+            RuleMark(y: .value("Fuse", y(GridLimit.mainDB))).foregroundStyle(Self.limitLine)
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
                 .annotation(position: .top, alignment: .trailing, spacing: 2) {
-                    Text("63 A fuse limit").font(.app(size: 10.5, weight: .bold)).foregroundStyle(Self.gridColor).padding(.trailing, 8)
+                    Text("63 A fuse limit").font(.app(size: 10.5, weight: .bold)).foregroundStyle(Self.limitText).padding(.trailing, 8)
                 }
-            RuleMark(y: .value("Limit", yt(HomeLoadData.cableLimit))).foregroundStyle(Self.cableColor.opacity(0.85))
-                .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [6, 4]))
+            RuleMark(y: .value("Limit", yt(HomeLoadData.cableLimit))).foregroundStyle(Self.limitLine)
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
                 .annotation(position: .bottom, alignment: .leading, spacing: 2) {
-                    Text("70 °C cable limit").font(.app(size: 10.5, weight: .bold)).foregroundStyle(Self.cableColor).padding(.leading, 24)
+                    Text("70 °C cable limit").font(.app(size: 10.5, weight: .bold)).foregroundStyle(Self.limitText).padding(.leading, 24)
                 }
             if let t = data.peakAt, let a = data.peakA, hold == nil {
                 PointMark(x: .value("Peak", t), y: .value("Peak", y(a))).foregroundStyle(GridLimit.color(a) == .white ? Color.orange : GridLimit.color(a)).symbolSize(55)
