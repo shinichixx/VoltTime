@@ -33,3 +33,4 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - 304 (later): sensor v3 also posts `cost` (`shareCosts`, Charge Cost page values per month). Fleetly now takes the home cost straight from it (Ridhuan: just bring the value from Teslar to Fleetly).
 - 304 (sessions): `sensor.teslar_sessions` posts sessions since 15 Aug 2026 ([start, end, home, wall kWh, paid]) for Fleetly.
 - 305: Home Load really fills 3/4: build 302 rounded the top up to the next 5 (15.4 A peak gave a 25 A top, peak at 61%); now top = peak / 0.75 rounded DOWN to a whole number (>= peak + 1, min 6), same for the cable range. Axis figures get `chartLabelGlow()` (page-colour glow, as on the Energy graph) so they read over the curves. Untested on device.
+- 306: Charge Curve axis figures (40 A, 30, 20...) get the same page-colour glow as Home Load and Energy (`chartLabelGlow()`). Untested on device.
