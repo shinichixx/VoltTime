@@ -252,6 +252,7 @@ final class EnergyStore: ObservableObject {
         }
         await refreshLive(ha)
         await ElectricityShare.publishIfNeeded(ha, energy: self)
+        await ElectricityShare.publishSessionsIfNeeded(ha)
 
         do {
             let ws = try await HAWebSocket.connect(ha)

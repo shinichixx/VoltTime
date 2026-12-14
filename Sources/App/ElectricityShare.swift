@@ -74,6 +74,36 @@ enum ElectricityShare {
         }
     }
 
+    // Build 304: the charge sessions themselves, so Fleetly (which no longer reads Tessie or the meter for the Tesla)
+    // lists the same energy, place type and cost. `sensor.teslar_sessions`, attribute `sessions`:
+    // [start, end, home 1 / away 0 / unknown -1, kWh from the wall, paid RM (-1 unknown)], seconds since 1970, from 15 Aug 2026.
+    static let sessionsEntity = "sensor.teslar_sessions"
+    private static let sessionsHashKey = "share.sessionsHash"
+    private static let sessionsAtKey = "share.sessionsAt"
+
+    @MainActor
+    static func publishSessionsIfNeeded(_ ha: HAClient) async {
+        let from = Calendar(identifier: .gregorian).date(from: DateComponents(timeZone: TimeZone(identifier: "Asia/Kuala_Lumpur"), year: 2026, month: 8, day: 15))?.timeIntervalSince1970 ?? 0
+        var rows: [[Double]] = []
+        for s in ChargeLog.shared.saved.sessions.sorted(by: { $0.start < $1.start }) where s.start >= from && s.end > s.start {
+            let home: Double = HomePlace.isHome(s).map { $0 ? 1 : 0 } ?? -1
+            let paid = (home == 1) ? -1 : (s.paid ?? -1)
+            rows.append([s.start.rounded(), s.end.rounded(), home, (s.wallKWh * 1000).rounded() / 1000, (paid * 100).rounded() / 100])
+        }
+        guard !rows.isEmpty, let data = try? JSONSerialization.data(withJSONObject: rows) else { return }
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let d = UserDefaults.standard
+        let age = Date().timeIntervalSince1970 - d.double(forKey: sessionsAtKey)
+        if d.string(forKey: sessionsHashKey) == hash, age < 12 * 3600 { return }
+        let attributes: [String: Any] = ["version": 1, "sessions": rows, "friendly_name": "Teslar charge sessions",
+                                         "updated": ISO8601DateFormatter().string(from: Date())]
+        do {
+            try await ha.setState(sessionsEntity, state: "ok", attributes: attributes)
+            d.set(hash, forKey: sessionsHashKey)
+            d.set(Date().timeIntervalSince1970, forKey: sessionsAtKey)
+        } catch {}
+    }
+
     /// Called when a setting changes: posts a few seconds later, once, however many changes came together.
     @MainActor
     static func settingsChanged() {
