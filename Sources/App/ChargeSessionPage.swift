@@ -54,6 +54,10 @@ extension ChargeSession {
             curveT = old.curveT; curveSoc = old.curveSoc; curveKW = old.curveKW; curveA = old.curveA
             curveTemp = old.curveTemp; tempMax = old.tempMax; curveVersion = old.curveVersion
         }
+        if homeVersion == nil {
+            homeT = old.homeT; homeA = old.homeA; cableC = old.cableC
+            gridPeakA = old.gridPeakA; cablePeakC = old.cablePeakC; homeVersion = old.homeVersion
+        }
         if capacityKWh == nil { capacityKWh = old.capacityKWh }
     }
 }
@@ -186,6 +190,60 @@ extension ChargeLog {
             guard await readCurve(start) else { return }
             try? await Task.sleep(nanoseconds: 400_000_000)
         }
+    }
+
+    /// Build 297: reads the home's grid amps and the cable temperature from Home Assistant for every finished
+    /// home session that hasn't had them yet (newest first; Home Assistant keeps about 10 days, older ones are left).
+    func prefetchHome() async {
+        guard !prefetchingHome, HAClient.configured() != nil else { return }
+        prefetchingHome = true
+        defer { prefetchingHome = false }
+        let now = Date().timeIntervalSince1970
+        let todo = saved.sessions.filter {
+            $0.homeVersion == nil && HomePlace.isHome($0) == true && $0.end > $0.start
+                && $0.end < now - 180 && now - $0.start < Self.haKeeps
+        }.sorted { $0.start > $1.start }.map(\.start)
+        for start in todo {
+            if Task.isCancelled { return }
+            guard await readHome(start) else { return }
+        }
+    }
+
+    @discardableResult
+    func readHome(_ start: Double) async -> Bool {
+        guard let s = saved.sessions.first(where: { $0.start == start }) else { return true }
+        let now = Date().timeIntervalSince1970
+        guard s.homeVersion == nil, HomePlace.isHome(s) == true, s.end > s.start, s.end < now - 180,
+              now - s.start < Self.haKeeps else { return true }
+        guard let ha = HAClient.configured() else { return false }
+        let a = Date(timeIntervalSince1970: s.start - 600), b = Date(timeIntervalSince1970: s.end + 60)
+        guard let h = try? await ha.history([Entity.gridCurrent, Entity.cableTemp], since: a, until: b, allChanges: true, timeout: 20) else { return false }
+        let grid = (h[Entity.gridCurrent] ?? []).map { ($0.0.timeIntervalSince1970, $0.1) }.sorted { $0.0 < $1.0 }
+        let cable = (h[Entity.cableTemp] ?? []).map { ($0.0.timeIntervalSince1970, $0.1) }.sorted { $0.0 < $1.0 }
+        var m = s
+        m.homeVersion = 1
+        if grid.isEmpty && cable.isEmpty { store([m], capacity: nil); return true }
+        let n = Int(((s.end - s.start) / 30).rounded(.up)) + 1
+        var t: [Int] = [], amps: [Int] = [], temp: [Int] = []
+        var gi = 0, ci = 0
+        var gridNow: Double? = nil, cableNow: Double? = nil
+        // Readings hold until the next one; each 30 s step keeps the highest grid reading in it.
+        while gi < grid.count, grid[gi].0 <= s.start { gridNow = grid[gi].1; gi += 1 }
+        while ci < cable.count, cable[ci].0 <= s.start { cableNow = cable[ci].1; ci += 1 }
+        for k in 0..<n {
+            let t0 = s.start + Double(k) * 30, t1 = t0 + 30
+            var hi = gridNow
+            while gi < grid.count, grid[gi].0 < t1 { gridNow = grid[gi].1; hi = max(hi ?? gridNow!, gridNow!); gi += 1 }
+            while ci < cable.count, cable[ci].0 < t1 { cableNow = cable[ci].1; ci += 1 }
+            t.append(k * 30)
+            amps.append(hi.map { Int(($0 * 10).rounded()) } ?? -9999)
+            temp.append(cableNow.map { Int(($0 * 10).rounded()) } ?? -9999)
+        }
+        m.homeT = t; m.homeA = amps; m.cableC = temp
+        m.gridPeakA = amps.filter { $0 > -9000 }.max().map { Double($0) / 10 }
+        m.cablePeakC = temp.filter { $0 > -9000 }.max().map { Double($0) / 10 }
+        store([m], capacity: nil)
+        return true
     }
 
     private func fetchCurve(_ start: Double) async -> Bool {
@@ -330,12 +388,13 @@ struct ChargeSessionPage: View {
         .teslaPage(s.map(HomePlace.name) ?? "Charge", subtitle: s.map(subtitle), tesla: true)
         .task {
             await log.readCurve(start)
+            await log.readHome(start)
             await log.measure(energy: energy, capacityNow: car.health.capacityKWh)
         }
         .task(id: "\(tariffRev)|\(s?.wallKWh ?? 0)|\(s?.teslaCost ?? -1)") {
             if let s { cost = sessionCost(s, home: HomePlace.isHome(s) == true) }
         }
-        .task(id: "\(s?.curveVersion ?? 0)|\(s?.curveT?.count ?? 0)") {
+        .task(id: "\(s?.curveVersion ?? 0)|\(s?.curveT?.count ?? 0)|\(s?.homeVersion ?? 0)") {
             if let s { curve = makeCurve(s) }
         }
         .infoSheet($showInfo, title: "How energy is measured", text: s.map(explanation) ?? "")
@@ -500,12 +559,34 @@ struct ChargeSessionPage: View {
                 stat(Self.icon("thermometer.high", Self.orange), "PEAK TEMP", s.tempMax.map { "\(Num.one($0)) °C" } ?? "–")
             }
             .padding(.top, 16)
+            if !d.dc, s.homeVersion != nil, s.gridPeakA != nil || s.cablePeakC != nil { homeTiles(s) }
             ChargeCurveChart(data: d).equatable().padding(.top, 20)
         } else {
             Text(s.curveVersion == 2 ? "No readings from Tessie for this session." : "Reading from Tessie…")
                 .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).padding(.horizontal, 24).padding(.top, 12)
         }
     }
+
+    /// Build 297: highest home grid amps against the main DB's fuse, and the hottest the cable got.
+    @ViewBuilder private func homeTiles(_ s: ChargeSession) -> some View {
+        grid {
+            if let a = s.gridPeakA {
+                stat(Self.icon("house", GridLimit.color(a) == .white ? EnergyColor.grid : GridLimit.color(a)), "PEAK HOME GRID",
+                     "\(Int(a.rounded())) A", color: GridLimit.color(a), extra: "of \(Int(GridLimit.mainDB)) A")
+            }
+            if let c = s.cablePeakC {
+                stat(Self.icon("thermometer.medium", Self.cable), "PEAK CABLE TEMP", "\(Num.one(c)) °C")
+            }
+        }
+        .padding(.top, 18)
+        if let a = s.gridPeakA, a > GridLimit.warn {
+            Text(a > GridLimit.danger ? "Home grid current got very close to the 63 A main fuse."
+                                      : "Home grid current went above 50 A (main fuse is 63 A).")
+                .font(.app(size: 12)).foregroundStyle(GridLimit.color(a)).padding(.horizontal, 24).padding(.top, 10)
+        }
+    }
+
+    private static let cable = Color(red: 0.4, green: 0.8, blue: 1)
 
     /// Everything the graph needs, worked out once (not on every redraw while scrolling).
     private func makeCurve(_ s: ChargeSession) -> CurveData? {
@@ -518,8 +599,19 @@ struct ChargeSessionPage: View {
                        main: i < mainAll.count ? mainAll[i] : 0,
                        temp: i < tempAll.count && tempAll[i] > -9000 ? Double(tempAll[i]) / 10 : nil)
         }
+        // Home: grid amps and cable temperature, read in the same 30 s steps (a little off Tessie's timestamps)
+        var gridPts: [(Date, Double)] = [], cablePts: [(Date, Double)] = []
+        if !dc, let ht = s.homeT {
+            for i in ht.indices {
+                let at = Date(timeIntervalSince1970: s.start + Double(ht[i]))
+                if let g = s.homeA, i < g.count, g[i] > -9000 { gridPts.append((at, max(Double(g[i]) / 10, 0))) }
+                if let c = s.cableC, i < c.count, c[i] > -9000 { cablePts.append((at, Double(c[i]) / 10)) }
+            }
+        }
         let peakPoint = raw.max { $0.main < $1.main }
-        let temps = raw.compactMap(\.temp)
+        let temps = raw.compactMap(\.temp) + cablePts.map(\.1)
+        let showGrid = !gridPts.isEmpty
+        let topA = showGrid ? max(peakPoint?.main ?? 0, gridPts.map(\.1).max() ?? 0, GridLimit.mainDB) : peakPoint?.main ?? 0
         let mainPairs = raw.map { ($0.t, $0.main) }
         // Charge level and temperature come in whole steps: a smooth ramp through the middle of each step.
         // Amps at home are set in real steps (kept, change points only); DC kW is averaged and smoothed.
@@ -527,12 +619,15 @@ struct ChargeSessionPage: View {
         return CurveData(
             id: "\(s.start)|\(t.count)", dc: dc, unit: dc ? "kW" : "A",
             a: raw.first!.t, b: raw.last!.t,
-            top: Self.niceTop(peakPoint?.main ?? 0, dc: dc),
+            top: Self.niceTop(topA, dc: dc),
             lo: ((temps.min() ?? 20) - 5).rounded(.down), hi: ((temps.max() ?? 40) + 5).rounded(.up),
             soc: Self.thin(Self.levels(raw.map { ($0.t, $0.soc) }), to: 120).map(CurveData.P.init),
             main: main.map(CurveData.P.init),
             temp: Self.thin(Self.levels(raw.compactMap { p in p.temp.map { (p.t, $0) } }), to: 120).map(CurveData.P.init),
-            raw: raw, peak: peakPoint?.main, peakSoc: peakPoint?.soc)
+            raw: raw, peak: peakPoint?.main, peakSoc: peakPoint?.soc,
+            grid: Self.changes(gridPts).map(CurveData.P.init),
+            cable: Self.thin(Self.levels(cablePts), to: 120).map(CurveData.P.init),
+            fuse: showGrid ? GridLimit.mainDB : nil)
     }
 
     /// A whole-number reading as a ramp: one point in the middle of each level, plus the first and last reading.
@@ -640,6 +735,9 @@ struct CurveData: Equatable {
     let raw: [CurvePoint]    // every reading, for tap and hold
     let peak: Double?
     let peakSoc: Double?
+    var grid: [P] = []       // home grid amps, same scale as the charge amps
+    var cable: [P] = []      // cable temperature, same scale as the battery temperature
+    var fuse: Double? = nil  // main DB fuse, A (drawn when grid amps are shown)
 
     static func == (l: CurveData, r: CurveData) -> Bool { l.id == r.id }
 }
@@ -651,6 +749,7 @@ struct ChargeCurveChart: View, Equatable {
     private static let green = TeslaApp.green
     private static let orange = Color(red: 1, green: 159 / 255, blue: 10 / 255)
     private static let gridLine = Color(white: 0.17)
+    private static let cableColor = Color(red: 0.4, green: 0.8, blue: 1)
 
     static func == (l: ChargeCurveChart, r: ChargeCurveChart) -> Bool { l.data == r.data }
 
@@ -677,8 +776,10 @@ struct ChargeCurveChart: View, Equatable {
         } else {
             HStack(spacing: 14) {
                 key(Self.green, "Charge %")
-                key(EnergyColor.vehicle, data.dc ? "Power kW" : "Amps A")
+                key(EnergyColor.vehicle, data.dc ? "Power kW" : "Car A")
+                if !data.grid.isEmpty { key(.white, "Home grid A") }
                 key(Self.orange, "Battery temp °C", dashed: true)
+                if !data.cable.isEmpty { key(Self.cableColor, "Cable °C", dashed: true) }
             }
             .font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel)
         }
@@ -722,6 +823,23 @@ struct ChargeCurveChart: View, Equatable {
                 LineMark(x: .value("Time", p.t), y: .value("Temp", yt(p.v)), series: .value("S", "temp"))
                     .foregroundStyle(Self.orange).lineStyle(StrokeStyle(lineWidth: 2, dash: [4, 3]))
                     .interpolationMethod(.monotone)
+            }
+            ForEach(Array(data.grid.enumerated()), id: \.offset) { _, p in
+                LineMark(x: .value("Time", p.t), y: .value("Grid", y(p.v)), series: .value("S", "grid"))
+                    .foregroundStyle(.white).lineStyle(StrokeStyle(lineWidth: 1.8))
+                    .interpolationMethod(.stepEnd)
+            }
+            ForEach(Array(data.cable.enumerated()), id: \.offset) { _, p in
+                LineMark(x: .value("Time", p.t), y: .value("Cable", yt(p.v)), series: .value("S", "cable"))
+                    .foregroundStyle(Self.cableColor).lineStyle(StrokeStyle(lineWidth: 2, dash: [4, 3]))
+                    .interpolationMethod(.monotone)
+            }
+            if let f = data.fuse {
+                RuleMark(y: .value("Fuse", y(f))).foregroundStyle(GridLimit.red.opacity(0.8))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                    .annotation(position: .top, alignment: .leading) {
+                        Text("63 A fuse").font(.app(size: 10.5)).foregroundStyle(GridLimit.red).padding(.leading, 24)
+                    }
             }
             if let n = hold {
                 RuleMark(x: .value("Hold", n.t)).foregroundStyle(.white).lineStyle(StrokeStyle(lineWidth: 1))

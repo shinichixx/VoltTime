@@ -241,7 +241,7 @@ struct ContentView: View {
             await energy.refresh()   // tops up the saved energy so Impact / Energy open instantly
             await GridPeakSync.run()   // each day's peak grid amps, to the minute
             await ChargeLog.shared.sync()
-            Task { await ChargeLog.shared.prefetchCurves() }   // charge curves in the background, so rows open instantly
+            Task { await ChargeLog.shared.prefetchCurves(); await ChargeLog.shared.prefetchHome() }   // charge curves in the background, so rows open instantly
             await Task.detached(priority: .utility) { Snapshots.takeDailyIfNeeded() }.value
             await BackupReminder.apply()
             await VehicleHistory.shared.refreshToday()   // new Charge Level readings and the latest charge limit
@@ -257,7 +257,7 @@ struct ContentView: View {
                     await energy.refresh()
                     await GridPeakSync.run()
                     await ChargeLog.shared.sync()
-                    Task { await ChargeLog.shared.prefetchCurves() }
+                    Task { await ChargeLog.shared.prefetchCurves(); await ChargeLog.shared.prefetchHome() }
                     await Task.detached(priority: .utility) { Snapshots.takeDailyIfNeeded() }.value
                     await VehicleHistory.shared.refreshToday()
                 }

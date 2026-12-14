@@ -41,6 +41,7 @@ enum Entity {
     static let gridPower = "sensor.grid_active_power"
     static let gridCurrent = "sensor.grid_current"      // Huawei meter, A: import +, export −
     static let carPower = "sensor.tesla_wall_connector_tuya_meter_power"
+    static let cableTemp = "sensor.tesla_wall_connector_tuya_meter_temperature"   // cable temperature, main DB to Wall Connector
     static let wallConnectorStatus = "sensor.tesla_wall_connector_status"
     static let wallConnectorAmps = "sensor.tesla_wall_connector_vehicle_current"
     static let scenario = "sensor.tesla_home_scenario"
