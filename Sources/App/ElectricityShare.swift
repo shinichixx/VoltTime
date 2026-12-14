@@ -11,6 +11,8 @@ enum ElectricityShare {
     private static let hashKey = "share.electricityHash"      // not backed up ("share." is not a backup prefix)
     private static let atKey = "share.electricityAt"
     private static var pending: Task<Void, Never>?
+    /// Finished months' meter figures as Teslar worked them out, kept from the last Energy refresh (build 304).
+    private static var months: [String: [Double]] = [:]
 
     /// Everything Fleetly needs, as plain JSON values.
     static func payload() -> [String: Any] {
@@ -36,11 +38,12 @@ enum ElectricityShare {
         func month(_ i: Int) -> String { String(format: "%04d-%02d", i / 12, i % 12 + 1) }
 
         return [
-            "version": 1,
+            "version": 2,
             "afa": d.dictionary(forKey: Tariff.afaKey) as? [String: Double] ?? [:],
             "thresholds": d.dictionary(forKey: Tariff.thresholdKey) as? [String: Double] ?? [:],
             "standard_threshold": Tariff.standardThreshold,
             "parts": parts,
+            "months": months,               // "yyyy-MM": [days, peak, off, exp, carPeak, carOff, homeGrid, carGrid, homeSP, homeSO, carSP, carSO]
             "calibration": calibration,     // "yyyy-MM": [inPeak, inOff, exPeak, exOff, amount, apply 0/1]
             "holidays": days.sorted(),
             "instalment": ["amount": amount, "final": final, "first": month(first), "last": month(last)] as [String: Any]
@@ -49,7 +52,8 @@ enum ElectricityShare {
 
     /// Posts to Home Assistant when the figures changed since the last post, or the last post is over 12 hours old.
     @MainActor
-    static func publishIfNeeded(_ ha: HAClient) async {
+    static func publishIfNeeded(_ ha: HAClient, energy: EnergyStore? = nil) async {
+        if let energy { months = energy.shareMonths() }
         let body = payload()
         guard let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]) else { return }
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
@@ -77,5 +81,27 @@ enum ElectricityShare {
             guard !Task.isCancelled, let ha = HAClient.configured() else { return }
             await publishIfNeeded(ha)
         }
+    }
+}
+
+extension EnergyStore {
+    /// Every finished month since September 2026: days with data, then the month's BillUse (weekends and holidays already
+    /// off-peak) exactly as Utility Bill counts it. Fleetly uses these for closed months, so both apps agree to the sen.
+    func shareMonths() -> [String: [Double]] {
+        let cal = Calendar.current
+        var out: [String: [Double]] = [:]
+        for m in Calibration.months {
+            guard let iv = cal.dateInterval(of: .month, for: m) else { continue }
+            var u = BillUse(), d = iv.start, days = 0.0
+            while d < iv.end {
+                if let x = billUse(d) { u = u + x; days += 1 }
+                guard let n = cal.date(byAdding: .day, value: 1, to: d) else { break }
+                d = n
+            }
+            guard days > 0 else { continue }
+            out[Tariff.month(m)] = [days, u.peak, u.off, u.exp, u.carPeak, u.carOff, u.homeGrid, u.carGrid, u.homeSP, u.homeSO, u.carSP, u.carSO]
+                .map { ($0 * 1000).rounded() / 1000 }
+        }
+        return out
     }
 }

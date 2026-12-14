@@ -251,7 +251,7 @@ final class EnergyStore: ObservableObject {
             SyncMark.set("energy.redo", Date())
         }
         await refreshLive(ha)
-        await ElectricityShare.publishIfNeeded(ha)
+        await ElectricityShare.publishIfNeeded(ha, energy: self)
 
         do {
             let ws = try await HAWebSocket.connect(ha)
