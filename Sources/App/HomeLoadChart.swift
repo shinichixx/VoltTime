@@ -139,7 +139,7 @@ struct HomeLoadChart: View, Equatable {
             RuleMark(y: .value("Limit", yt(HomeLoadData.cableLimit))).foregroundStyle(Self.limitLine)
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
                 .annotation(position: .bottom, alignment: .leading, spacing: 2) {
-                    Text("70 °C cable limit").font(.app(size: 10.5, weight: .bold)).foregroundStyle(Self.limitText).padding(.leading, 24)
+                    Text("70 °C cable limit").font(.app(size: 10.5, weight: .bold)).foregroundStyle(Self.limitText).padding(.leading, 8)
                 }
             if let t = data.peakAt, let a = data.peakA, hold == nil {
                 PointMark(x: .value("Peak", t), y: .value("Peak", y(a))).foregroundStyle(GridLimit.color(a) == .white ? Color.orange : GridLimit.color(a)).symbolSize(55)
