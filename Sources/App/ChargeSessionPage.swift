@@ -200,7 +200,7 @@ extension ChargeLog {
         defer { prefetchingHome = false }
         let now = Date().timeIntervalSince1970
         let todo = saved.sessions.filter {
-            ($0.homeVersion ?? 0) < 2 && HomePlace.isHome($0) == true && $0.end > $0.start
+            ($0.homeVersion ?? 0) < 3 && HomePlace.isHome($0) == true && $0.end > $0.start
                 && $0.end < now - 180 && now - $0.start < Self.haKeeps
         }.sorted { $0.start > $1.start }.map(\.start)
         for start in todo {
@@ -213,26 +213,19 @@ extension ChargeLog {
     func readHome(_ start: Double) async -> Bool {
         guard let s = saved.sessions.first(where: { $0.start == start }) else { return true }
         let now = Date().timeIntervalSince1970
-        guard (s.homeVersion ?? 0) < 2, HomePlace.isHome(s) == true, s.end > s.start, s.end < now - 180,
+        guard (s.homeVersion ?? 0) < 3, HomePlace.isHome(s) == true, s.end > s.start, s.end < now - 180,
               now - s.start < Self.haKeeps else { return true }
         guard let ha = HAClient.configured() else { return false }
         let a = Date(timeIntervalSince1970: s.start - 600), b = Date(timeIntervalSince1970: s.end + 60)
-        guard let h = try? await ha.history([Entity.houseLoad, Entity.gridVoltage, Entity.gridCurrent, Entity.cableTemp],
-                                            since: a, until: b, allChanges: true, timeout: 20) else { return false }
+        guard let h = try? await ha.history([Entity.gridCurrent, Entity.cableTemp], since: a, until: b, allChanges: true, timeout: 20) else { return false }
         func series(_ e: String) -> [(Double, Double)] { (h[e] ?? []).map { ($0.0.timeIntervalSince1970, $0.1) }.sorted { $0.0 < $1.0 } }
-        // Build 298+: the whole house's load in amps = House Total Consumption (solar + grid, kW) ÷ the grid voltage.
-        // sensor.grid_current is only what crosses the meter (net of solar, negative when exporting), so in daytime it
-        // can be far below the car's own amps. Used only if the house load has no readings.
-        let volts = series(Entity.gridVoltage)
-        var vi = 0, vNow = 240.0
-        var grid: [(Double, Double)] = series(Entity.houseLoad).map { p in
-            while vi < volts.count, volts[vi].0 <= p.0 { vNow = volts[vi].1; vi += 1 }
-            return (p.0, max(p.1, 0) * 1000 / (vNow > 150 ? vNow : 240))
-        }
-        if grid.isEmpty { grid = series(Entity.gridCurrent) }
+        // Build 301: NET grid current at the meter (what loads the 63 A main fuse), as a magnitude: import and export
+        // both pass through the fuse, so the line shows |A|. Solar makes it lower than the car's own amps by day.
+        // (Build 300 tried whole-house load, solar + grid; Ridhuan wants the net figure.)
+        let grid: [(Double, Double)] = series(Entity.gridCurrent).map { ($0.0, abs($0.1)) }
         let cable = series(Entity.cableTemp)
         var m = s
-        m.homeVersion = 2
+        m.homeVersion = 3
         if grid.isEmpty && cable.isEmpty { store([m], capacity: nil); return true }
         let n = Int(((s.end - s.start) / 30).rounded(.up)) + 1
         var t: [Int] = [], amps: [Int] = [], temp: [Int] = []
@@ -586,7 +579,7 @@ struct ChargeSessionPage: View {
         let peakAt = HomeLoadData(s)?.peakAt
         grid {
             if let a = s.gridPeakA {
-                stat(Self.icon("house", EnergyColor.home), "PEAK HOME AMPS",
+                stat(Self.icon("house", EnergyColor.home), "PEAK GRID AMPS",
                      "\(Int(a.rounded())) A", color: GridLimit.color(a), extra: peakAt.map { Self.clock($0.timeIntervalSince1970) })
             }
             if let c = s.cablePeakC {
