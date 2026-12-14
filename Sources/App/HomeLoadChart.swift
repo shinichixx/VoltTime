@@ -20,6 +20,7 @@ struct HomeLoadData: Equatable {
     let points: [HomeLoadPoint]
     let peakAt: Date?
     let peakA: Double?
+    let cableSmooth: [(Date, Double)]   // the cable's whole-degree steps as a smooth ramp (drawing only)
 
     var showFuse: Bool { top >= GridLimit.mainDB }
     var showCableLimit: Bool { hi >= Self.cableLimit }
@@ -41,6 +42,24 @@ struct HomeLoadData: Equatable {
             }
             return false
         }
+    }
+
+    /// The sensor reports whole degrees: one point in the middle of each level (plus the first and last reading),
+    /// drawn with a smooth curve. Same method as the Charge Curve's battery temperature.
+    private static func ramp(_ v: [(Date, Double)]) -> [(Date, Double)] {
+        guard v.count > 2 else { return v }
+        var out = [v[0]]
+        var i = 0
+        while i < v.count {
+            var j = i
+            while j + 1 < v.count && v[j + 1].1 == v[i].1 { j += 1 }
+            if i > 0 && j < v.count - 1 {
+                out.append((v[i].0.addingTimeInterval(v[j].0.timeIntervalSince(v[i].0) / 2), v[i].1))
+            }
+            i = j + 1
+        }
+        out.append(v[v.count - 1])
+        return out
     }
 
     static func == (l: HomeLoadData, r: HomeLoadData) -> Bool { l.id == r.id }
@@ -65,6 +84,7 @@ struct HomeLoadData: Equatable {
         lo = ((cmin - 2) / 5).rounded(.down) * 5
         hi = cmax >= 55 ? max(70, ((cmax + 2) / 5).rounded(.up) * 5) : max(((cmax + 2) / 5).rounded(.up) * 5, lo + 10)
         a = points[0].t; b = points[points.count - 1].t
+        cableSmooth = Self.ramp(points.compactMap { p in p.cable.map { (p.t, $0) } })
         id = "\(s.start)|\(t.count)|\(top)"
     }
 }
@@ -118,7 +138,7 @@ struct HomeLoadChart: View, Equatable {
 
     private var chart: some View {
         let amps = data.points.compactMap { p in p.amps.map { (p.t, $0) } }
-        let cable = data.points.compactMap { p in p.cable.map { (p.t, $0) } }
+        let cable = data.cableSmooth
         return Chart {
             ForEach(Array(amps.enumerated()), id: \.offset) { _, p in
                 AreaMark(x: .value("Time", p.0), yStart: .value("Lo", 0), yEnd: .value("Grid", y(p.1)), series: .value("S", "grid"))

@@ -175,6 +175,7 @@ Push to `main` → GitHub Actions (`.github/workflows/build.yml`) on the newest 
 
 | Build | Date | Change |
 |---|---|---|
+| 299 | 14 Dec 2026 | Home Load: the cable temperature curve is drawn smooth instead of in whole-degree steps (readings and peak unchanged) |
 | 298 | 14 Dec 2026 | Home Load scales fit each session (amps up to 1.3 × the peak, cable from its own range); the 63 A fuse and 70 °C cable limit lines appear only when the scale reaches them (peak above ~45 A / cable above ~55 °C) |
 | 297 | 14 Dec 2026 | Home sessions: new **Home Load** section under Charge Curve. Peak grid amps with its time (orange above 50 A, red above 60 A; main fuse 63 A) and peak cable temperature (main DB to Wall Connector; orange above 60 °C, red above 70 °C), above one graph of both with dashed 63 A fuse and 70 °C limit lines (cable scale 30–70 °C) |
 | 289 | 13 Dec 2026 | Privacy and leaner code: backups no longer carry the VIN, home gate zone or Home Assistant addresses; no built-in home address (existing setups keep theirs); plain http only for home-network and Tailscale addresses; Home Assistant message cap 64 → 16 MB; one shared Open Charge Map request |
