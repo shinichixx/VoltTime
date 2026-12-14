@@ -63,6 +63,7 @@ enum Tariff {
         book = Book()
         let d = UserDefaults.standard
         d.set(d.integer(forKey: revKey) + 1, forKey: revKey)
+        Task { @MainActor in ElectricityShare.settingsChanged() }
     }
 
     static func month(_ day: Date) -> String {

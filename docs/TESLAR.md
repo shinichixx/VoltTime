@@ -1,6 +1,6 @@
 # Teslar – how the app works
 
-**Current build: 288 · 12 Dec 2026**
+**Current build: 295 · 14 Dec 2026**
 This document is updated with every build. Repo: `shinichixx/VoltTime` (bundle and build ID stay "VoltTime"; the app and the .ipa are named Teslar).
 
 ---
@@ -145,6 +145,7 @@ All in **Application Support** (private to the app), following Apple's guideline
 | **Vehicle before the Tuya meter** | Days with no vehicle energy get the Wall Connector sessions: spread over the 5-min / hourly slots they ran in (house = total use − Wall Connector, capped at the day's use); on FusionSolar days the 7 am – 7 pm part counts as solar |
 | **Energy Value (before Sep 2026)** | General-tariff months: Solar Payback's month saving, shared out to each day by its solar. Impact and Energy start from 1 Dec 2025; Time-of-Use and Utility Bill start in Sep 2026 |
 | **Solar Payback** | Impact › Lifetime card and page. Each month since the package's first month: TNB bill without solar (all use from the grid, nothing exported, that month's AFA / threshold, incentive, taxes, higher rate above 1,500 kWh) − bill paid (TNB amount from Utility Bill Calibration, else the app's estimate; NEM credit carried within the year, lost on 31 Dec). Payback month = price still to recover ÷ average saving of the last 12 finished months; Return / year = that × 12 ÷ price; vs Instalment = saved − instalments paid. Dec 2025 – Aug 2026 (General tariff 27.03 sen, before Home Assistant) from the TNB bills and FusionSolar, editable in Utility Bill Calibration |
+| **Shared with Fleetly** (build 295) | AFA, TNB bills (Utility Bill Calibration), thresholds, public holidays, rate parts and the solar instalment are posted to Home Assistant as `sensor.teslar_electricity` when they change, when Energy refreshes and at least every 12 hours. Fleetly reads them, so electricity is set up only here. No VIN, address or token is included |
 | **Solar instalment** | Menu › My Products › Home › Solar Instalment (also editable on Home Charging Cost) |
 | **Used (home)** | Tuya meter power between the exact power-on and power-off nearest Tessie's start / end, so preconditioning before or after is left out |
 | **Used (Supercharger)** | Supercharger meter "Energy Delivered" (Tesla Fleet); Tessie's energy used until signed in |

@@ -2,6 +2,10 @@
 
 Older history: `docs/TESLAR.md` section 8 (kept there because Menu › Documentation shows it in the app). Read only when needed.
 
+## Build 295 (14 Dec 2026)
+- Electricity settings are shared with Fleetly: Teslar posts AFA, TNB bills (calibration), thresholds, public holidays, rate parts and the solar instalment to Home Assistant as `sensor.teslar_electricity` (new `ElectricityShare.swift`). Set them up once here; Fleetly reads them.
+- Why: Fleetly's home charging cost differed from Teslar's because Fleetly had no TNB bills. Posted whenever a setting changes, when the Energy page refreshes and something differs, and at least every 12 hours (Home Assistant forgets the entity on restart). Contains no VIN, address or token.
+
 ## Build 292 (13 Dec 2026)
 - Housekeeping only: NOTES.md shortened, build summaries moved here. No app change.
 
