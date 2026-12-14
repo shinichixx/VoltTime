@@ -25,6 +25,21 @@ struct HomeLoadData: Equatable {
     static let cableWarn = 60.0
     static func color(_ c: Double) -> Color { c > cableLimit ? GridLimit.red : c > cableWarn ? GridLimit.orange : .white }
 
+    /// A curve passes through the "63 A fuse limit" label (under the fuse line, right quarter of the time axis).
+    var fuseLabelHit: Bool {
+        let from = a.addingTimeInterval(b.timeIntervalSince(a) * 0.72)
+        let band = 63 - 5.0 * 70 / top        // the label is about 5 A (on a 70 A scale) tall
+        return points.contains { p in
+            guard p.t >= from else { return false }
+            if let x = p.amps, x >= band && x <= 63 + 1 { return true }
+            if let c = p.cable {
+                let y = (c - lo) / max(hi - lo, 1) * top
+                return y >= band && y <= 63 + 1
+            }
+            return false
+        }
+    }
+
     static func == (l: HomeLoadData, r: HomeLoadData) -> Bool { l.id == r.id }
 
     init?(_ s: ChargeSession) {
@@ -113,8 +128,13 @@ struct HomeLoadChart: View, Equatable {
             }
             RuleMark(y: .value("Fuse", y(GridLimit.mainDB))).foregroundStyle(Self.limitLine)
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
-                .annotation(position: .top, alignment: .trailing, spacing: 2) {
-                    Text("63 A fuse limit").font(.app(size: 10.5, weight: .bold)).foregroundStyle(Self.limitText).padding(.trailing, 8)
+                .annotation(position: .bottom, alignment: .trailing, spacing: 2) {
+                    // Under the line; glows when a curve runs through the label (right quarter of the graph).
+                    Text("63 A fuse limit").font(.app(size: 10.5, weight: .bold))
+                        .foregroundStyle(data.fuseLabelHit ? Color.white : Self.limitText)
+                        .shadow(color: data.fuseLabelHit ? .white.opacity(0.95) : .clear, radius: 4)
+                        .shadow(color: data.fuseLabelHit ? .white.opacity(0.6) : .clear, radius: 8)
+                        .padding(.trailing, 8)
                 }
             RuleMark(y: .value("Limit", yt(HomeLoadData.cableLimit))).foregroundStyle(Self.limitLine)
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
