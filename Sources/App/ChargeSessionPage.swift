@@ -375,6 +375,7 @@ struct ChargeSessionPage: View {
     // Worked out once (and again only when the session or a rate changes), not on every redraw while scrolling.
     @State private var cost: Double?
     @State private var curve: CurveData?
+    @StateObject private var chartHold = ChartHold()   // build 307: one hold time for both graphs
 
     private static let green = TeslaApp.green
     private static let orange = Color(red: 1, green: 159 / 255, blue: 10 / 255)
@@ -565,7 +566,7 @@ struct ChargeSessionPage: View {
                 stat(Self.icon("thermometer.high", Self.orange), "PEAK BATTERY TEMP", s.tempMax.map { "\(Num.one($0)) °C" } ?? "–")
             }
             .padding(.top, 16)
-            ChargeCurveChart(data: d).equatable().padding(.top, 20)
+            ChargeCurveChart(data: d, shared: chartHold).equatable().padding(.top, 8)
         } else {
             Text(s.curveVersion == 2 ? "No readings from Tessie for this session." : "Reading from Tessie…")
                 .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).padding(.horizontal, 24).padding(.top, 12)
@@ -588,7 +589,7 @@ struct ChargeSessionPage: View {
             }
         }
         .padding(.top, 16)
-        if let d = HomeLoadData(s) { HomeLoadChart(data: d).equatable().padding(.top, 20) }
+        if let d = HomeLoadData(s) { HomeLoadChart(data: d, shared: chartHold).equatable().padding(.top, 8) }
     }
 
     /// Everything the graph needs, worked out once (not on every redraw while scrolling).
@@ -729,7 +730,11 @@ struct CurveData: Equatable {
 
 struct ChargeCurveChart: View, Equatable {
     let data: CurveData
-    @State private var hold: CurvePoint?
+    @ObservedObject var shared: ChartHold
+    private var hold: CurvePoint? {
+        guard let t = shared.time, t >= data.a, t <= data.b else { return nil }
+        return nearest(t)
+    }
 
     private static let green = TeslaApp.green
     private static let orange = Color(red: 1, green: 159 / 255, blue: 10 / 255)
@@ -742,21 +747,16 @@ struct ChargeCurveChart: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            legend.frame(height: 16).padding(.horizontal, 24)
+            // Build 307: the box takes this space (above the graph) while holding, as on Solar.
+            legend.frame(height: 62, alignment: .bottom).padding(.horizontal, 24)
             chart.frame(height: 210)
         }
     }
 
-    /// The legend; while holding, the readings at that moment.
+    /// The legend (the Solar-style box is drawn over the graph's top while holding).
     @ViewBuilder private var legend: some View {
-        if let n = hold {
-            HStack {
-                Text(SharedFormat.date("HH:mm", locale: "en_US_POSIX").string(from: n.t)).foregroundStyle(TeslaDark.rowLabel)
-                Spacer()
-                Text("\(Int(n.soc))% · \(Int(n.main.rounded())) \(data.unit)" + (n.temp.map { " · \(Num.one($0)) °C" } ?? ""))
-                    .foregroundStyle(.white)
-            }
-            .font(.app(size: 12, weight: .semibold))
+        if hold != nil {
+            Color.clear
         } else {
             HStack(spacing: 14) {
                 key(Self.green, "Charge %")
@@ -808,6 +808,14 @@ struct ChargeCurveChart: View, Equatable {
             }
             if let n = hold {
                 RuleMark(x: .value("Hold", n.t)).foregroundStyle(.white).lineStyle(StrokeStyle(lineWidth: 1))
+                    .annotation(position: .top, alignment: .center, spacing: 6,
+                                overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                        ChartReadingBox(summary: SharedFormat.date("HH:mm", locale: "en_US_POSIX").string(from: n.t), items: [
+                            ChartReadingBox.Item(icon: .sf(n.soc >= 88 ? "battery.100" : n.soc >= 63 ? "battery.75" : n.soc >= 38 ? "battery.50" : n.soc >= 13 ? "battery.25" : "battery.0"),
+                                  color: Self.green, text: "\(Int(n.soc))%"),
+                            ChartReadingBox.Item(icon: .sf("bolt.fill"), color: EnergyColor.vehicle, text: "\(Int(n.main.rounded())) \(data.unit)")
+                        ] + (n.temp.map { [ChartReadingBox.Item(icon: .sf("thermometer.medium"), color: Self.orange, text: "\(Num.one($0)) °C")] } ?? []))
+                    }
                 PointMark(x: .value("Hold", n.t), y: .value("SoC", n.soc)).foregroundStyle(Self.green).symbolSize(45)
                 PointMark(x: .value("Hold", n.t), y: .value("Main", y(n.main))).foregroundStyle(EnergyColor.vehicle).symbolSize(45)
                 if let t = n.temp {
@@ -846,8 +854,8 @@ struct ChargeCurveChart: View, Equatable {
                     }
                     Rectangle().fill(Color.clear).contentShape(Rectangle())
                         .holdToRead { x in
-                            guard let x, let d: Date = proxy.value(atX: x - plot.minX) else { hold = nil; return }
-                            hold = nearest(d)
+                            guard let x, let d: Date = proxy.value(atX: x - plot.minX) else { shared.time = nil; return }
+                            shared.time = nearest(d)?.t
                         }
                 }
             }
