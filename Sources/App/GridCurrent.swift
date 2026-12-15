@@ -78,6 +78,56 @@ enum GridPeakStore {
         task = nil
     }
 
+    /// The running period's statistics, read again at most once a minute.
+    private static var running: [String: (GridPeak, Date)] = [:]
+
+    /// What the page can show at once: the saved peak of a day, or a statistics result already read.
+    static func cached(_ period: ImpactPeriod, _ range: PeriodRange) -> GridPeak? {
+        let saved = GridPeakStore.best(from: range.start, to: range.end)
+        if period == .day, let s = saved, s.step == "minute" { return s }
+        let key = "\(period.rawValue)|\(range.start.timeIntervalSince1970)"
+        let finished = range.end < Date().addingTimeInterval(-7200)
+        let stats = finished ? GridPeakStore.get(key) : running[key]?.0
+        guard let stats else { return nil }
+        if let s = saved, s.a >= stats.a - 0.05 { return s }
+        return stats
+    }
+
+    /// App open: read the peak for today and the current week, month and year, so the Energy page has them ready.
+    static func prefetch() async {
+        await run()
+        for p in [ImpactPeriod.day, .week, .month, .year] {
+            _ = await statistics(p, PeriodRange.make(p, offset: 0, firstDay: nil))
+        }
+    }
+
+    static func statistics(_ period: ImpactPeriod, _ range: PeriodRange) async -> GridPeak? {
+        let key = "\(period.rawValue)|\(range.start.timeIntervalSince1970)"
+        // Finished once Home Assistant has compiled its statistics (2 h after the period ends): read once, kept.
+        let finished = range.end < Date().addingTimeInterval(-7200)
+        if finished, let p = GridPeakStore.get(key) { return p }
+        if !finished, let c = running[key], Date().timeIntervalSince(c.1) < 60 { return c.0 }
+        guard let ha = HAClient.configured(), let ws = try? await HAWebSocket.connect(ha) else { return nil }
+        defer { ws.close() }
+        let end = min(range.end, Date())
+        var steps: [String]
+        switch period {
+        case .day: steps = ["5minute", "hour"]
+        case .week, .custom: steps = ["hour"]
+        case .month: steps = ["day"]
+        case .year, .lifetime: steps = ["month"]
+        }
+        for step in steps {
+            guard let rows = try? await ws.extremes(Entity.gridCurrent, start: range.start, end: end, period: step),
+                  !rows.isEmpty else { continue }
+            let top = rows.filter({ ($0.max ?? 0) > 0 }).max(by: { ($0.max ?? 0) < ($1.max ?? 0) })
+            let p = GridPeak(a: top?.max ?? 0, at: top?.start ?? range.start, step: step)
+            if finished { GridPeakStore.put(key, p) } else { running[key] = (p, Date()) }
+            return p
+        }
+        return nil
+    }
+
     private static func sync() async {
         guard let ha = HAClient.configured() else { return }
         let cal = Calendar.current, now = Date()
@@ -121,9 +171,6 @@ struct GridCurrentSection: View {
     @State private var loaded = false
     @State private var failed = false
     @State private var showInfo = false
-
-    /// The running period's statistics, read again at most once a minute.
-    @MainActor private static var running: [String: (GridPeak, Date)] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -237,42 +284,15 @@ struct GridCurrentSection: View {
     }
 
     @MainActor private func load() async {
-        loaded = false
         failed = false
+        if let c = GridPeakSync.cached(period, range) { peak = c; loaded = true } else { loaded = false }   // prefetched at app open: no wait
         await GridPeakSync.run()
         let saved = GridPeakStore.best(from: range.start, to: range.end)
         if period == .day, let s = saved, s.step == "minute" { peak = s; loaded = true; return }
         // Longer periods and older days: statistics, with the saved days giving the exact minute.
-        let stats = await statistics()
-        if let s = saved, s.a >= (stats?.a ?? 0) - 0.05 { peak = s } else { peak = stats }
+        let stats = await GridPeakSync.statistics(period, range)
+        if let s = saved, s.a >= (stats?.a ?? 0) - 0.05 { peak = s } else if let stats { peak = stats }
         loaded = peak != nil
         failed = peak == nil
-    }
-
-    @MainActor private func statistics() async -> GridPeak? {
-        let key = "\(period.rawValue)|\(range.start.timeIntervalSince1970)"
-        // Finished once Home Assistant has compiled its statistics (2 h after the period ends): read once, kept.
-        let finished = range.end < Date().addingTimeInterval(-7200)
-        if finished, let p = GridPeakStore.get(key) { return p }
-        if !finished, let c = Self.running[key], Date().timeIntervalSince(c.1) < 60 { return c.0 }
-        guard let ha = HAClient.configured(), let ws = try? await HAWebSocket.connect(ha) else { return nil }
-        defer { ws.close() }
-        let end = min(range.end, Date())
-        var steps: [String]
-        switch period {
-        case .day: steps = ["5minute", "hour"]
-        case .week, .custom: steps = ["hour"]
-        case .month: steps = ["day"]
-        case .year, .lifetime: steps = ["month"]
-        }
-        for step in steps {
-            guard let rows = try? await ws.extremes(Entity.gridCurrent, start: range.start, end: end, period: step),
-                  !rows.isEmpty else { continue }
-            let top = rows.filter({ ($0.max ?? 0) > 0 }).max(by: { ($0.max ?? 0) < ($1.max ?? 0) })
-            let p = GridPeak(a: top?.max ?? 0, at: top?.start ?? range.start, step: step)
-            if finished { GridPeakStore.put(key, p) } else { Self.running[key] = (p, Date()) }
-            return p
-        }
-        return nil
     }
 }
