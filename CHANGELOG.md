@@ -2,6 +2,10 @@
 
 Older history: `docs/TESLAR.md` section 8 (kept there because Menu › Documentation shows it in the app). Read only when needed.
 
+## Build 309 (15 Dec 2026)
+- 309: Grid Current prefetch. At app open and return to front, `GridPeakSync.prefetch()` reads the peak grid amps for today, this week, this month and this year (HA statistics, cached in `GridPeakSync` memory, finished periods saved as before) after the daily-peak sync. `GridCurrentSection.load()` shows a cached value at once (`GridPeakSync.cached`) instead of "Reading from Home Assistant…". The statistics read moved from the view into `GridPeakSync.statistics`. Why: Ridhuan waited on the Energy page for Grid Current. Past weeks/months/years still read on first view (then saved). Untested on device.
+- 309 (all pages): app open / return to front also runs `TyreLog.refresh` (Tessie tyre history, own 15 min throttle) and `RecentPlaces.sync`, so Tyre and Location pages open ready. Audit result: Energy/Impact (`EnergyStore.refresh`), Home (`HomeModel`/`MyHomeModel`), charge sessions curves/home load, vehicle history, electricity share, Grid Current already synced at open. Still read on demand by design: charger search (depends on map position), route/climb/drive lookups, past periods.
+
 ## Build 307 (15 Dec 2026)
 - Charge session graphs read together. Tap and hold on Charge Curve or Home Load shows the white line, dots and a Solar-style box (summary time, icon over value: battery %, amps, battery temp / grid amps, cable temp) on BOTH graphs at the same moment (`ChartHold.swift`: one shared hold time, `ChartReadingBox`). A graph with no reading at that time (outside its range) shows nothing. The box replaces the legend in a 62 pt space above each graph (replaces the one-line text readout). Why: Ridhuan wanted the Energy/Solar look and to compare car and home at one moment. Untested on device (box position above the graph may need tuning).
 

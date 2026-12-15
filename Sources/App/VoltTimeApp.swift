@@ -239,12 +239,13 @@ struct ContentView: View {
             S3XYLink.shared.start()   // cell balance from the S3XY Commander while Teslar is open
             await home.refresh()
             await energy.refresh()   // tops up the saved energy so Impact / Energy open instantly
-            await GridPeakSync.run()   // each day's peak grid amps, to the minute
+            await GridPeakSync.prefetch()   // grid current peaks (day, week, month, year) ready before the Energy page opens
             await ChargeLog.shared.sync()
             Task { await ChargeLog.shared.prefetchCurves(); await ChargeLog.shared.prefetchHome() }   // charge curves in the background, so rows open instantly
             await Task.detached(priority: .utility) { Snapshots.takeDailyIfNeeded() }.value
             await BackupReminder.apply()
             await VehicleHistory.shared.refreshToday()   // new Charge Level readings and the latest charge limit
+            Task { await TyreLog.shared.refresh(car); await RecentPlaces.shared.sync() }   // tyre readings and recent places, ready before those pages open
         }
         .onChange(of: phase) { old, p in
             if p == .background { S3XYLink.shared.stop(); HALive.shared.stop() }
@@ -255,11 +256,12 @@ struct ContentView: View {
             if old == .background {   // opened again from the background: top up, and the day's local copy
                 Task {
                     await energy.refresh()
-                    await GridPeakSync.run()
+                    await GridPeakSync.prefetch()
                     await ChargeLog.shared.sync()
                     Task { await ChargeLog.shared.prefetchCurves(); await ChargeLog.shared.prefetchHome() }
                     await Task.detached(priority: .utility) { Snapshots.takeDailyIfNeeded() }.value
                     await VehicleHistory.shared.refreshToday()
+                    Task { await TyreLog.shared.refresh(car); await RecentPlaces.shared.sync() }
                 }
             }
         }
