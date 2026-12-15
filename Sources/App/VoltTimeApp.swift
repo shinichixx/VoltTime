@@ -245,6 +245,7 @@ struct ContentView: View {
             await Task.detached(priority: .utility) { Snapshots.takeDailyIfNeeded() }.value
             await BackupReminder.apply()
             await VehicleHistory.shared.refreshToday()   // new Charge Level readings and the latest charge limit
+            Task { await TyreLog.shared.refresh(car); await RecentPlaces.shared.sync() }   // tyre readings and recent places, ready before those pages open
         }
         .onChange(of: phase) { old, p in
             if p == .background { S3XYLink.shared.stop(); HALive.shared.stop() }
@@ -260,6 +261,7 @@ struct ContentView: View {
                     Task { await ChargeLog.shared.prefetchCurves(); await ChargeLog.shared.prefetchHome() }
                     await Task.detached(priority: .utility) { Snapshots.takeDailyIfNeeded() }.value
                     await VehicleHistory.shared.refreshToday()
+                    Task { await TyreLog.shared.refresh(car); await RecentPlaces.shared.sync() }
                 }
             }
         }
