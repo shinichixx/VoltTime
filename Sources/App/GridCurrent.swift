@@ -224,7 +224,7 @@ struct GridCurrentSection: View {
             }
             bar(share).padding(.top, 14)
             HStack {
-                Text("\(Int((share * 100).rounded()))% of Main DB")
+                Text("\(Int((share * 100).rounded()))% of Main DB fuse limit")
                 Spacer()
                 Text("\(Int(GridLimit.mainDB)) A")
             }

@@ -34,3 +34,7 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - 304: `sensor.teslar_electricity` v2 adds `months` (finished months since Sep 2026: days + BillUse sums, `EnergyStore.shareMonths`). Reason: Fleetly only has hourly HA data for days older than 9 days, so its Nov 2026 car share differed (RM 307.83 vs 307.02). Fleetly uses these for closed months.
 - 304 (later): sensor v3 also posts `cost` (`shareCosts`, Charge Cost page values per month). Fleetly now takes the home cost straight from it (Ridhuan: just bring the value from Teslar to Fleetly).
 - 304 (sessions): `sensor.teslar_sessions` posts sessions since 15 Aug 2026 ([start, end, home, wall kWh, paid]) for Fleetly.
+
+## Build 310
+- Grid current card: label under the bar now reads "N% of Main DB fuse limit" (was "N% of Main DB") to make clear the percentage is against the main fuse rating (GridLimit.mainDB).
+- Text-only change in GridCurrent.swift; no data or backup format impact.
