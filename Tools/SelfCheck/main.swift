@@ -94,6 +94,9 @@ if let t = TripMath.calculate(tripIn) {
 check("trip single rate", String(format: "%.0f", TripMath.singleRateWhPerKm(petrolPrice: 1.99, petrolKmPerL: 11, rate: 0.55, eff: 0.92) ?? -1), "303")
 var tripShort = tripIn; tripShort.distanceKm = 100
 check("trip home exceeds", "\(TripMath.calculate(tripShort)?.homeExceedsBudget ?? false)", "true")
+check("trip short Wh/km", String(format: "%.0f", TripMath.calculate(tripShort)?.maxWhPerKm ?? -1), "303")
+var tripLong = tripIn; tripLong.distanceKm = 1000
+check("trip long Wh/km", String(format: "%.0f", TripMath.calculate(tripLong)?.maxWhPerKm ?? -1), "196")
 var tripFlat = tripIn; tripFlat.w2 = 140
 check("trip speed hidden", "\(TripMath.calculate(tripFlat)?.maxSpeed == nil)", "true")
 

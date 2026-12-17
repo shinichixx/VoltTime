@@ -295,9 +295,13 @@ enum TripMath {
               i.homeRate > 0, i.dcRate > 0, i.homeEff > 0, i.homeEff <= 1, i.dcEff > 0, i.dcEff <= 1,
               i.endSoc >= 0, i.endSoc <= 1 else { return nil }
         let budget = i.distanceKm / i.petrolKmPerL * i.petrolPrice
-        let homeKWh = i.batteryKWh * (1 - i.endSoc)
-        let homeCost = homeKWh / i.homeEff * i.homeRate
-        let dcBudget = budget - homeCost
+        // Short trip: if recharging all the way from SoC_end costs more than the petrol, the budget only buys
+        // budget / rate x eff at home (you'd arrive above SoC_end). Max Wh/km is then the home break-even.
+        let fullHomeKWh = i.batteryKWh * (1 - i.endSoc)
+        let fullHomeCost = fullHomeKWh / i.homeEff * i.homeRate
+        let homeKWh = fullHomeCost > budget ? budget / i.homeRate * i.homeEff : fullHomeKWh
+        let homeCost = min(fullHomeCost, budget)
+        let dcBudget = budget - fullHomeCost
         let dcKWh = dcBudget > 0 ? dcBudget / i.dcRate * i.dcEff : 0
         let total = homeKWh + dcKWh
         let w = total * 1000 / i.distanceKm

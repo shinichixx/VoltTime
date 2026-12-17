@@ -100,8 +100,8 @@ struct TripPage: View {
         if let r {
             TCaption(text: "Numbers")
             TRow("Petrol budget") { TValue(value: String(format: "%.2f", r.budget), unit: "RM") }
-            TRow("Home recharge") { TValue(value: String(format: "%.1f", r.homeKWh), unit: "kWh") }
-            TRow("Home recharge cost") { TValue(value: String(format: "%.2f", r.homeCost), unit: "RM") }
+            TRow("Home charging") { TValue(value: String(format: "%.1f", r.homeKWh), unit: "kWh") }
+            TRow("Home charging cost") { TValue(value: String(format: "%.2f", r.homeCost), unit: "RM") }
             TRow("Left for DC") { TValue(value: String(format: "%.2f", max(0, r.dcBudget)), unit: "RM") }
             TRow("DC energy into battery") { TValue(value: String(format: "%.1f", r.dcKWh), unit: "kWh") }
             TRow("Total trip energy", last: true) { TValue(value: String(format: "%.1f", r.totalKWh), unit: "kWh") }
@@ -138,11 +138,10 @@ struct TripPage: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 20)
                 if r.homeExceedsBudget {
-                    Label("Home recharge alone (RM \(String(format: "%.2f", r.homeCost))) is more than the petrol budget (RM \(String(format: "%.2f", r.budget))). No DC charging fits; raise the arrival level or shorten the trip.",
-                          systemImage: "exclamationmark.triangle")
-                        .font(.app(size: 13)).foregroundStyle(Theme.rouge)
+                    Text("Short trip: home charging only (\(String(format: "%.1f", r.homeKWh)) kWh). You'd arrive home above \(endSoc)%, so the limit is the home break-even.")
+                        .font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 20).padding(.top, 6)
+                        .padding(.horizontal, 20)
                 } else {
                     Text(String(format: "%.1f kWh for the trip: %.1f from home, %.1f from DC", r.totalKWh, r.homeKWh, r.dcKWh))
                         .font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
