@@ -190,10 +190,10 @@ struct TripPage: View {
                 }
                 .frame(height: h)
                 .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                    let i = Int(min(CGFloat(values.count - 1), max(0, v.location.x / step)))
+                .holdToDrag { x in
+                    let i = Int(min(CGFloat(values.count - 1), max(0, x / step)))
                     distance = Self.barKm[i]
-                })
+                }
             }
             .frame(height: h)
             HStack {
@@ -236,10 +236,10 @@ struct TripPage: View {
                     .padding(.horizontal, 14)
                 }
                 .contentShape(Capsule())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                    let km = Double(v.location.x / g.size.width) * TripKeys.maxKm
+                .holdToDrag { x in
+                    let km = Double(x / g.size.width) * TripKeys.maxKm
                     distance = min(TripKeys.maxKm, max(10, (km / 10).rounded() * 10))
-                })
+                }
             }
             .frame(height: 34)
         }
@@ -349,6 +349,38 @@ struct TripPage: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+// MARK: - Hold to slide
+
+/// Build 312: the graph and the distance slider only follow the finger after a 0.5 s hold (with a tap of
+/// haptics and a slight brighten), so scrolling the page or brushing past them no longer changes the distance.
+private struct HoldToDrag: ViewModifier {
+    let onX: (CGFloat) -> Void
+    @GestureState private var armed = false
+
+    func body(content: Content) -> some View {
+        content
+            .brightness(armed ? 0.08 : 0)
+            .animation(.easeOut(duration: 0.15), value: armed)
+            .gesture(
+                LongPressGesture(minimumDuration: 0.5)
+                    .sequenced(before: DragGesture(minimumDistance: 0))
+                    .updating($armed) { v, state, _ in
+                        if case .second(true, _) = v { state = true }
+                    }
+                    .onChanged { v in
+                        if case .second(true, let drag?) = v { onX(drag.location.x) }
+                    }
+            )
+            .onChange(of: armed) { _, on in
+                if on { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+            }
+    }
+}
+
+extension View {
+    func holdToDrag(_ onX: @escaping (CGFloat) -> Void) -> some View { modifier(HoldToDrag(onX: onX)) }
 }
 
 // MARK: - Settings pages
