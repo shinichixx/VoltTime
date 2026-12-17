@@ -224,7 +224,7 @@ struct TripPage: View {
     private var distanceSection: some View {
         VStack(spacing: 8) {
             HStack {
-                Text("ROUND TRIP").kerning(0.8)
+                Text("TRIP DISTANCE").kerning(0.8)
                 Spacer()
                 Button { showMap = true } label: {
                     Label("Pick on map", systemImage: "map")
@@ -703,7 +703,7 @@ struct TripMapSheet: View {
                 .padding(16)
             }
             .background(TSurface.page.ignoresSafeArea())
-            .navigationTitle("Round trip")
+            .navigationTitle("Trip distance")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
