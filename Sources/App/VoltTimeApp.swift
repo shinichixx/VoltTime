@@ -34,6 +34,7 @@ struct ContentView: View {
     @State private var page = 0
     @State private var pageID: Int? = 0      // the pager's scroll position (kept in step with `page`)
     @StateObject private var fx = PagerFX()
+    @ObservedObject private var hold = HoldLock.shared   // Trip Calculator hold-to-slide stops the pager
 
     /// Page dots centred between the last row of text and the bottom edge of the screen
     /// (35 pt up from the edge: on the iPhone 15 Pro the last line ends 70 pt above it).
@@ -132,6 +133,7 @@ struct ContentView: View {
                     .scrollBounceBehavior(.always)   // the pages' own scroll views keep the app-wide spring
                 }
                 .scrollTargetBehavior(.paging)
+                .scrollDisabled(hold.active)
                 .scrollPosition(id: $pageID)
                 .pagerFX(fx)
                 .scrollIndicators(.hidden)

@@ -42,6 +42,7 @@ struct TripPage: View {
     @AppStorage(TripKeys.endSoc) private var endSoc = 20
     @AppStorage(TripKeys.samples) private var samplesText = "110:140;120:160"
     @State private var showMap = false
+    @ObservedObject private var hold = HoldLock.shared
 
     private static let barKm = Array(stride(from: 100.0, through: TripKeys.maxKm, by: 100))
 
@@ -91,6 +92,7 @@ struct TripPage: View {
                 }
                 .padding(.bottom, 90)
             }
+            .scrollDisabled(hold.active)
             // Rows fade out softly as they scroll up under the switch, instead of a hard cut.
             .mask(
                 VStack(spacing: 0) {
@@ -205,6 +207,21 @@ struct TripPage: View {
             .font(.app(size: 10))
             .foregroundStyle(TeslaDark.rowLabel)
             .padding(.horizontal, 6)
+            if let d = dcLine, d > low, d < top {
+                HStack(spacing: 6) {
+                    Path { p in p.move(to: CGPoint(x: 0, y: 1)); p.addLine(to: CGPoint(x: 16, y: 1)) }
+                        .stroke(Theme.blue, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        .frame(width: 16, height: 2)
+                    Text("DC break-even · \(Int(d.rounded())) Wh/km (long-trip limit)")
+                    Spacer()
+                    RoundedRectangle(cornerRadius: 1).fill(Color.white).frame(width: 8, height: 8)
+                    Text("Your trip")
+                }
+                .font(.app(size: 11))
+                .foregroundStyle(TeslaDark.rowLabel)
+                .padding(.horizontal, 20)
+                .padding(.top, 6)
+            }
         }
     }
 
@@ -324,7 +341,7 @@ struct TripPage: View {
             link("Petrol car", icon: "fuelpump", "\(Fmt.rm(parseNumber(petrolPrice) ?? 0).replacingOccurrences(of: " ", with: ""))/L · \(Self.num(petrolKmL)) km/L") {
                 TripPetrolPage()
             }
-            link("EV charging", icon: "ev.charger", "RM\(homeRate) / RM\(dcRate) · \(Int(homeEff))% / \(Int(dcEff))%") {
+            link("EV charging", icon: "bolt.car", "RM\(homeRate) / RM\(dcRate) · \(Int(homeEff))% / \(Int(dcEff))%") {
                 TripChargingPage()
             }
             link("Battery", icon: "battery.100percent", String(format: "%.1f kWh · arrive %d%%", usable, endSoc)) {
@@ -353,8 +370,16 @@ struct TripPage: View {
 
 // MARK: - Hold to slide
 
+/// While a hold-to-slide is active, the pager and the page's own scroll view stand still (build 313).
+final class HoldLock: ObservableObject {
+    static let shared = HoldLock()
+    @Published var active = false
+}
+
 /// Build 312: the graph and the distance slider only follow the finger after a 0.5 s hold (with a tap of
 /// haptics and a slight brighten), so scrolling the page or brushing past them no longer changes the distance.
+/// Build 313: attached as a simultaneous gesture, so a normal swipe there still changes tab (the long press
+/// fails as soon as the finger moves); once armed, HoldLock stops the pager and the page from moving.
 private struct HoldToDrag: ViewModifier {
     let onX: (CGFloat) -> Void
     @GestureState private var armed = false
@@ -363,7 +388,7 @@ private struct HoldToDrag: ViewModifier {
         content
             .brightness(armed ? 0.08 : 0)
             .animation(.easeOut(duration: 0.15), value: armed)
-            .gesture(
+            .simultaneousGesture(
                 LongPressGesture(minimumDuration: 0.5)
                     .sequenced(before: DragGesture(minimumDistance: 0))
                     .updating($armed) { v, state, _ in
@@ -374,6 +399,7 @@ private struct HoldToDrag: ViewModifier {
                     }
             )
             .onChange(of: armed) { _, on in
+                HoldLock.shared.active = on
                 if on { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
             }
     }
