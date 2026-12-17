@@ -80,5 +80,28 @@ check("bill under threshold", String(format: "%.2f %.2f %.2f %.2f", low.afa, low
 check("general march", String(format: "%.2f", Bill.general(kWh: 656, export: 656, afaSen: -2.15, threshold: 600).total), "2.44")
 check("general january", String(format: "%.2f", Bill.general(kWh: 608, export: 608, afaSen: -4.99, threshold: 600).total), "-15.75")
 
+
+// Trip calculator: example from the formula check (530 km, RM1.99/L, 11 km/L, 79 kWh, RM0.55 home, RM0.99 DC, 92%, arrive 20%)
+let tripIn = TripMath.Inputs(distanceKm: 530, petrolPrice: 1.99, petrolKmPerL: 11, batteryKWh: 79, homeRate: 0.55, dcRate: 0.99,
+                             homeEff: 0.92, dcEff: 0.92, endSoc: 0.20, samples: [(110, 140), (120, 160)])
+if let t = TripMath.calculate(tripIn) {
+    check("trip budget", String(format: "%.2f", t.budget), "95.88")
+    check("trip home cost", String(format: "%.2f", t.homeCost), "37.78")
+    check("trip dc kWh", String(format: "%.1f", t.dcKWh), "54.0")
+    check("trip max Wh/km", String(format: "%.0f", t.maxWhPerKm), "221")
+    check("trip max speed", String(format: "%.0f", t.maxSpeed ?? -1), "146")
+} else { check("trip", "nil", "result") }
+check("trip single rate", String(format: "%.0f", TripMath.singleRateWhPerKm(petrolPrice: 1.99, petrolKmPerL: 11, rate: 0.55, eff: 0.92) ?? -1), "303")
+var tripShort = tripIn; tripShort.distanceKm = 100
+check("trip home only", "\(TripMath.calculate(tripShort)?.homeOnly ?? false)", "true")
+check("trip short Wh/km", String(format: "%.0f", TripMath.calculate(tripShort)?.maxWhPerKm ?? -1), "303")
+var tripLong = tripIn; tripLong.distanceKm = 1000
+check("trip long Wh/km", String(format: "%.0f", TripMath.calculate(tripLong)?.maxWhPerKm ?? -1), "196")
+var tripFlat = tripIn; tripFlat.samples = [(110, 140), (120, 140)]
+check("trip speed hidden", "\(TripMath.calculate(tripFlat)?.maxSpeed == nil)", "true")
+// Six samples on the same curve give the same answer as the two
+var tripSix = tripIn; tripSix.samples = [(60, 66.08), (80, 90.43), (90, 105.22), (100, 121.74), (110, 140), (120, 160)]
+check("trip fit six", String(format: "%.0f", TripMath.calculate(tripSix)?.maxSpeed ?? -1), "146")
+
 if failures > 0 { print("\(failures) check(s) failed"); exit(1) }
 print("All checks passed")

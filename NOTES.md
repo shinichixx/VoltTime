@@ -3,6 +3,7 @@
 Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the only compiler. Full user-facing docs: `docs/TESLAR.md` (shown in-app, updated every build). History: `CHANGELOG.md`.
 
 ## Architecture
+- Every swipe page (My Car, My Home, Simulation, Trip Calculator) uses the same title/subtitle block (`PageTitle` size/kerning/top, subtitle 15 pt at 54 pt, left at 7% + inset), and scrolled rows fade out under the top instead of a hard cut. New pages must copy this.
 - Sources/App: pages + models (CarModel = Tessie/car, HomeModel/HALive/ImpactData = Home Assistant, Backup.swift = backup/snapshots). Sources/Core: charge maths.
 - Services: Tessie (car), Home Assistant (HTTP + WebSocket, home Wi-Fi first via HARoute, Tailscale away), Tesla Fleet (Supercharger meter), Open Charge Map (chargers; one shared request in `OpenChargeMap`), Open-Meteo (elevation).
 - File pickers: copy-mode UIDocumentPickerViewController via FilePicker.swift only.
@@ -38,3 +39,12 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 ## Build 310
 - Grid current card: label under the bar now reads "N% of Main DB fuse limit" (was "N% of Main DB") to make clear the percentage is against the main fuse rating (GridLimit.mainDB).
 - Text-only change in GridCurrent.swift; no data or backup format impact.
+
+## Build 311: Trip Calculator (4th page, after Simulation; design "E", Tesla Energy style)
+- `TripPage.swift` (pager id 3, 4 page dots), maths in `TripMath` (Core/ChargeMath.swift, checked in Tools/SelfCheck). Mockups: mockups/trip_calculator_E_v2.png (picked) and earlier A-F.
+- Question: how fast can the Tesla go on a round trip and still cost no more than the Civic's petrol (max Wh/km and cruising speed).
+- Maths (Ridhuan's formula, verified): budget = km / km-per-L x price; home recharge (leave 100%, arrive SoC_end, back to 100%) paid first; the rest buys DC energy; w_max = kWh x 1000 / km. Short trips (home recharge costs more than the petrol): energy = budget / home rate x home eff, so w_max = home break-even (flat up to ~210 km with defaults), then falls towards the DC break-even. Separate home and DC efficiencies.
+- Speed: least-squares fit Wh/km = a + b x speed^2 over up to 10 samples (Energy consumption page, `trip.samples`); hidden if fewer than 2 usable samples, b <= 0, or w_max <= a.
+- UI: title/subtitle/switch copied from Simulation (PageTitle, left), rows fade under the switch when scrolled. Consumption / Speed switch, big number, edge-to-edge bars for 100-1500 km (tap/drag picks a distance), blue drag slider 10-1500 km, "Pick on map" (start = Tessie home zone else car; tap or search destination; Apple Maps driving distance x 2), Cost Comparison thin bars, Settings rows -> Petrol car / EV charging / Battery / Energy consumption pages.
+- Defaults: RM1.99/L, 11 km/L (slider 8-20), home RM0.55, DC RM0.99, home eff 90% (85-95), DC 95% (90-100), arrive 20%. Usable battery = Tessie capacity (80.4 fallback) x 95.5%.
+- Settings use the `trip.` prefix (in backups). Untested on device; not compiled before merge (CI only builds main).

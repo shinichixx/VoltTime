@@ -19,7 +19,7 @@ enum AppData {
     static var energy: URL { support.appendingPathComponent("energy.plist") }
 
     /// Settings that go into a backup (the Home Assistant token stays in the Keychain, never in a file).
-    private static let settingPrefixes = ["tariff.", "home.", "sim.", "pub.", "energy.period", "impact.period", "backupReminder", "car.", "profile.", "gridPeaks.", HARoute.autoKey]
+    private static let settingPrefixes = ["tariff.", "home.", "sim.", "pub.", "trip.", "energy.period", "impact.period", "backupReminder", "car.", "profile.", "gridPeaks.", HARoute.autoKey]
     /// Never written to a backup file: identifies the car or where you live (VIN, home gate zone, Home Assistant addresses).
     private static let privateKeys: Set<String> = [TessieClient.vinKey, "car.homeZoneSaved", HAClient.urlKey, HARoute.homeKey]
 
