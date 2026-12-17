@@ -188,6 +188,15 @@ struct TripPage: View {
                             p.addLine(to: CGPoint(x: g.size.width, y: h - y(d)))
                         }
                         .stroke(Theme.blue, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        // Label just under the line, over the bars: dark halo to read over them, blue glow to stand out.
+                        Text("DC break-even · \(Int(d.rounded())) Wh/km")
+                            .font(.app(size: 11, weight: .medium))
+                            .foregroundStyle(Color(red: 0.62, green: 0.74, blue: 1))
+                            .chartLabelGlow()
+                            .shadow(color: Theme.blue.opacity(0.9), radius: 6)
+                            .fixedSize()
+                            .position(x: g.size.width - 90, y: h - y(d) + 12)
+                            .allowsHitTesting(false)
                     }
                 }
                 .frame(height: h)
@@ -207,21 +216,6 @@ struct TripPage: View {
             .font(.app(size: 10))
             .foregroundStyle(TeslaDark.rowLabel)
             .padding(.horizontal, 6)
-            if let d = dcLine, d > low, d < top {
-                HStack(spacing: 6) {
-                    Path { p in p.move(to: CGPoint(x: 0, y: 1)); p.addLine(to: CGPoint(x: 16, y: 1)) }
-                        .stroke(Theme.blue, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                        .frame(width: 16, height: 2)
-                    Text("DC break-even · \(Int(d.rounded())) Wh/km (long-trip limit)")
-                    Spacer()
-                    RoundedRectangle(cornerRadius: 1).fill(Color.white).frame(width: 8, height: 8)
-                    Text("Your trip")
-                }
-                .font(.app(size: 11))
-                .foregroundStyle(TeslaDark.rowLabel)
-                .padding(.horizontal, 20)
-                .padding(.top, 6)
-            }
         }
     }
 
