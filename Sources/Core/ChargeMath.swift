@@ -268,57 +268,70 @@ enum TripMath {
         var distanceKm: Double        // round trip
         var petrolPrice: Double       // RM/L
         var petrolKmPerL: Double
-        var batteryKWh: Double
+        var batteryKWh: Double        // usable
         var homeRate: Double          // RM/kWh
         var dcRate: Double            // RM/kWh
         var homeEff: Double           // 0...1, home AC charging
         var dcEff: Double             // 0...1, DC fast charging
         var endSoc: Double            // 0...1 on arrival home (start 100%, recharged to 100% at home)
-        var v1: Double?, w1: Double?, v2: Double?, w2: Double?
+        var samples: [(speed: Double, whPerKm: Double)] = []
     }
 
     struct Result {
         var budget: Double            // RM the petrol car would spend
+        var litres: Double
         var homeKWh: Double           // into the battery at home
         var homeCost: Double
-        var dcBudget: Double          // RM left for DC (can be <= 0)
         var dcKWh: Double             // into the battery from DC
+        var dcCost: Double
         var totalKWh: Double
         var maxWhPerKm: Double
-        var homeExceedsBudget: Bool
-        var maxSpeed: Double?         // nil when the two reference points can't give one
+        var homeOnly: Bool            // short trip: the whole budget goes to home charging
+        var maxSpeed: Double?         // nil when the samples can't give one
     }
 
     /// nil when a needed input is missing or not sensible.
     static func calculate(_ i: Inputs) -> Result? {
         guard i.distanceKm > 0, i.petrolPrice > 0, i.petrolKmPerL > 0, i.batteryKWh > 0,
               i.homeRate > 0, i.dcRate > 0, i.homeEff > 0, i.homeEff <= 1, i.dcEff > 0, i.dcEff <= 1,
-              i.endSoc >= 0, i.endSoc <= 1 else { return nil }
-        let budget = i.distanceKm / i.petrolKmPerL * i.petrolPrice
-        // Short trip: if recharging all the way from SoC_end costs more than the petrol, the budget only buys
-        // budget / rate x eff at home (you'd arrive above SoC_end). Max Wh/km is then the home break-even.
+              i.endSoc >= 0, i.endSoc < 1 else { return nil }
+        let litres = i.distanceKm / i.petrolKmPerL
+        let budget = litres * i.petrolPrice
+        // Home recharge (SoC_end back to 100%) is paid first. On a short trip it costs more than the petrol,
+        // so the budget only buys budget / rate x eff at home (you arrive above SoC_end): max Wh/km is then
+        // the home break-even. Whatever is left after a full home recharge buys DC energy.
         let fullHomeKWh = i.batteryKWh * (1 - i.endSoc)
         let fullHomeCost = fullHomeKWh / i.homeEff * i.homeRate
-        let homeKWh = fullHomeCost > budget ? budget / i.homeRate * i.homeEff : fullHomeKWh
+        let homeOnly = fullHomeCost >= budget
+        let homeKWh = homeOnly ? budget / i.homeRate * i.homeEff : fullHomeKWh
         let homeCost = min(fullHomeCost, budget)
-        let dcBudget = budget - fullHomeCost
-        let dcKWh = dcBudget > 0 ? dcBudget / i.dcRate * i.dcEff : 0
+        let dcCost = max(0, budget - fullHomeCost)
+        let dcKWh = dcCost / i.dcRate * i.dcEff
         let total = homeKWh + dcKWh
         let w = total * 1000 / i.distanceKm
-        return Result(budget: budget, homeKWh: homeKWh, homeCost: homeCost, dcBudget: dcBudget, dcKWh: dcKWh,
-                      totalKWh: total, maxWhPerKm: w, homeExceedsBudget: dcBudget <= 0,
-                      maxSpeed: speed(forWhPerKm: w, i))
+        let speed = fit(i.samples).flatMap { speed(forWhPerKm: w, a: $0.a, b: $0.b) }
+        return Result(budget: budget, litres: litres, homeKWh: homeKWh, homeCost: homeCost, dcKWh: dcKWh, dcCost: dcCost,
+                      totalKWh: total, maxWhPerKm: w, homeOnly: homeOnly, maxSpeed: speed)
     }
 
-    /// Consumption modelled as w = a + b * v^2 through the two reference points.
-    /// Hidden (nil) when b <= 0, the speeds are not two different positive numbers, or w is not above a.
-    static func speed(forWhPerKm w: Double, _ i: Inputs) -> Double? {
-        guard let v1 = i.v1, let w1 = i.w1, let v2 = i.v2, let w2 = i.w2,
-              v1 > 0, v2 > 0, v1 != v2, w1 > 0, w2 > 0 else { return nil }
-        let b = (w2 - w1) / (v2 * v2 - v1 * v1)
+    /// Least-squares fit of w = a + b * v^2 through the samples (needs two different speeds; b must come out > 0).
+    static func fit(_ samples: [(speed: Double, whPerKm: Double)]) -> (a: Double, b: Double)? {
+        let s = samples.filter { $0.speed > 0 && $0.whPerKm > 0 }
+        guard s.count >= 2 else { return nil }
+        let x = s.map { $0.speed * $0.speed }, y = s.map { $0.whPerKm }
+        let n = Double(s.count)
+        let mx = x.reduce(0, +) / n, my = y.reduce(0, +) / n
+        let sxx = x.reduce(0) { $0 + ($1 - mx) * ($1 - mx) }
+        guard sxx > 0 else { return nil }
+        let sxy = zip(x, y).reduce(0) { $0 + ($1.0 - mx) * ($1.1 - my) }
+        let b = sxy / sxx
         guard b > 0 else { return nil }
-        let a = w1 - b * v1 * v1
-        guard w > a else { return nil }
+        return (my - b * mx, b)
+    }
+
+    /// Cruising speed at which the curve reaches w. nil when w is not above the curve's base a.
+    static func speed(forWhPerKm w: Double, a: Double, b: Double) -> Double? {
+        guard b > 0, w > a else { return nil }
         return ((w - a) / b).squareRoot()
     }
 

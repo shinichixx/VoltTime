@@ -39,10 +39,11 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Grid current card: label under the bar now reads "N% of Main DB fuse limit" (was "N% of Main DB") to make clear the percentage is against the main fuse rating (GridLimit.mainDB).
 - Text-only change in GridCurrent.swift; no data or backup format impact.
 
-## Build 311: Trip Calculator (4th page, after Simulation)
-- New `TripPage.swift` (pager id 3, 4 page dots) with maths in `TripMath` (Core/ChargeMath.swift, checked in Tools/SelfCheck).
-- Question it answers: how fast can the Tesla go on a trip and still cost no more than the Civic's petrol (max Wh/km, to compare with the old car).
-- Formula from Ridhuan, verified: budget = D / km-per-L x price; home recharge (start 100%, arrive at SoC_end, recharge to 100%) is paid first; the rest buys DC energy; w_max = total kWh x 1000 / D; speed from w = a + b v^2 through two reference points. Example (530 km, RM1.99/L, 11 km/L, 79 kWh, RM0.55 home, RM0.99 DC, 92%, 20%) gives 221 Wh/km and 146 km/h.
-- Differences from the original: separate home AC and DC efficiencies (both default 92% so the example matches); speed hidden when b <= 0, speeds equal, or w_max <= a. Short trips: when recharging from SoC_end costs more than the petrol budget, the energy is budget / home rate x home eff (arrive above SoC_end), so w_max is the home break-even (~303 Wh/km in the example) instead of an impossible "burn 63 kWh" figure. So w_max is flat for short trips, then falls with distance towards the DC break-even (~168 Wh/km).
-- "Single rate" toggle: w = (price / km-per-L) / (rate / 1000) x efficiency, for home or DC rate (about 303 Wh/km for the example at RM0.55).
-- Settings use the `trip.` prefix (in backups). Untested on device; layout copied from Simulation and Public charging.
+## Build 311: Trip Calculator (4th page, after Simulation; design "E", Tesla Energy style)
+- `TripPage.swift` (pager id 3, 4 page dots), maths in `TripMath` (Core/ChargeMath.swift, checked in Tools/SelfCheck). Mockups: mockups/trip_calculator_E_v2.png (picked) and earlier A-F.
+- Question: how fast can the Tesla go on a round trip and still cost no more than the Civic's petrol (max Wh/km and cruising speed).
+- Maths (Ridhuan's formula, verified): budget = km / km-per-L x price; home recharge (leave 100%, arrive SoC_end, back to 100%) paid first; the rest buys DC energy; w_max = kWh x 1000 / km. Short trips (home recharge costs more than the petrol): energy = budget / home rate x home eff, so w_max = home break-even (flat up to ~210 km with defaults), then falls towards the DC break-even. Separate home and DC efficiencies.
+- Speed: least-squares fit Wh/km = a + b x speed^2 over up to 10 samples (Energy consumption page, `trip.samples`); hidden if fewer than 2 usable samples, b <= 0, or w_max <= a.
+- UI: Consumption / Speed pill, big number, edge-to-edge bars for 100-1500 km (tap/drag picks a distance), blue drag slider 10-1500 km, "Pick on map" (start = Tessie home zone else car; tap or search destination; Apple Maps driving distance x 2), Cost Comparison thin bars, Settings rows -> Petrol car / EV Charging / Battery / Energy consumption pages.
+- Defaults: RM1.99/L, 11 km/L (slider 8-20), home RM0.55, DC RM0.99, home eff 90% (85-95), DC 95% (90-100), arrive 20%. Usable battery = Tessie capacity (80.4 fallback) x 95.5%.
+- Settings use the `trip.` prefix (in backups). Untested on device; not compiled before merge (CI only builds main).
