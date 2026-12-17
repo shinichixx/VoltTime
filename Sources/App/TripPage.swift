@@ -190,10 +190,10 @@ struct TripPage: View {
                 }
                 .frame(height: h)
                 .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                    let i = Int(min(CGFloat(values.count - 1), max(0, v.location.x / step)))
+                .holdToDrag { x in
+                    let i = Int(min(CGFloat(values.count - 1), max(0, x / step)))
                     distance = Self.barKm[i]
-                })
+                }
             }
             .frame(height: h)
             HStack {
@@ -236,10 +236,10 @@ struct TripPage: View {
                     .padding(.horizontal, 14)
                 }
                 .contentShape(Capsule())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                    let km = Double(v.location.x / g.size.width) * TripKeys.maxKm
+                .holdToDrag { x in
+                    let km = Double(x / g.size.width) * TripKeys.maxKm
                     distance = min(TripKeys.maxKm, max(10, (km / 10).rounded() * 10))
-                })
+                }
             }
             .frame(height: 34)
         }
@@ -321,16 +321,16 @@ struct TripPage: View {
         let n = TripKeys.samples(samplesText).count
         return VStack(spacing: 0) {
             TCaption(text: "Settings")
-            link("Petrol car", "\(Fmt.rm(parseNumber(petrolPrice) ?? 0).replacingOccurrences(of: " ", with: ""))/L · \(Self.num(petrolKmL)) km/L") {
+            link("Petrol car", icon: "fuelpump", "\(Fmt.rm(parseNumber(petrolPrice) ?? 0).replacingOccurrences(of: " ", with: ""))/L · \(Self.num(petrolKmL)) km/L") {
                 TripPetrolPage()
             }
-            link("EV charging", "RM\(homeRate) / RM\(dcRate) · \(Int(homeEff))% / \(Int(dcEff))%") {
+            link("EV charging", icon: "ev.charger", "RM\(homeRate) / RM\(dcRate) · \(Int(homeEff))% / \(Int(dcEff))%") {
                 TripChargingPage()
             }
-            link("Battery", String(format: "%.1f kWh · arrive %d%%", usable, endSoc)) {
+            link("Battery", icon: "battery.100percent", String(format: "%.1f kWh · arrive %d%%", usable, endSoc)) {
                 TripBatteryPage(capacity: capacity, fromTessie: car.health.capacityKWh != nil)
             }
-            link("Energy consumption", n == 1 ? "1 sample" : "\(n) samples", last: true) {
+            link("Energy consumption", icon: "gauge.with.dots.needle.67percent", n == 1 ? "1 sample" : "\(n) samples", last: true) {
                 TripSamplesPage(limitWhPerKm: TripMath.calculate(inputs(distance))?.maxWhPerKm)
             }
         }
@@ -338,9 +338,9 @@ struct TripPage: View {
 
     static func num(_ v: Double) -> String { v == v.rounded() ? "\(Int(v))" : String(format: "%.1f", v) }
 
-    private func link<D: View>(_ title: String, _ value: String, last: Bool = false, @ViewBuilder _ dest: @escaping () -> D) -> some View {
+    private func link<D: View>(_ title: String, icon: String, _ value: String, last: Bool = false, @ViewBuilder _ dest: @escaping () -> D) -> some View {
         NavigationLink { dest() } label: {
-            TRow(title, last: last) {
+            TRow(title, icon: icon, last: last) {
                 HStack(spacing: 8) {
                     Text(value).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
                     Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(TeslaDark.dim)
@@ -349,6 +349,38 @@ struct TripPage: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+// MARK: - Hold to slide
+
+/// Build 312: the graph and the distance slider only follow the finger after a 0.5 s hold (with a tap of
+/// haptics and a slight brighten), so scrolling the page or brushing past them no longer changes the distance.
+private struct HoldToDrag: ViewModifier {
+    let onX: (CGFloat) -> Void
+    @GestureState private var armed = false
+
+    func body(content: Content) -> some View {
+        content
+            .brightness(armed ? 0.08 : 0)
+            .animation(.easeOut(duration: 0.15), value: armed)
+            .gesture(
+                LongPressGesture(minimumDuration: 0.5)
+                    .sequenced(before: DragGesture(minimumDistance: 0))
+                    .updating($armed) { v, state, _ in
+                        if case .second(true, _) = v { state = true }
+                    }
+                    .onChanged { v in
+                        if case .second(true, let drag?) = v { onX(drag.location.x) }
+                    }
+            )
+            .onChange(of: armed) { _, on in
+                if on { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+            }
+    }
+}
+
+extension View {
+    func holdToDrag(_ onX: @escaping (CGFloat) -> Void) -> some View { modifier(HoldToDrag(onX: onX)) }
 }
 
 // MARK: - Settings pages
