@@ -7,13 +7,14 @@ This document is updated with every build. Repo: `shinichixx/VoltTime` (bundle a
 
 ## 1. About Teslar
 
-An iPhone app for the Tesla Model 3 "Ultra Rouge" and the home in Kuantan, styled like the Tesla app. Three pages, swiped left and right:
+An iPhone app for the Tesla Model 3 "Ultra Rouge" and the home in Kuantan, styled like the Tesla app. Four pages, swiped left and right:
 
 | Page | What it shows |
 |---|---|
 | **My Car** (opens first) | The car from Tessie: battery, charging, controls, climate, tyres, security, location, battery health, charging history and cost |
 | **My Home** ("Home IM2 Kuantan") | Live house photo with solar / home / grid / vehicle power flow, weather sky, Energy, Impact and Settings (rate plan, vehicle charging modes, bill calibration) |
 | **Simulation** | What-if calculators for home and public charging; nothing is sent anywhere |
+| **Trip Calculator** | How fast you can drive on a trip (max Wh/km and cruising speed) and still spend no more than the petrol car's fuel. Home recharge is paid first, the rest of the budget buys DC energy; separate home and DC efficiencies; a single-rate break-even mode |
 
 The ☰ Menu (on My Car and My Home) holds My Products, **Connection**, Notifications, **Backup** and **Documentation** (this text).
 

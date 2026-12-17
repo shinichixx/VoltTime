@@ -260,3 +260,67 @@ struct Bill {
         return month(peak: 0, off: kWh, export: export, afaSen: afaSen, threshold: threshold, rates: g, floor: false)
     }
 }
+
+// MARK: - Trip calculator (how fast can the Tesla go and still match the petrol car's fuel bill)
+
+enum TripMath {
+    struct Inputs {
+        var distanceKm: Double        // round trip
+        var petrolPrice: Double       // RM/L
+        var petrolKmPerL: Double
+        var batteryKWh: Double
+        var homeRate: Double          // RM/kWh
+        var dcRate: Double            // RM/kWh
+        var homeEff: Double           // 0...1, home AC charging
+        var dcEff: Double             // 0...1, DC fast charging
+        var endSoc: Double            // 0...1 on arrival home (start 100%, recharged to 100% at home)
+        var v1: Double?, w1: Double?, v2: Double?, w2: Double?
+    }
+
+    struct Result {
+        var budget: Double            // RM the petrol car would spend
+        var homeKWh: Double           // into the battery at home
+        var homeCost: Double
+        var dcBudget: Double          // RM left for DC (can be <= 0)
+        var dcKWh: Double             // into the battery from DC
+        var totalKWh: Double
+        var maxWhPerKm: Double
+        var homeExceedsBudget: Bool
+        var maxSpeed: Double?         // nil when the two reference points can't give one
+    }
+
+    /// nil when a needed input is missing or not sensible.
+    static func calculate(_ i: Inputs) -> Result? {
+        guard i.distanceKm > 0, i.petrolPrice > 0, i.petrolKmPerL > 0, i.batteryKWh > 0,
+              i.homeRate > 0, i.dcRate > 0, i.homeEff > 0, i.homeEff <= 1, i.dcEff > 0, i.dcEff <= 1,
+              i.endSoc >= 0, i.endSoc <= 1 else { return nil }
+        let budget = i.distanceKm / i.petrolKmPerL * i.petrolPrice
+        let homeKWh = i.batteryKWh * (1 - i.endSoc)
+        let homeCost = homeKWh / i.homeEff * i.homeRate
+        let dcBudget = budget - homeCost
+        let dcKWh = dcBudget > 0 ? dcBudget / i.dcRate * i.dcEff : 0
+        let total = homeKWh + dcKWh
+        let w = total * 1000 / i.distanceKm
+        return Result(budget: budget, homeKWh: homeKWh, homeCost: homeCost, dcBudget: dcBudget, dcKWh: dcKWh,
+                      totalKWh: total, maxWhPerKm: w, homeExceedsBudget: dcBudget <= 0,
+                      maxSpeed: speed(forWhPerKm: w, i))
+    }
+
+    /// Consumption modelled as w = a + b * v^2 through the two reference points.
+    /// Hidden (nil) when b <= 0, the speeds are not two different positive numbers, or w is not above a.
+    static func speed(forWhPerKm w: Double, _ i: Inputs) -> Double? {
+        guard let v1 = i.v1, let w1 = i.w1, let v2 = i.v2, let w2 = i.w2,
+              v1 > 0, v2 > 0, v1 != v2, w1 > 0, w2 > 0 else { return nil }
+        let b = (w2 - w1) / (v2 * v2 - v1 * v1)
+        guard b > 0 else { return nil }
+        let a = w1 - b * v1 * v1
+        guard w > a else { return nil }
+        return ((w - a) / b).squareRoot()
+    }
+
+    /// Quick break-even at one charging rate, ignoring trip length: battery Wh/km at which the Tesla costs the same per km as petrol.
+    static func singleRateWhPerKm(petrolPrice: Double, petrolKmPerL: Double, rate: Double, eff: Double) -> Double? {
+        guard petrolPrice > 0, petrolKmPerL > 0, rate > 0, eff > 0, eff <= 1 else { return nil }
+        return (petrolPrice / petrolKmPerL) / (rate / 1000) * eff
+    }
+}

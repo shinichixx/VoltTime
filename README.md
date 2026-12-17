@@ -6,7 +6,7 @@ iPhone app for Ultra Rouge (Tesla Model 3 LR RWD) charging, built from
 [tesla-home-charge-planner](https://github.com/shinichixx/tesla-home-charge-planner) and
 [Tesla-M3-Charger-Calculator](https://github.com/shinichixx/Tesla-M3-Charger-Calculator).
 
-Dark, Tesla-app style. Three pages, swiped left and right (no tab bar):
+Dark, Tesla-app style. Four pages, swiped left and right (no tab bar):
 
 Power saving (build 253): Home Assistant values come over one live link (websocket `subscribe_entities`, closed
 after a minute unused and in the background), falling back to plain requests only when it is down; one refresh

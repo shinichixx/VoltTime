@@ -23,7 +23,7 @@ struct VoltTimeApp: App {
     }
 }
 
-/// Three pages, swiped left and right: My Car (opens first), My Home and Simulation.
+/// Four pages, swiped left and right: My Car (opens first), My Home, Simulation and Trip Calculator.
 struct ContentView: View {
     @Environment(\.scenePhase) private var phase
     @StateObject private var home = HomeModel()
@@ -42,7 +42,7 @@ struct ContentView: View {
             Spacer()
             // 16.5 pt centre to centre, like the iOS page dots (7.5 dot + 2×4 tap padding + 1).
             HStack(spacing: 1) {
-                ForEach(0..<3, id: \.self) { i in
+                ForEach(0..<4, id: \.self) { i in
                     Circle()
                         .fill(page == i ? Color.white : Color(white: 0.6))
                         .frame(width: 7.5, height: 7.5)
@@ -124,6 +124,9 @@ struct ContentView: View {
                         SimulationPage(home: home)
                             .pagerPage(top: top)
                             .id(2)
+                        TripPage()
+                            .pagerPage(top: top)
+                            .id(3)
                     }
                     .scrollTargetLayout()
                     .scrollBounceBehavior(.always)   // the pages' own scroll views keep the app-wide spring
