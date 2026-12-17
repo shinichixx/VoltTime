@@ -614,32 +614,51 @@ struct TripSamplesPage: View {
     }
 }
 
-// MARK: - Pick on map
+// MARK: - Pick on map (multi-stop, build 314)
 
-/// Start = home (Tessie's home zone, else the car); tap the map or search for the destination.
-/// Driving distance from Apple Maps, doubled for the round trip.
+/// Start = home (Tessie's home zone, else the car). Add up to 10 stops by tapping the map or searching;
+/// each leg's driving distance comes from Apple Maps, in the order the stops were added, plus the way back
+/// home (switch, on by default). The total becomes the trip distance.
 struct TripMapSheet: View {
     let start: CLLocationCoordinate2D?
     let onUse: (Double) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var position: MapCameraPosition = .automatic
-    @State private var end: CLLocationCoordinate2D?
-    @State private var endName = ""
-    @State private var route: MKRoute?
+    @State private var stops: [Stop] = []
+    @State private var legs: [UUID: MKRoute] = [:]      // keyed by the stop the leg ends at; `homeLeg` for the way back
+    @State private var backHome: MKRoute?
+    @State private var returnHome = true
     @State private var query = ""
     @State private var results: [MKMapItem] = []
-    @State private var busy = false
+    @State private var busy = 0
 
-    private var oneWayKm: Double? { route.map { $0.distance / 1000 } }
+    struct Stop: Identifiable, Equatable {
+        let id = UUID()
+        var name: String
+        var lat: Double, lon: Double
+        var coord: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
+    }
+
+    private static let maxStops = 10
+
+    /// Legs in order: home -> 1 -> 2 ... (and back home). nil while any leg is still missing.
+    private var totalKm: Double? {
+        guard !stops.isEmpty else { return nil }
+        var m = 0.0
+        for s in stops { guard let r = legs[s.id] else { return nil }; m += r.distance }
+        if returnHome { guard let b = backHome else { return nil }; m += b.distance }
+        return m / 1000
+    }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(TeslaDark.rowLabel)
-                    TextField("Search destination", text: $query)
+                    TextField(stops.count < Self.maxStops ? "Search a stop, or tap the map" : "10 stops is the limit", text: $query)
                         .submitLabel(.search)
                         .onSubmit { Task { await search() } }
+                        .disabled(stops.count >= Self.maxStops)
                 }
                 .font(.app(size: 15))
                 .padding(10)
@@ -649,8 +668,8 @@ struct TripMapSheet: View {
                 if !results.isEmpty {
                     List(results, id: \.self) { item in
                         Button {
-                            pick(item.placemark.coordinate, name: item.name ?? query)
-                            results = []
+                            add(item.placemark.coordinate, name: item.name ?? query)
+                            results = []; query = ""
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.name ?? "").foregroundStyle(.white)
@@ -664,42 +683,75 @@ struct TripMapSheet: View {
 
                 MapReader { proxy in
                     Map(position: $position) {
-                        if let start { Marker("Home", coordinate: start).tint(.green) }
-                        if let end { Marker(endName.isEmpty ? "Destination" : endName, coordinate: end).tint(.red) }
-                        if let route { MapPolyline(route).stroke(Theme.blue, lineWidth: 5) }
-                    }
-                    .onTapGesture { p in
-                        if let c = proxy.convert(p, from: .local) { pick(c, name: "") }
-                    }
-                }
-
-                VStack(spacing: 10) {
-                    HStack {
-                        Text("Driving distance").foregroundStyle(.white)
-                        Spacer()
-                        if busy { ProgressView() }
-                        else if let km = oneWayKm {
-                            Text("\(Int(km.rounded())) km × 2 = ").foregroundStyle(TeslaDark.rowLabel)
-                            + Text("\(Int((km * 2).rounded())) km").foregroundStyle(.white).bold()
-                        } else {
-                            Text(start == nil ? "Home location not known yet" : "Tap the map or search")
-                                .foregroundStyle(TeslaDark.rowLabel)
+                        if let start { Marker("Home", systemImage: "house.fill", coordinate: start).tint(.green) }
+                        ForEach(Array(stops.enumerated()), id: \.element.id) { i, s in
+                            Marker(s.name, monogram: Text("\(i + 1)"), coordinate: s.coord).tint(.orange)
+                        }
+                        ForEach(stops) { s in
+                            if let r = legs[s.id] { MapPolyline(r).stroke(Theme.blue, lineWidth: 5) }
+                        }
+                        if returnHome, let b = backHome {
+                            MapPolyline(b).stroke(Theme.blue.opacity(0.6), style: StrokeStyle(lineWidth: 4, dash: [2, 8]))
                         }
                     }
-                    .font(.app(size: 15))
-                    Button {
-                        if let km = oneWayKm { onUse(km * 2); dismiss() }
-                    } label: {
-                        Text(oneWayKm.map { "Use \(Int(($0 * 2).rounded())) km" } ?? "Use distance")
-                            .font(.app(size: 15, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(oneWayKm == nil ? TSurface.field : Theme.blue))
-                            .foregroundStyle(.white)
+                    .onTapGesture { p in
+                        if stops.count < Self.maxStops, let c = proxy.convert(p, from: .local) {
+                            add(c, name: "")
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .disabled(oneWayKm == nil)
                 }
+                .frame(minHeight: 260)
+
+                ScrollView {
+                    VStack(spacing: 0) {
+                        stopRow(icon: AnyView(dot(.green, Image(systemName: "house.fill"))), name: "Home",
+                                value: start == nil ? "location not known yet" : "start", remove: nil)
+                        ForEach(Array(stops.enumerated()), id: \.element.id) { i, s in
+                            stopRow(icon: AnyView(dot(.orange, Text("\(i + 1)"))), name: s.name,
+                                    value: legs[s.id].map { "+\(Int(($0.distance / 1000).rounded())) km" } ?? "…",
+                                    remove: { remove(s) })
+                        }
+                        HStack {
+                            Text("Return home").foregroundStyle(.white)
+                            Spacer()
+                            if returnHome, let b = backHome {
+                                Text("+\(Int((b.distance / 1000).rounded())) km").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+                            }
+                            Toggle("", isOn: $returnHome).labelsHidden()
+                        }
+                        .font(.app(size: 15))
+                        .padding(.vertical, 8)
+                        .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
+                        HStack {
+                            Text("Total").foregroundStyle(.white)
+                            Spacer()
+                            if busy > 0 { ProgressView() }
+                            else if let t = totalKm { Text("\(Int(t.rounded())) km").bold().foregroundStyle(.white) }
+                            else { Text(stops.isEmpty ? "Add a stop" : "—").foregroundStyle(TeslaDark.rowLabel) }
+                        }
+                        .font(.app(size: 15))
+                        .padding(.vertical, 12)
+                        .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
+                        Text("Up to 10 stops, in the order you add them. Driving distances from Apple Maps.")
+                            .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .frame(maxHeight: 300)
+
+                Button {
+                    if let t = totalKm { onUse(t); dismiss() }
+                } label: {
+                    Text(totalKm.map { "Use \(Int($0.rounded())) km" } ?? "Use distance")
+                        .font(.app(size: 15, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(totalKm == nil ? TSurface.field : Theme.blue))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .disabled(totalKm == nil)
                 .padding(16)
             }
             .background(TSurface.page.ignoresSafeArea())
@@ -708,15 +760,98 @@ struct TripMapSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
+            .onChange(of: returnHome) { _, _ in Task { await refreshBackHome() } }
         }
         .preferredColorScheme(.dark)
     }
 
-    private func pick(_ c: CLLocationCoordinate2D, name: String) {
-        end = c
-        endName = name
-        route = nil
-        Task { await directions() }
+    private func dot<C: View>(_ c: Color, _ content: C) -> some View {
+        content.font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
+            .frame(width: 22, height: 22).background(Circle().fill(c))
+    }
+
+    private func stopRow(icon: AnyView, name: String, value: String, remove: (() -> Void)?) -> some View {
+        HStack(spacing: 10) {
+            icon
+            Text(name.isEmpty ? "Dropped pin" : name).foregroundStyle(.white).lineLimit(1)
+            Spacer()
+            Text(value).font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+            if let remove {
+                Button(action: remove) {
+                    Image(systemName: "minus.circle").font(.system(size: 20)).foregroundStyle(Theme.rouge)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .font(.app(size: 15))
+        .padding(.vertical, 10)
+        .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
+    }
+
+    // MARK: Stops and legs
+
+    private func add(_ c: CLLocationCoordinate2D, name: String) {
+        guard stops.count < Self.maxStops else { return }
+        let s = Stop(name: name, lat: c.latitude, lon: c.longitude)
+        let from = stops.last?.coord ?? start
+        stops.append(s)
+        if name.isEmpty { Task { await nameStop(s.id, c) } }
+        Task {
+            await leg(to: s.id, from: from, at: c)
+            await refreshBackHome()
+        }
+    }
+
+    private func remove(_ s: Stop) {
+        guard let i = stops.firstIndex(of: s) else { return }
+        stops.remove(at: i)
+        legs[s.id] = nil
+        // The stop after it now starts from the one before it.
+        if i < stops.count {
+            let next = stops[i]
+            legs[next.id] = nil
+            let from = i > 0 ? stops[i - 1].coord : start
+            Task { await leg(to: next.id, from: from, at: next.coord) }
+        }
+        Task { await refreshBackHome() }
+    }
+
+    private func leg(to id: UUID, from: CLLocationCoordinate2D?, at: CLLocationCoordinate2D) async {
+        guard let from else { return }
+        legs[id] = await route(from, at)
+        fit()
+    }
+
+    private func refreshBackHome() async {
+        guard returnHome, let last = stops.last, let start else { backHome = nil; return }
+        let id = last.id
+        let r = await route(last.coord, start)
+        if stops.last?.id == id { backHome = r }
+        fit()
+    }
+
+    private func route(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) async -> MKRoute? {
+        busy += 1
+        defer { busy -= 1 }
+        let req = MKDirections.Request()
+        req.source = MKMapItem(placemark: MKPlacemark(coordinate: a))
+        req.destination = MKMapItem(placemark: MKPlacemark(coordinate: b))
+        req.transportType = .automobile
+        return try? await MKDirections(request: req).calculate().routes.first
+    }
+
+    private func nameStop(_ id: UUID, _ c: CLLocationCoordinate2D) async {
+        let place = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: c.latitude, longitude: c.longitude)).first
+        guard let n = place?.locality ?? place?.name, let i = stops.firstIndex(where: { $0.id == id }) else { return }
+        stops[i].name = n
+    }
+
+    private func fit() {
+        var rect = MKMapRect.null
+        for r in legs.values { rect = rect.union(r.polyline.boundingMapRect) }
+        if let b = backHome { rect = rect.union(b.polyline.boundingMapRect) }
+        guard !rect.isNull else { return }
+        position = .rect(rect.insetBy(dx: -rect.width * 0.15 - 5_000, dy: -rect.height * 0.15 - 5_000))
     }
 
     private func search() async {
@@ -724,19 +859,7 @@ struct TripMapSheet: View {
         guard !q.isEmpty else { return }
         let req = MKLocalSearch.Request()
         req.naturalLanguageQuery = q
-        if let start { req.region = MKCoordinateRegion(center: start, latitudinalMeters: 600_000, longitudinalMeters: 600_000) }
+        if let c = stops.last?.coord ?? start { req.region = MKCoordinateRegion(center: c, latitudinalMeters: 600_000, longitudinalMeters: 600_000) }
         results = (try? await MKLocalSearch(request: req).start())?.mapItems ?? []
-    }
-
-    private func directions() async {
-        guard let start, let end else { return }
-        busy = true
-        defer { busy = false }
-        let req = MKDirections.Request()
-        req.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
-        req.destination = MKMapItem(placemark: MKPlacemark(coordinate: end))
-        req.transportType = .automobile
-        route = try? await MKDirections(request: req).calculate().routes.first
-        if let route { position = .rect(route.polyline.boundingMapRect.insetBy(dx: -20_000, dy: -20_000)) }
     }
 }
