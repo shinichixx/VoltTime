@@ -57,23 +57,31 @@ struct TripPage: View {
 
     var body: some View {
         let r = TripMath.calculate(inputs(distance))
+        GeometryReader { geo in
         VStack(spacing: 0) {
-            VStack(spacing: 2) {
+            // Title, subtitle and switch exactly as on Simulation (PageTitle; subtitle line at 54 pt).
+            ZStack(alignment: .topLeading) {
                 Text("Trip Calculator")
-                    .font(.app(size: 17, weight: .semibold))
+                    .font(.app(size: PageTitle.size, weight: .semibold))
+                    .kerning(PageTitle.kerning)
                     .foregroundStyle(.white)
+                    .frame(height: 32)
+                    .padding(.top, PageTitle.top)
                 Text("Match the petrol car's fuel cost")
-                    .font(.app(size: 13))
+                    .font(.app(size: 15))
                     .foregroundStyle(TeslaDark.rowLabel)
+                    .padding(.top, 54)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.top, PageTitle.top + 6)
+            .padding(.bottom, 4)
+            .padding(.leading, geo.size.width * 0.07 + PageTitle.inset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            TSegment(items: ["Consumption", "Speed"], selected: mode) { mode = $0 }
+                .padding(.horizontal, 20)
+                .padding(.top, 14)
+                .padding(.bottom, 4)
 
             ScrollView {
                 VStack(spacing: 0) {
-                    TSegment(items: ["Consumption", "Speed"], selected: mode) { mode = $0 }
-                        .frame(width: 220)
-                        .padding(.top, 16)
                     hero(r)
                     bars
                         .padding(.top, 18)
@@ -83,7 +91,15 @@ struct TripPage: View {
                 }
                 .padding(.bottom, 90)
             }
+            // Rows fade out softly as they scroll up under the switch, instead of a hard cut.
+            .mask(
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 28)
+                    Color.black
+                }
+            )
             .ignoresSafeArea(.container, edges: .bottom)
+        }
         }
         .sheet(isPresented: $showMap) {
             TripMapSheet(start: startPoint) { km in
@@ -125,7 +141,7 @@ struct TripPage: View {
                     .font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
             }
         }
-        .padding(.top, 22)
+        .padding(.top, 14)
         .padding(.horizontal, 20)
     }
 
@@ -249,7 +265,7 @@ struct TripPage: View {
             thinBar([(1, Color(white: 0.56))])
             line("Tesla", String(format: "%.1f kWh", r.totalKWh))
             thinBar([(r.homeKWh, Theme.green), (r.dcKWh, Theme.blue)])
-            HStack {
+            HStack(spacing: 0) {
                 legend(Theme.green, "Home · \(String(format: "%.1f", r.homeKWh)) kWh · \(Fmt.rm(r.homeCost))")
                 Spacer(minLength: 6)
                 legend(Theme.blue, "DC charger · \(String(format: "%.1f", r.dcKWh)) kWh · \(Fmt.rm(r.dcCost))")
@@ -291,11 +307,11 @@ struct TripPage: View {
     }
 
     private func legend(_ c: Color, _ t: String) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(c).frame(width: 7, height: 7)
-            Text(t).lineLimit(1).minimumScaleFactor(0.8)
+        HStack(spacing: 4) {
+            Circle().fill(c).frame(width: 6, height: 6)
+            Text(t).lineLimit(1).minimumScaleFactor(0.75)
         }
-        .font(.app(size: 11))
+        .font(.app(size: 10))
         .foregroundStyle(TeslaDark.rowLabel)
     }
 
@@ -308,7 +324,7 @@ struct TripPage: View {
             link("Petrol car", "\(Fmt.rm(parseNumber(petrolPrice) ?? 0).replacingOccurrences(of: " ", with: ""))/L · \(Self.num(petrolKmL)) km/L") {
                 TripPetrolPage()
             }
-            link("EV Charging", "RM\(homeRate) / RM\(dcRate) · \(Int(homeEff))% / \(Int(dcEff))%") {
+            link("EV charging", "RM\(homeRate) / RM\(dcRate) · \(Int(homeEff))% / \(Int(dcEff))%") {
                 TripChargingPage()
             }
             link("Battery", String(format: "%.1f kWh · arrive %d%%", usable, endSoc)) {
@@ -414,7 +430,7 @@ struct TripChargingPage: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .teslaPage("EV Charging", black: true)
+        .teslaPage("EV charging", black: true)
         .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focus = nil } } }
     }
 }
