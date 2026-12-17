@@ -103,5 +103,17 @@ check("trip speed hidden", "\(TripMath.calculate(tripFlat)?.maxSpeed == nil)", "
 var tripSix = tripIn; tripSix.samples = [(60, 66.08), (80, 90.43), (90, 105.22), (100, 121.74), (110, 140), (120, 160)]
 check("trip fit six", String(format: "%.0f", TripMath.calculate(tripSix)?.maxSpeed ?? -1), "146")
 
+// Charging plan: 530 km at 214 Wh/km, 76.8 kWh usable, leave 100%, never below 20%, charge up to 90%
+if let pl = TripMath.plan(distanceKm: 530, whPerKm: 214, usableKWh: 76.8, startSoc: 100, reserve: 20, maxCharge: 90, chargerKW: 250) {
+    check("plan stops", "\(pl.stops.count)", "1")
+    check("plan stop km", String(format: "%.0f", pl.stops.first?.km ?? -1), "287")
+    check("plan charge to", String(format: "%.0f", pl.stops.first?.chargeTo ?? -1), "88")
+    check("plan arrive home", String(format: "%.0f", pl.arriveHomeSoc), "20")
+} else { check("plan", "nil", "plan") }
+check("plan two stops at 80%", "\(TripMath.plan(distanceKm: 530, whPerKm: 214, usableKWh: 76.8, startSoc: 100, reserve: 20, maxCharge: 80, chargerKW: 250)?.stops.count ?? -1)", "2")
+check("plan no stop", "\(TripMath.plan(distanceKm: 200, whPerKm: 214, usableKWh: 76.8, startSoc: 100, reserve: 20, maxCharge: 90, chargerKW: 250)?.stops.count ?? -1)", "0")
+var trip80 = tripIn; trip80.startSoc = 0.8
+check("trip leave 80% home cost", String(format: "%.2f", TripMath.calculate(trip80)?.homeCost ?? -1), "28.34")
+
 if failures > 0 { print("\(failures) check(s) failed"); exit(1) }
 print("All checks passed")

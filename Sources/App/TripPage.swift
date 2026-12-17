@@ -16,6 +16,9 @@ enum TripKeys {
     static let dcEff = "trip.dcEffPct"            // Double, 90...100
     static let endSoc = "trip.endSocPct"          // Int
     static let samples = "trip.samples"           // "110:140;120:160"
+    static let startSoc = "trip.startSocPct"      // Int, leave home with (default 100)
+    static let reserve = "trip.reservePct"        // Int, lowest battery between charges (default 20)
+    static let maxCharge = "trip.maxChargePct"    // Int, charge up to at a stop (default 90)
 
     static let maxKm = 1500.0
     static let fallbackCapacity = 80.4            // kWh, until Tessie's battery health has been read
@@ -41,7 +44,12 @@ struct TripPage: View {
     @AppStorage(TripKeys.dcEff) private var dcEff = 95.0
     @AppStorage(TripKeys.endSoc) private var endSoc = 20
     @AppStorage(TripKeys.samples) private var samplesText = "110:140;120:160"
+    @AppStorage(TripKeys.startSoc) private var startSoc = 100
+    @AppStorage(TripKeys.reserve) private var reserve = 20
+    @AppStorage(TripKeys.maxCharge) private var maxCharge = 90
+    @AppStorage("pub.speed") private var chargerKW = "250"
     @State private var showMap = false
+    @State private var showDCInfo = false
     @ObservedObject private var hold = HoldLock.shared
 
     private static let barKm = Array(stride(from: 100.0, through: TripKeys.maxKm, by: 100))
@@ -52,7 +60,7 @@ struct TripPage: View {
     private func inputs(_ km: Double) -> TripMath.Inputs {
         TripMath.Inputs(distanceKm: km, petrolPrice: parseNumber(petrolPrice) ?? 0, petrolKmPerL: petrolKmL,
                         batteryKWh: usable, homeRate: parseNumber(homeRate) ?? 0, dcRate: parseNumber(dcRate) ?? 0,
-                        homeEff: homeEff / 100, dcEff: dcEff / 100, endSoc: Double(endSoc) / 100,
+                        homeEff: homeEff / 100, dcEff: dcEff / 100, endSoc: Double(endSoc) / 100, startSoc: Double(startSoc) / 100,
                         samples: TripKeys.samples(samplesText))
     }
 
@@ -88,6 +96,7 @@ struct TripPage: View {
                         .padding(.top, 18)
                     distanceSection
                     if let r { cost(r) }
+                    if let r { planRow(r) }
                     settings
                 }
                 .padding(.bottom, 90)
@@ -103,11 +112,28 @@ struct TripPage: View {
             .ignoresSafeArea(.container, edges: .bottom)
         }
         }
+        .infoSheet($showDCInfo, title: "DC break-even", text: dcInfoText)
         .sheet(isPresented: $showMap) {
             TripMapSheet(start: startPoint) { km in
                 distance = min(TripKeys.maxKm, max(10, (km / 10).rounded() * 10))
             }
         }
+    }
+
+    private var dcInfoText: String {
+        let p = parseNumber(petrolPrice) ?? 0, r = parseNumber(dcRate) ?? 0
+        let perKm = petrolKmL > 0 ? p / petrolKmL : 0
+        let perBatteryKWh = dcEff > 0 ? r / (dcEff / 100) : 0
+        let w = perBatteryKWh > 0 ? perKm / perBatteryKWh * 1000 : 0
+        return """
+        The dotted line is the most the Tesla can use per km if every kWh came from a DC charger, and still cost the same as the petrol car.
+
+        Petrol car: RM\(String(format: "%.2f", p)) ÷ \(Self.num(petrolKmL)) km/L = RM\(String(format: "%.3f", perKm)) per km
+        DC charging: RM\(String(format: "%.2f", r)) per kWh, \(Int(dcEff))% reaches the battery = RM\(String(format: "%.3f", perBatteryKWh)) per battery kWh
+        Break-even: RM\(String(format: "%.3f", perKm)) ÷ RM\(String(format: "%.3f", perBatteryKWh)) = \(Int(w.rounded())) Wh/km
+
+        Each bar is the limit for that trip distance: the Wh/km at which the Tesla costs exactly the same as petrol. Drive under it and the Tesla is cheaper. Bars are higher on short trips because more of the energy is cheap home charging; on longer trips more comes from DC, so the bars level off towards this line but never go below it.
+        """
     }
 
     private var startPoint: CLLocationCoordinate2D? {
@@ -189,14 +215,24 @@ struct TripPage: View {
                         }
                         .stroke(Theme.blue, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                         // Label just under the line, over the bars: dark halo to read over them, blue glow to stand out.
-                        Text("DC break-even · \(Int(d.rounded())) Wh/km")
+                        Button { showDCInfo = true } label: {
+                            HStack(spacing: 4) {
+                                Text("DC break-even · \(Int(d.rounded())) Wh/km")
+                                Image(systemName: "info.circle").font(.system(size: 11, weight: .medium))
+                            }
                             .font(.app(size: 11, weight: .medium))
                             .foregroundStyle(Color(red: 0.62, green: 0.74, blue: 1))
                             .chartLabelGlow()
-                            .shadow(color: Theme.blue.opacity(0.9), radius: 6)
+                            .shadow(color: Theme.blue.opacity(0.45), radius: 3)
                             .fixedSize()
-                            .position(x: g.size.width - 90, y: h - y(d) + 12)
-                            .allowsHitTesting(false)
+                            .padding(.vertical, 6)
+                            .padding(.leading, 6)
+                            .padding(.trailing, 6)   // text ends 6 pt from the screen edge, like the "1,500" axis label
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .frame(width: g.size.width, alignment: .trailing)
+                        .position(x: g.size.width / 2, y: h - y(d) + 12)
                     }
                 }
                 .frame(height: h)
@@ -224,7 +260,7 @@ struct TripPage: View {
     private var distanceSection: some View {
         VStack(spacing: 8) {
             HStack {
-                Text("ROUND TRIP").kerning(0.8)
+                Text("TRIP DISTANCE").kerning(0.8)
                 Spacer()
                 Button { showMap = true } label: {
                     Label("Pick on map", systemImage: "map")
@@ -326,6 +362,28 @@ struct TripPage: View {
         .foregroundStyle(TeslaDark.rowLabel)
     }
 
+    // MARK: Charging plan row
+
+    private func plan(_ r: TripMath.Result) -> TripMath.Plan? {
+        TripMath.plan(distanceKm: distance, whPerKm: r.maxWhPerKm, usableKWh: usable, startSoc: Double(startSoc),
+                      reserve: Double(reserve), maxCharge: Double(maxCharge), chargerKW: parseNumber(chargerKW) ?? 250)
+    }
+
+    private func planRow(_ r: TripMath.Result) -> some View {
+        let p = plan(r)
+        let summary: String = {
+            guard let p else { return "check the settings" }
+            guard let first = p.stops.first else { return "no stop needed" }
+            return p.stops.count == 1 ? "1 stop · at km \(Int(first.km))" : "\(p.stops.count) stops · first at km \(Int(first.km))"
+        }()
+        return VStack(spacing: 0) {
+            TCaption(text: "Charging")
+            link("Charging plan", icon: "bolt.fill", summary, last: true) {
+                TripPlanPage(distance: distance, whPerKm: r.maxWhPerKm, usable: usable, chargerKW: parseNumber(chargerKW) ?? 250)
+            }
+        }
+    }
+
     // MARK: Settings
 
     private var settings: some View {
@@ -338,7 +396,7 @@ struct TripPage: View {
             link("EV charging", icon: "bolt.car", "RM\(homeRate) / RM\(dcRate) · \(Int(homeEff))% / \(Int(dcEff))%") {
                 TripChargingPage()
             }
-            link("Battery", icon: "battery.100percent", String(format: "%.1f kWh · arrive %d%%", usable, endSoc)) {
+            link("Battery", icon: "battery.100percent", String(format: "%.1f kWh · %d%% → %d%%", usable, startSoc, endSoc)) {
                 TripBatteryPage(capacity: capacity, fromTessie: car.health.capacityKWh != nil)
             }
             link("Energy consumption", icon: "gauge.with.dots.needle.67percent", n == 1 ? "1 sample" : "\(n) samples", last: true) {
@@ -372,29 +430,30 @@ final class HoldLock: ObservableObject {
 
 /// Build 312: the graph and the distance slider only follow the finger after a 0.5 s hold (with a tap of
 /// haptics and a slight brighten), so scrolling the page or brushing past them no longer changes the distance.
-/// Build 313: attached as a simultaneous gesture, so a normal swipe there still changes tab (the long press
-/// fails as soon as the finger moves); once armed, HoldLock stops the pager and the page from moving.
+/// Build 314: a normal swipe there changes tab (the hold fails as soon as the finger moves 10 pt);
+/// once armed, HoldLock stops the pager and the page from moving.
 private struct HoldToDrag: ViewModifier {
     let onX: (CGFloat) -> Void
-    @GestureState private var armed = false
+    @State private var armed = false
 
     func body(content: Content) -> some View {
         content
             .brightness(armed ? 0.08 : 0)
             .animation(.easeOut(duration: 0.15), value: armed)
-            .simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.5)
-                    .sequenced(before: DragGesture(minimumDistance: 0))
-                    .updating($armed) { v, state, _ in
-                        if case .second(true, _) = v { state = true }
+            // Build 314: the app's own holdToRead (a UIKit long press on iOS 18) instead of a SwiftUI gesture,
+            // which kept the pager from seeing sideways swipes even as a simultaneous gesture.
+            .holdToRead(after: 0.5) { x in
+                if let x {
+                    if !armed {
+                        armed = true
+                        HoldLock.shared.active = true
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
-                    .onChanged { v in
-                        if case .second(true, let drag?) = v { onX(drag.location.x) }
-                    }
-            )
-            .onChange(of: armed) { _, on in
-                HoldLock.shared.active = on
-                if on { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                    onX(x)
+                } else {
+                    armed = false
+                    HoldLock.shared.active = false
+                }
             }
     }
 }
@@ -458,6 +517,7 @@ struct TripPetrolPage: View {
 }
 
 struct TripChargingPage: View {
+    @AppStorage(TripKeys.startSoc) private var startSoc = 100
     @AppStorage(TripKeys.homeRate) private var homeRate = "0.55"
     @AppStorage(TripKeys.dcRate) private var dcRate = "0.99"
     @AppStorage(TripKeys.homeEff) private var homeEff = 90.0
@@ -467,6 +527,13 @@ struct TripChargingPage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
+                TCaption(text: "Before the trip")
+                TRow("Leave home with", icon: "battery.100percent.bolt", subtitle: "Charge at home before you go", last: true) {
+                    HStack(spacing: 10) {
+                        TValue(value: "\(startSoc)%")
+                        TStepper(value: $startSoc, range: 50...100, step: 5)
+                    }
+                }
                 TCaption(text: "Rates")
                 TRow("Home rate", icon: "house") {
                     TNumberField(text: $homeRate, unit: "RM/kWh", focus: $focus, key: "hr")
@@ -613,32 +680,51 @@ struct TripSamplesPage: View {
     }
 }
 
-// MARK: - Pick on map
+// MARK: - Pick on map (multi-stop, build 314)
 
-/// Start = home (Tessie's home zone, else the car); tap the map or search for the destination.
-/// Driving distance from Apple Maps, doubled for the round trip.
+/// Start = home (Tessie's home zone, else the car). Add up to 10 stops by tapping the map or searching;
+/// each leg's driving distance comes from Apple Maps, in the order the stops were added, plus the way back
+/// home (switch, on by default). The total becomes the trip distance.
 struct TripMapSheet: View {
     let start: CLLocationCoordinate2D?
     let onUse: (Double) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var position: MapCameraPosition = .automatic
-    @State private var end: CLLocationCoordinate2D?
-    @State private var endName = ""
-    @State private var route: MKRoute?
+    @State private var stops: [Stop] = []
+    @State private var legs: [UUID: MKRoute] = [:]      // keyed by the stop the leg ends at; `homeLeg` for the way back
+    @State private var backHome: MKRoute?
+    @State private var returnHome = true
     @State private var query = ""
     @State private var results: [MKMapItem] = []
-    @State private var busy = false
+    @State private var busy = 0
 
-    private var oneWayKm: Double? { route.map { $0.distance / 1000 } }
+    struct Stop: Identifiable, Equatable {
+        let id = UUID()
+        var name: String
+        var lat: Double, lon: Double
+        var coord: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
+    }
+
+    private static let maxStops = 10
+
+    /// Legs in order: home -> 1 -> 2 ... (and back home). nil while any leg is still missing.
+    private var totalKm: Double? {
+        guard !stops.isEmpty else { return nil }
+        var m = 0.0
+        for s in stops { guard let r = legs[s.id] else { return nil }; m += r.distance }
+        if returnHome { guard let b = backHome else { return nil }; m += b.distance }
+        return m / 1000
+    }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(TeslaDark.rowLabel)
-                    TextField("Search destination", text: $query)
+                    TextField(stops.count < Self.maxStops ? "Search a stop, or tap the map" : "10 stops is the limit", text: $query)
                         .submitLabel(.search)
                         .onSubmit { Task { await search() } }
+                        .disabled(stops.count >= Self.maxStops)
                 }
                 .font(.app(size: 15))
                 .padding(10)
@@ -648,8 +734,8 @@ struct TripMapSheet: View {
                 if !results.isEmpty {
                     List(results, id: \.self) { item in
                         Button {
-                            pick(item.placemark.coordinate, name: item.name ?? query)
-                            results = []
+                            add(item.placemark.coordinate, name: item.name ?? query)
+                            results = []; query = ""
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.name ?? "").foregroundStyle(.white)
@@ -663,59 +749,175 @@ struct TripMapSheet: View {
 
                 MapReader { proxy in
                     Map(position: $position) {
-                        if let start { Marker("Home", coordinate: start).tint(.green) }
-                        if let end { Marker(endName.isEmpty ? "Destination" : endName, coordinate: end).tint(.red) }
-                        if let route { MapPolyline(route).stroke(Theme.blue, lineWidth: 5) }
-                    }
-                    .onTapGesture { p in
-                        if let c = proxy.convert(p, from: .local) { pick(c, name: "") }
-                    }
-                }
-
-                VStack(spacing: 10) {
-                    HStack {
-                        Text("Driving distance").foregroundStyle(.white)
-                        Spacer()
-                        if busy { ProgressView() }
-                        else if let km = oneWayKm {
-                            Text("\(Int(km.rounded())) km × 2 = ").foregroundStyle(TeslaDark.rowLabel)
-                            + Text("\(Int((km * 2).rounded())) km").foregroundStyle(.white).bold()
-                        } else {
-                            Text(start == nil ? "Home location not known yet" : "Tap the map or search")
-                                .foregroundStyle(TeslaDark.rowLabel)
+                        if let start { Marker("Home", systemImage: "house.fill", coordinate: start).tint(.green) }
+                        ForEach(Array(stops.enumerated()), id: \.element.id) { i, s in
+                            Marker(s.name, monogram: Text("\(i + 1)"), coordinate: s.coord).tint(.orange)
+                        }
+                        ForEach(stops) { s in
+                            if let r = legs[s.id] { MapPolyline(r).stroke(Theme.blue, lineWidth: 5) }
+                        }
+                        if returnHome, let b = backHome {
+                            MapPolyline(b).stroke(Theme.blue.opacity(0.6), style: StrokeStyle(lineWidth: 4, dash: [2, 8]))
                         }
                     }
-                    .font(.app(size: 15))
-                    Button {
-                        if let km = oneWayKm { onUse(km * 2); dismiss() }
-                    } label: {
-                        Text(oneWayKm.map { "Use \(Int(($0 * 2).rounded())) km" } ?? "Use distance")
-                            .font(.app(size: 15, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(oneWayKm == nil ? TSurface.field : Theme.blue))
-                            .foregroundStyle(.white)
+                    .onTapGesture { p in
+                        if stops.count < Self.maxStops, let c = proxy.convert(p, from: .local) {
+                            add(c, name: "")
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .disabled(oneWayKm == nil)
                 }
+                .frame(minHeight: 260)
+
+                ScrollView {
+                    VStack(spacing: 0) {
+                        stopRow(icon: AnyView(dot(.green, Image(systemName: "house.fill"))), name: "Home",
+                                value: start == nil ? "location not known yet" : "start", remove: nil)
+                        ForEach(Array(stops.enumerated()), id: \.element.id) { i, s in
+                            stopRow(icon: AnyView(dot(.orange, Text("\(i + 1)"))), name: s.name,
+                                    value: legs[s.id].map { "+\(Int(($0.distance / 1000).rounded())) km" } ?? "…",
+                                    remove: { remove(s) })
+                        }
+                        HStack {
+                            Text("Return home").foregroundStyle(.white)
+                            Spacer()
+                            if returnHome, let b = backHome {
+                                Text("+\(Int((b.distance / 1000).rounded())) km").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+                            }
+                            Toggle("", isOn: $returnHome).labelsHidden()
+                        }
+                        .font(.app(size: 15))
+                        .padding(.vertical, 8)
+                        .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
+                        HStack {
+                            Text("Total").foregroundStyle(.white)
+                            Spacer()
+                            if busy > 0 { ProgressView() }
+                            else if let t = totalKm { Text("\(Int(t.rounded())) km").bold().foregroundStyle(.white) }
+                            else { Text(stops.isEmpty ? "Add a stop" : "—").foregroundStyle(TeslaDark.rowLabel) }
+                        }
+                        .font(.app(size: 15))
+                        .padding(.vertical, 12)
+                        .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
+                        Text("Up to 10 stops, in the order you add them. Driving distances from Apple Maps.")
+                            .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .frame(maxHeight: 300)
+
+                Button {
+                    if let t = totalKm { onUse(t); dismiss() }
+                } label: {
+                    Text(totalKm.map { "Use \(Int($0.rounded())) km" } ?? "Use distance")
+                        .font(.app(size: 15, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(totalKm == nil ? TSurface.field : Theme.blue))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .disabled(totalKm == nil)
                 .padding(16)
             }
             .background(TSurface.page.ignoresSafeArea())
-            .navigationTitle("Round trip")
+            .navigationTitle("Trip distance")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
+            .onChange(of: returnHome) { _, _ in Task { await refreshBackHome() } }
         }
         .preferredColorScheme(.dark)
     }
 
-    private func pick(_ c: CLLocationCoordinate2D, name: String) {
-        end = c
-        endName = name
-        route = nil
-        Task { await directions() }
+    private func dot<C: View>(_ c: Color, _ content: C) -> some View {
+        content.font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
+            .frame(width: 22, height: 22).background(Circle().fill(c))
+    }
+
+    private func stopRow(icon: AnyView, name: String, value: String, remove: (() -> Void)?) -> some View {
+        HStack(spacing: 10) {
+            icon
+            Text(name.isEmpty ? "Dropped pin" : name).foregroundStyle(.white).lineLimit(1)
+            Spacer()
+            Text(value).font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+            if let remove {
+                Button(action: remove) {
+                    Image(systemName: "minus.circle").font(.system(size: 20)).foregroundStyle(Theme.rouge)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .font(.app(size: 15))
+        .padding(.vertical, 10)
+        .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
+    }
+
+    // MARK: Stops and legs
+
+    private func add(_ c: CLLocationCoordinate2D, name: String) {
+        guard stops.count < Self.maxStops else { return }
+        let s = Stop(name: name, lat: c.latitude, lon: c.longitude)
+        let from = stops.last?.coord ?? start
+        stops.append(s)
+        if name.isEmpty { Task { await nameStop(s.id, c) } }
+        Task {
+            await leg(to: s.id, from: from, at: c)
+            await refreshBackHome()
+        }
+    }
+
+    private func remove(_ s: Stop) {
+        guard let i = stops.firstIndex(of: s) else { return }
+        stops.remove(at: i)
+        legs[s.id] = nil
+        // The stop after it now starts from the one before it.
+        if i < stops.count {
+            let next = stops[i]
+            legs[next.id] = nil
+            let from = i > 0 ? stops[i - 1].coord : start
+            Task { await leg(to: next.id, from: from, at: next.coord) }
+        }
+        Task { await refreshBackHome() }
+    }
+
+    private func leg(to id: UUID, from: CLLocationCoordinate2D?, at: CLLocationCoordinate2D) async {
+        guard let from else { return }
+        legs[id] = await route(from, at)
+        fit()
+    }
+
+    private func refreshBackHome() async {
+        guard returnHome, let last = stops.last, let start else { backHome = nil; return }
+        let id = last.id
+        let r = await route(last.coord, start)
+        if stops.last?.id == id { backHome = r }
+        fit()
+    }
+
+    private func route(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) async -> MKRoute? {
+        busy += 1
+        defer { busy -= 1 }
+        let req = MKDirections.Request()
+        req.source = MKMapItem(placemark: MKPlacemark(coordinate: a))
+        req.destination = MKMapItem(placemark: MKPlacemark(coordinate: b))
+        req.transportType = .automobile
+        return try? await MKDirections(request: req).calculate().routes.first
+    }
+
+    private func nameStop(_ id: UUID, _ c: CLLocationCoordinate2D) async {
+        let place = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: c.latitude, longitude: c.longitude)).first
+        guard let n = place?.locality ?? place?.name, let i = stops.firstIndex(where: { $0.id == id }) else { return }
+        stops[i].name = n
+    }
+
+    private func fit() {
+        var rect = MKMapRect.null
+        for r in legs.values { rect = rect.union(r.polyline.boundingMapRect) }
+        if let b = backHome { rect = rect.union(b.polyline.boundingMapRect) }
+        guard !rect.isNull else { return }
+        position = .rect(rect.insetBy(dx: -rect.width * 0.15 - 5_000, dy: -rect.height * 0.15 - 5_000))
     }
 
     private func search() async {
@@ -723,19 +925,124 @@ struct TripMapSheet: View {
         guard !q.isEmpty else { return }
         let req = MKLocalSearch.Request()
         req.naturalLanguageQuery = q
-        if let start { req.region = MKCoordinateRegion(center: start, latitudinalMeters: 600_000, longitudinalMeters: 600_000) }
+        if let c = stops.last?.coord ?? start { req.region = MKCoordinateRegion(center: c, latitudinalMeters: 600_000, longitudinalMeters: 600_000) }
         results = (try? await MKLocalSearch(request: req).start())?.mapItems ?? []
     }
+}
 
-    private func directions() async {
-        guard let start, let end else { return }
-        busy = true
-        defer { busy = false }
-        let req = MKDirections.Request()
-        req.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
-        req.destination = MKMapItem(placemark: MKPlacemark(coordinate: end))
-        req.transportType = .automobile
-        route = try? await MKDirections(request: req).calculate().routes.first
-        if let route { position = .rect(route.polyline.boundingMapRect.insetBy(dx: -20_000, dy: -20_000)) }
+// MARK: - Charging plan page (build 314)
+
+/// Where to charge so the battery never drops below the reserve: leave at "Leave home with", drive at the
+/// Trip Calculator's max Wh/km, and at each stop charge only what the rest of the trip needs (up to the max).
+struct TripPlanPage: View {
+    let distance: Double
+    let whPerKm: Double
+    let usable: Double
+    let chargerKW: Double
+    @AppStorage(TripKeys.startSoc) private var startSoc = 100
+    @AppStorage(TripKeys.reserve) private var reserve = 20
+    @AppStorage(TripKeys.maxCharge) private var maxCharge = 90
+
+    private var plan: TripMath.Plan? {
+        TripMath.plan(distanceKm: distance, whPerKm: whPerKm, usableKWh: usable, startSoc: Double(startSoc),
+                      reserve: Double(reserve), maxCharge: Double(maxCharge), chargerKW: chargerKW)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                Text("\(Int(distance)) km at \(Int(whPerKm.rounded())) Wh/km · never below \(reserve)%")
+                    .font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+                    .padding(.top, 8)
+                if let p = plan {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text("\(p.stops.count)").font(.app(size: 56, weight: .light))
+                        Text(p.stops.count == 1 ? "stop" : "stops").font(.app(size: 20, weight: .light)).foregroundStyle(TeslaDark.rowLabel)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.top, 18)
+                    Text(p.stops.isEmpty ? "No charging needed on the way"
+                         : p.stops.count == 1 ? "Charge once, at about km \(Int(p.stops[0].km))"
+                         : "First charge at about km \(Int(p.stops[0].km))")
+                        .font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+                    TCaption(text: "Route")
+                    VStack(alignment: .leading, spacing: 0) {
+                        step(dot: AnyView(Image(systemName: "house.fill")), color: Theme.green, title: "Leave home",
+                             detail: "Battery \(startSoc)%", km: "km 0", sub: nil, bar: nil, last: false)
+                        ForEach(p.stops.indices, id: \.self) { i in
+                            let s = p.stops[i]
+                            step(dot: AnyView(Text("\(i + 1)")), color: Theme.orange,
+                                 title: "Charge \(Int(s.arriveSoc))% → \(Int(s.chargeTo.rounded()))%",
+                                 detail: "+\(String(format: "%.1f", s.addedKWh)) kWh · about \(Int(s.minutes.rounded())) min (\(Int(chargerKW)) kW charger)",
+                                 km: "km \(Int(s.km))", sub: "arrive \(Int(s.arriveSoc))%",
+                                 bar: (s.arriveSoc, s.chargeTo), last: false)
+                        }
+                        step(dot: AnyView(Image(systemName: "house.fill")), color: Theme.green, title: "Arrive home",
+                             detail: "Battery \(Int(p.arriveHomeSoc.rounded()))%", km: "km \(Int(distance))", sub: nil, bar: nil, last: true)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
+                    if let first = p.stops.first {
+                        TFootnote(text: "Reach a charger before km \(Int(first.km)): plan each stop at a charger a little before the km shown.")
+                            .padding(.horizontal, 20).padding(.top, 4)
+                    }
+                } else {
+                    Text("Not possible with these settings: leave home and charge up to must both be above the lowest battery.")
+                        .font(.app(size: 13)).foregroundStyle(Theme.rouge)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(20)
+                }
+
+                TCaption(text: "Settings")
+                TRow("Leave home with", icon: "battery.100percent.bolt") {
+                    HStack(spacing: 10) { TValue(value: "\(startSoc)%"); TStepper(value: $startSoc, range: 50...100, step: 5) }
+                }
+                TRow("Lowest battery between charges", icon: "battery.25percent") {
+                    HStack(spacing: 10) { TValue(value: "\(reserve)%"); TStepper(value: $reserve, range: 5...50, step: 5) }
+                }
+                TRow("Charge up to", icon: "bolt.fill", last: true) {
+                    HStack(spacing: 10) { TValue(value: "\(maxCharge)%"); TStepper(value: $maxCharge, range: 50...100, step: 5) }
+                }
+                TFootnote(text: "Uses the usable battery (\(String(format: "%.1f", usable)) kWh), the trip distance and the max Wh/km from the Trip Calculator. Each stop charges only what the rest of the trip needs, up to the max. Charge times follow the Model 3 charging curve at the charger speed set in Simulation › Public charging.")
+                    .padding(.horizontal, 20).padding(.top, 10)
+            }
+            .padding(.bottom, 40)
+        }
+        .teslaPage("Charging plan", black: true)
+    }
+
+    private func step(dot: AnyView, color: Color, title: String, detail: String, km: String, sub: String?,
+                      bar: (Double, Double)?, last: Bool) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(spacing: 0) {
+                dot.font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
+                    .frame(width: 26, height: 26).background(Circle().fill(color))
+                if !last { Rectangle().fill(Color(white: 0.24)).frame(width: 2).frame(maxHeight: .infinity) }
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.app(size: 15)).foregroundStyle(.white)
+                Text(detail).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let bar {
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(TSurface.field)
+                            Capsule().fill(Theme.blue)
+                                .frame(width: g.size.width * CGFloat((bar.1 - bar.0) / 100))
+                                .offset(x: g.size.width * CGFloat(bar.0 / 100))
+                        }
+                    }
+                    .frame(width: 150, height: 6)
+                    .padding(.top, 4)
+                }
+            }
+            .padding(.bottom, last ? 0 : 20)
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(km).font(.app(size: 15)).foregroundStyle(.white)
+                if let sub { Text(sub).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel) }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
