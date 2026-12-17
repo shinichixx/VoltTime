@@ -217,11 +217,14 @@ struct TripPage: View {
                             .chartLabelGlow()
                             .shadow(color: Theme.blue.opacity(0.45), radius: 3)
                             .fixedSize()
-                            .padding(6)
+                            .padding(.vertical, 6)
+                            .padding(.leading, 6)
+                            .padding(.trailing, 6)   // text ends 6 pt from the screen edge, like the "1,500" axis label
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .position(x: g.size.width - 100, y: h - y(d) + 12)
+                        .frame(width: g.size.width, alignment: .trailing)
+                        .position(x: g.size.width / 2, y: h - y(d) + 12)
                     }
                 }
                 .frame(height: h)
