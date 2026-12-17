@@ -273,7 +273,8 @@ enum TripMath {
         var dcRate: Double            // RM/kWh
         var homeEff: Double           // 0...1, home AC charging
         var dcEff: Double             // 0...1, DC fast charging
-        var endSoc: Double            // 0...1 on arrival home (start 100%, recharged to 100% at home)
+        var endSoc: Double            // 0...1 on arrival home (recharged back to startSoc at home afterwards)
+        var startSoc: Double = 1      // 0...1 leaving home (build 314: "Leave home with", default 100%)
         var samples: [(speed: Double, whPerKm: Double)] = []
     }
 
@@ -294,13 +295,13 @@ enum TripMath {
     static func calculate(_ i: Inputs) -> Result? {
         guard i.distanceKm > 0, i.petrolPrice > 0, i.petrolKmPerL > 0, i.batteryKWh > 0,
               i.homeRate > 0, i.dcRate > 0, i.homeEff > 0, i.homeEff <= 1, i.dcEff > 0, i.dcEff <= 1,
-              i.endSoc >= 0, i.endSoc < 1 else { return nil }
+              i.endSoc >= 0, i.startSoc <= 1, i.endSoc < i.startSoc else { return nil }
         let litres = i.distanceKm / i.petrolKmPerL
         let budget = litres * i.petrolPrice
         // Home recharge (SoC_end back to 100%) is paid first. On a short trip it costs more than the petrol,
         // so the budget only buys budget / rate x eff at home (you arrive above SoC_end): max Wh/km is then
         // the home break-even. Whatever is left after a full home recharge buys DC energy.
-        let fullHomeKWh = i.batteryKWh * (1 - i.endSoc)
+        let fullHomeKWh = i.batteryKWh * (i.startSoc - i.endSoc)
         let fullHomeCost = fullHomeKWh / i.homeEff * i.homeRate
         let homeOnly = fullHomeCost >= budget
         let homeKWh = homeOnly ? budget / i.homeRate * i.homeEff : fullHomeKWh
@@ -339,5 +340,48 @@ enum TripMath {
     static func singleRateWhPerKm(petrolPrice: Double, petrolKmPerL: Double, rate: Double, eff: Double) -> Double? {
         guard petrolPrice > 0, petrolKmPerL > 0, rate > 0, eff > 0, eff <= 1 else { return nil }
         return (petrolPrice / petrolKmPerL) / (rate / 1000) * eff
+    }
+
+    // MARK: Charging plan (build 314)
+
+    struct Stop: Equatable {
+        var km: Double            // where the battery reaches the reserve
+        var arriveSoc: Double     // %
+        var chargeTo: Double      // %
+        var addedKWh: Double      // into the battery
+        var minutes: Double       // on the DC curve (PublicMath), at the charger's max kW
+    }
+
+    struct Plan: Equatable {
+        var stops: [Stop]
+        var arriveHomeSoc: Double // %
+    }
+
+    /// Leave at startSoc, never go below reserve; each stop charges only what the rest of the trip needs
+    /// (to reach home at the reserve), capped at maxCharge. nil when the trip can't be done that way
+    /// (max charge not above the reserve, start at or below the reserve, or more than 30 stops).
+    static func plan(distanceKm: Double, whPerKm: Double, usableKWh: Double, startSoc: Double,
+                     reserve: Double, maxCharge: Double, chargerKW: Double) -> Plan? {
+        guard distanceKm > 0, whPerKm > 0, usableKWh > 0, startSoc > reserve, maxCharge > reserve,
+              startSoc <= 100, maxCharge <= 100, reserve >= 0 else { return nil }
+        let kmPerPct = usableKWh / 100 * 1000 / whPerKm
+        var soc = startSoc, at = 0.0
+        var stops: [Stop] = []
+        while true {
+            let reach = at + (soc - reserve) * kmPerPct
+            if reach >= distanceKm - 0.001 {
+                return Plan(stops: stops, arriveHomeSoc: soc - (distanceKm - at) / kmPerPct)
+            }
+            guard stops.count < 30 else { return nil }
+            let need = (distanceKm - reach) / kmPerPct + reserve
+            let to = min(maxCharge, (need * 10).rounded(.up) / 10)
+            var minutes = 0.0
+            if case let .ok(m, _, _, _) = PublicMath.estimate(start: reserve, end: to, maxKW: chargerKW, rate: 0, perMinute: false) {
+                minutes = m
+            }
+            stops.append(Stop(km: reach, arriveSoc: reserve, chargeTo: to, addedKWh: (to - reserve) / 100 * usableKWh, minutes: minutes))
+            soc = to
+            at = reach
+        }
     }
 }

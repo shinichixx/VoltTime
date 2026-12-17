@@ -16,6 +16,9 @@ enum TripKeys {
     static let dcEff = "trip.dcEffPct"            // Double, 90...100
     static let endSoc = "trip.endSocPct"          // Int
     static let samples = "trip.samples"           // "110:140;120:160"
+    static let startSoc = "trip.startSocPct"      // Int, leave home with (default 100)
+    static let reserve = "trip.reservePct"        // Int, lowest battery between charges (default 20)
+    static let maxCharge = "trip.maxChargePct"    // Int, charge up to at a stop (default 90)
 
     static let maxKm = 1500.0
     static let fallbackCapacity = 80.4            // kWh, until Tessie's battery health has been read
@@ -41,6 +44,10 @@ struct TripPage: View {
     @AppStorage(TripKeys.dcEff) private var dcEff = 95.0
     @AppStorage(TripKeys.endSoc) private var endSoc = 20
     @AppStorage(TripKeys.samples) private var samplesText = "110:140;120:160"
+    @AppStorage(TripKeys.startSoc) private var startSoc = 100
+    @AppStorage(TripKeys.reserve) private var reserve = 20
+    @AppStorage(TripKeys.maxCharge) private var maxCharge = 90
+    @AppStorage("pub.speed") private var chargerKW = "250"
     @State private var showMap = false
     @State private var showDCInfo = false
     @ObservedObject private var hold = HoldLock.shared
@@ -53,7 +60,7 @@ struct TripPage: View {
     private func inputs(_ km: Double) -> TripMath.Inputs {
         TripMath.Inputs(distanceKm: km, petrolPrice: parseNumber(petrolPrice) ?? 0, petrolKmPerL: petrolKmL,
                         batteryKWh: usable, homeRate: parseNumber(homeRate) ?? 0, dcRate: parseNumber(dcRate) ?? 0,
-                        homeEff: homeEff / 100, dcEff: dcEff / 100, endSoc: Double(endSoc) / 100,
+                        homeEff: homeEff / 100, dcEff: dcEff / 100, endSoc: Double(endSoc) / 100, startSoc: Double(startSoc) / 100,
                         samples: TripKeys.samples(samplesText))
     }
 
@@ -89,6 +96,7 @@ struct TripPage: View {
                         .padding(.top, 18)
                     distanceSection
                     if let r { cost(r) }
+                    if let r { planRow(r) }
                     settings
                 }
                 .padding(.bottom, 90)
@@ -354,6 +362,28 @@ struct TripPage: View {
         .foregroundStyle(TeslaDark.rowLabel)
     }
 
+    // MARK: Charging plan row
+
+    private func plan(_ r: TripMath.Result) -> TripMath.Plan? {
+        TripMath.plan(distanceKm: distance, whPerKm: r.maxWhPerKm, usableKWh: usable, startSoc: Double(startSoc),
+                      reserve: Double(reserve), maxCharge: Double(maxCharge), chargerKW: parseNumber(chargerKW) ?? 250)
+    }
+
+    private func planRow(_ r: TripMath.Result) -> some View {
+        let p = plan(r)
+        let summary: String = {
+            guard let p else { return "check the settings" }
+            guard let first = p.stops.first else { return "no stop needed" }
+            return p.stops.count == 1 ? "1 stop · at km \(Int(first.km))" : "\(p.stops.count) stops · first at km \(Int(first.km))"
+        }()
+        return VStack(spacing: 0) {
+            TCaption(text: "Charging")
+            link("Charging plan", icon: "bolt.fill", summary, last: true) {
+                TripPlanPage(distance: distance, whPerKm: r.maxWhPerKm, usable: usable, chargerKW: parseNumber(chargerKW) ?? 250)
+            }
+        }
+    }
+
     // MARK: Settings
 
     private var settings: some View {
@@ -366,7 +396,7 @@ struct TripPage: View {
             link("EV charging", icon: "bolt.car", "RM\(homeRate) / RM\(dcRate) · \(Int(homeEff))% / \(Int(dcEff))%") {
                 TripChargingPage()
             }
-            link("Battery", icon: "battery.100percent", String(format: "%.1f kWh · arrive %d%%", usable, endSoc)) {
+            link("Battery", icon: "battery.100percent", String(format: "%.1f kWh · %d%% → %d%%", usable, startSoc, endSoc)) {
                 TripBatteryPage(capacity: capacity, fromTessie: car.health.capacityKWh != nil)
             }
             link("Energy consumption", icon: "gauge.with.dots.needle.67percent", n == 1 ? "1 sample" : "\(n) samples", last: true) {
@@ -487,6 +517,7 @@ struct TripPetrolPage: View {
 }
 
 struct TripChargingPage: View {
+    @AppStorage(TripKeys.startSoc) private var startSoc = 100
     @AppStorage(TripKeys.homeRate) private var homeRate = "0.55"
     @AppStorage(TripKeys.dcRate) private var dcRate = "0.99"
     @AppStorage(TripKeys.homeEff) private var homeEff = 90.0
@@ -496,6 +527,13 @@ struct TripChargingPage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
+                TCaption(text: "Before the trip")
+                TRow("Leave home with", icon: "battery.100percent.bolt", subtitle: "Charge at home before you go", last: true) {
+                    HStack(spacing: 10) {
+                        TValue(value: "\(startSoc)%")
+                        TStepper(value: $startSoc, range: 50...100, step: 5)
+                    }
+                }
                 TCaption(text: "Rates")
                 TRow("Home rate", icon: "house") {
                     TNumberField(text: $homeRate, unit: "RM/kWh", focus: $focus, key: "hr")
@@ -889,5 +927,122 @@ struct TripMapSheet: View {
         req.naturalLanguageQuery = q
         if let c = stops.last?.coord ?? start { req.region = MKCoordinateRegion(center: c, latitudinalMeters: 600_000, longitudinalMeters: 600_000) }
         results = (try? await MKLocalSearch(request: req).start())?.mapItems ?? []
+    }
+}
+
+// MARK: - Charging plan page (build 314)
+
+/// Where to charge so the battery never drops below the reserve: leave at "Leave home with", drive at the
+/// Trip Calculator's max Wh/km, and at each stop charge only what the rest of the trip needs (up to the max).
+struct TripPlanPage: View {
+    let distance: Double
+    let whPerKm: Double
+    let usable: Double
+    let chargerKW: Double
+    @AppStorage(TripKeys.startSoc) private var startSoc = 100
+    @AppStorage(TripKeys.reserve) private var reserve = 20
+    @AppStorage(TripKeys.maxCharge) private var maxCharge = 90
+
+    private var plan: TripMath.Plan? {
+        TripMath.plan(distanceKm: distance, whPerKm: whPerKm, usableKWh: usable, startSoc: Double(startSoc),
+                      reserve: Double(reserve), maxCharge: Double(maxCharge), chargerKW: chargerKW)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                Text("\(Int(distance)) km at \(Int(whPerKm.rounded())) Wh/km · never below \(reserve)%")
+                    .font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+                    .padding(.top, 8)
+                if let p = plan {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text("\(p.stops.count)").font(.app(size: 56, weight: .light))
+                        Text(p.stops.count == 1 ? "stop" : "stops").font(.app(size: 20, weight: .light)).foregroundStyle(TeslaDark.rowLabel)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.top, 18)
+                    Text(p.stops.isEmpty ? "No charging needed on the way"
+                         : p.stops.count == 1 ? "Charge once, at about km \(Int(p.stops[0].km))"
+                         : "First charge at about km \(Int(p.stops[0].km))")
+                        .font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+                    TCaption(text: "Route")
+                    VStack(alignment: .leading, spacing: 0) {
+                        step(dot: AnyView(Image(systemName: "house.fill")), color: Theme.green, title: "Leave home",
+                             detail: "Battery \(startSoc)%", km: "km 0", sub: nil, bar: nil, last: false)
+                        ForEach(p.stops.indices, id: \.self) { i in
+                            let s = p.stops[i]
+                            step(dot: AnyView(Text("\(i + 1)")), color: Theme.orange,
+                                 title: "Charge \(Int(s.arriveSoc))% → \(Int(s.chargeTo.rounded()))%",
+                                 detail: "+\(String(format: "%.1f", s.addedKWh)) kWh · about \(Int(s.minutes.rounded())) min (\(Int(chargerKW)) kW charger)",
+                                 km: "km \(Int(s.km))", sub: "arrive \(Int(s.arriveSoc))%",
+                                 bar: (s.arriveSoc, s.chargeTo), last: false)
+                        }
+                        step(dot: AnyView(Image(systemName: "house.fill")), color: Theme.green, title: "Arrive home",
+                             detail: "Battery \(Int(p.arriveHomeSoc.rounded()))%", km: "km \(Int(distance))", sub: nil, bar: nil, last: true)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
+                    if let first = p.stops.first {
+                        TFootnote(text: "Reach a charger before km \(Int(first.km)): plan each stop at a charger a little before the km shown.")
+                            .padding(.horizontal, 20).padding(.top, 4)
+                    }
+                } else {
+                    Text("Not possible with these settings: leave home and charge up to must both be above the lowest battery.")
+                        .font(.app(size: 13)).foregroundStyle(Theme.rouge)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(20)
+                }
+
+                TCaption(text: "Settings")
+                TRow("Leave home with", icon: "battery.100percent.bolt") {
+                    HStack(spacing: 10) { TValue(value: "\(startSoc)%"); TStepper(value: $startSoc, range: 50...100, step: 5) }
+                }
+                TRow("Lowest battery between charges", icon: "battery.25percent") {
+                    HStack(spacing: 10) { TValue(value: "\(reserve)%"); TStepper(value: $reserve, range: 5...50, step: 5) }
+                }
+                TRow("Charge up to", icon: "bolt.fill", last: true) {
+                    HStack(spacing: 10) { TValue(value: "\(maxCharge)%"); TStepper(value: $maxCharge, range: 50...100, step: 5) }
+                }
+                TFootnote(text: "Uses the usable battery (\(String(format: "%.1f", usable)) kWh), the trip distance and the max Wh/km from the Trip Calculator. Each stop charges only what the rest of the trip needs, up to the max. Charge times follow the Model 3 charging curve at the charger speed set in Simulation › Public charging.")
+                    .padding(.horizontal, 20).padding(.top, 10)
+            }
+            .padding(.bottom, 40)
+        }
+        .teslaPage("Charging plan", black: true)
+    }
+
+    private func step(dot: AnyView, color: Color, title: String, detail: String, km: String, sub: String?,
+                      bar: (Double, Double)?, last: Bool) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(spacing: 0) {
+                dot.font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
+                    .frame(width: 26, height: 26).background(Circle().fill(color))
+                if !last { Rectangle().fill(Color(white: 0.24)).frame(width: 2).frame(maxHeight: .infinity) }
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.app(size: 15)).foregroundStyle(.white)
+                Text(detail).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let bar {
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(TSurface.field)
+                            Capsule().fill(Theme.blue)
+                                .frame(width: g.size.width * CGFloat((bar.1 - bar.0) / 100))
+                                .offset(x: g.size.width * CGFloat(bar.0 / 100))
+                        }
+                    }
+                    .frame(width: 150, height: 6)
+                    .padding(.top, 4)
+                }
+            }
+            .padding(.bottom, last ? 0 : 20)
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(km).font(.app(size: 15)).foregroundStyle(.white)
+                if let sub { Text(sub).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel) }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
