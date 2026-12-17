@@ -193,7 +193,7 @@ struct TripPage: View {
                             .font(.app(size: 11, weight: .medium))
                             .foregroundStyle(Color(red: 0.62, green: 0.74, blue: 1))
                             .chartLabelGlow()
-                            .shadow(color: Theme.blue.opacity(0.9), radius: 6)
+                            .shadow(color: Theme.blue.opacity(0.45), radius: 3)
                             .fixedSize()
                             .position(x: g.size.width - 90, y: h - y(d) + 12)
                             .allowsHitTesting(false)
