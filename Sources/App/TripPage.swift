@@ -372,29 +372,30 @@ final class HoldLock: ObservableObject {
 
 /// Build 312: the graph and the distance slider only follow the finger after a 0.5 s hold (with a tap of
 /// haptics and a slight brighten), so scrolling the page or brushing past them no longer changes the distance.
-/// Build 313: attached as a simultaneous gesture, so a normal swipe there still changes tab (the long press
-/// fails as soon as the finger moves); once armed, HoldLock stops the pager and the page from moving.
+/// Build 314: a normal swipe there changes tab (the hold fails as soon as the finger moves 10 pt);
+/// once armed, HoldLock stops the pager and the page from moving.
 private struct HoldToDrag: ViewModifier {
     let onX: (CGFloat) -> Void
-    @GestureState private var armed = false
+    @State private var armed = false
 
     func body(content: Content) -> some View {
         content
             .brightness(armed ? 0.08 : 0)
             .animation(.easeOut(duration: 0.15), value: armed)
-            .simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.5)
-                    .sequenced(before: DragGesture(minimumDistance: 0))
-                    .updating($armed) { v, state, _ in
-                        if case .second(true, _) = v { state = true }
+            // Build 314: the app's own holdToRead (a UIKit long press on iOS 18) instead of a SwiftUI gesture,
+            // which kept the pager from seeing sideways swipes even as a simultaneous gesture.
+            .holdToRead(after: 0.5) { x in
+                if let x {
+                    if !armed {
+                        armed = true
+                        HoldLock.shared.active = true
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
-                    .onChanged { v in
-                        if case .second(true, let drag?) = v { onX(drag.location.x) }
-                    }
-            )
-            .onChange(of: armed) { _, on in
-                HoldLock.shared.active = on
-                if on { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                    onX(x)
+                } else {
+                    armed = false
+                    HoldLock.shared.active = false
+                }
             }
     }
 }
