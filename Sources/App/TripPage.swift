@@ -42,6 +42,7 @@ struct TripPage: View {
     @AppStorage(TripKeys.endSoc) private var endSoc = 20
     @AppStorage(TripKeys.samples) private var samplesText = "110:140;120:160"
     @State private var showMap = false
+    @State private var showDCInfo = false
     @ObservedObject private var hold = HoldLock.shared
 
     private static let barKm = Array(stride(from: 100.0, through: TripKeys.maxKm, by: 100))
@@ -103,11 +104,28 @@ struct TripPage: View {
             .ignoresSafeArea(.container, edges: .bottom)
         }
         }
+        .infoSheet($showDCInfo, title: "DC break-even", text: dcInfoText)
         .sheet(isPresented: $showMap) {
             TripMapSheet(start: startPoint) { km in
                 distance = min(TripKeys.maxKm, max(10, (km / 10).rounded() * 10))
             }
         }
+    }
+
+    private var dcInfoText: String {
+        let p = parseNumber(petrolPrice) ?? 0, r = parseNumber(dcRate) ?? 0
+        let perKm = petrolKmL > 0 ? p / petrolKmL : 0
+        let perBatteryKWh = dcEff > 0 ? r / (dcEff / 100) : 0
+        let w = perBatteryKWh > 0 ? perKm / perBatteryKWh * 1000 : 0
+        return """
+        The dotted line is the most the Tesla can use per km if every kWh came from a DC charger, and still cost the same as the petrol car.
+
+        Petrol car: RM\(String(format: "%.2f", p)) ÷ \(Self.num(petrolKmL)) km/L = RM\(String(format: "%.3f", perKm)) per km
+        DC charging: RM\(String(format: "%.2f", r)) per kWh, \(Int(dcEff))% reaches the battery = RM\(String(format: "%.3f", perBatteryKWh)) per battery kWh
+        Break-even: RM\(String(format: "%.3f", perKm)) ÷ RM\(String(format: "%.3f", perBatteryKWh)) = \(Int(w.rounded())) Wh/km
+
+        Each bar is the limit for that trip distance: the Wh/km at which the Tesla costs exactly the same as petrol. Drive under it and the Tesla is cheaper. Bars are higher on short trips because more of the energy is cheap home charging; on longer trips more comes from DC, so the bars level off towards this line but never go below it.
+        """
     }
 
     private var startPoint: CLLocationCoordinate2D? {
@@ -189,14 +207,21 @@ struct TripPage: View {
                         }
                         .stroke(Theme.blue, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                         // Label just under the line, over the bars: dark halo to read over them, blue glow to stand out.
-                        Text("DC break-even · \(Int(d.rounded())) Wh/km")
+                        Button { showDCInfo = true } label: {
+                            HStack(spacing: 4) {
+                                Text("DC break-even · \(Int(d.rounded())) Wh/km")
+                                Image(systemName: "info.circle").font(.system(size: 11, weight: .medium))
+                            }
                             .font(.app(size: 11, weight: .medium))
                             .foregroundStyle(Color(red: 0.62, green: 0.74, blue: 1))
                             .chartLabelGlow()
                             .shadow(color: Theme.blue.opacity(0.45), radius: 3)
                             .fixedSize()
-                            .position(x: g.size.width - 90, y: h - y(d) + 12)
-                            .allowsHitTesting(false)
+                            .padding(6)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .position(x: g.size.width - 100, y: h - y(d) + 12)
                     }
                 }
                 .frame(height: h)
