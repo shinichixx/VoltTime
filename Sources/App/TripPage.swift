@@ -321,16 +321,16 @@ struct TripPage: View {
         let n = TripKeys.samples(samplesText).count
         return VStack(spacing: 0) {
             TCaption(text: "Settings")
-            link("Petrol car", "\(Fmt.rm(parseNumber(petrolPrice) ?? 0).replacingOccurrences(of: " ", with: ""))/L · \(Self.num(petrolKmL)) km/L") {
+            link("Petrol car", icon: "fuelpump", "\(Fmt.rm(parseNumber(petrolPrice) ?? 0).replacingOccurrences(of: " ", with: ""))/L · \(Self.num(petrolKmL)) km/L") {
                 TripPetrolPage()
             }
-            link("EV charging", "RM\(homeRate) / RM\(dcRate) · \(Int(homeEff))% / \(Int(dcEff))%") {
+            link("EV charging", icon: "ev.charger", "RM\(homeRate) / RM\(dcRate) · \(Int(homeEff))% / \(Int(dcEff))%") {
                 TripChargingPage()
             }
-            link("Battery", String(format: "%.1f kWh · arrive %d%%", usable, endSoc)) {
+            link("Battery", icon: "battery.100percent", String(format: "%.1f kWh · arrive %d%%", usable, endSoc)) {
                 TripBatteryPage(capacity: capacity, fromTessie: car.health.capacityKWh != nil)
             }
-            link("Energy consumption", n == 1 ? "1 sample" : "\(n) samples", last: true) {
+            link("Energy consumption", icon: "gauge.with.dots.needle.67percent", n == 1 ? "1 sample" : "\(n) samples", last: true) {
                 TripSamplesPage(limitWhPerKm: TripMath.calculate(inputs(distance))?.maxWhPerKm)
             }
         }
@@ -338,9 +338,9 @@ struct TripPage: View {
 
     static func num(_ v: Double) -> String { v == v.rounded() ? "\(Int(v))" : String(format: "%.1f", v) }
 
-    private func link<D: View>(_ title: String, _ value: String, last: Bool = false, @ViewBuilder _ dest: @escaping () -> D) -> some View {
+    private func link<D: View>(_ title: String, icon: String, _ value: String, last: Bool = false, @ViewBuilder _ dest: @escaping () -> D) -> some View {
         NavigationLink { dest() } label: {
-            TRow(title, last: last) {
+            TRow(title, icon: icon, last: last) {
                 HStack(spacing: 8) {
                     Text(value).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
                     Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(TeslaDark.dim)
