@@ -67,3 +67,8 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Untested on device.
 - Also in 316: charging stop detail kept on one line: "+51.2 kWh · 28 min" ("about" dropped, single line with slight shrink allowed).
 - Also in 316: grey notes (`TFootnote`) on the Trip pages no longer get an extra 20 pt side padding, so they line up with the row titles (58 pt) like on the Menu pages. Mockup: mockups/footnote_alignment_316.png.
+
+## Build 317: map page redesign (TripMapSheet)
+- Problem: with the keyboard open the search field slid up under the title row and the address results sat above the map (build 315/316 spacing tweaks didn't fix the layout).
+- Now: the map fills the page; search field floats at the top with results as a dropdown card under it; Home / stops / Return home / Total / "Use N km" live in a card at the bottom. `.ignoresSafeArea(.keyboard)` is on the map so the keyboard just covers the bottom card and nothing moves. Mockup: mockups/map_page_redesign_317.png.
+- Untested on device (CI is the only compiler); watch for the bottom card overlapping the Apple Maps logo and the dropdown height.

@@ -732,111 +732,31 @@ struct TripMapSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(TeslaDark.rowLabel)
-                    TextField(stops.count < Self.maxStops ? "Search a stop, or tap the map" : "10 stops is the limit", text: $query)
-                        .submitLabel(.search)
-                        .onSubmit { Task { await search() } }
-                        .disabled(stops.count >= Self.maxStops)
-                }
-                .font(.app(size: 15))
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 10).fill(TSurface.field))
-                .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 8)
-
-                if !results.isEmpty {
-                    List(results, id: \.self) { item in
-                        Button {
-                            add(item.placemark.coordinate, name: item.name ?? query)
-                            results = []; query = ""
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.name ?? "").foregroundStyle(.white)
-                                Text(item.placemark.title ?? "").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
-                            }
-                        }
+            // Map fills the page; the search field floats on top and the stop list sits in a card at the bottom.
+            // The keyboard covers that card, so the search field and the results never move.
+            MapReader { proxy in
+                Map(position: $position) {
+                    if let start { Marker("Home", systemImage: "house.fill", coordinate: start).tint(.green) }
+                    ForEach(Array(stops.enumerated()), id: \.element.id) { i, s in
+                        Marker(s.name, monogram: Text("\(i + 1)"), coordinate: s.coord).tint(.orange)
                     }
-                    .listStyle(.plain)
-                    .frame(maxHeight: 220)
-                }
-
-                MapReader { proxy in
-                    Map(position: $position) {
-                        if let start { Marker("Home", systemImage: "house.fill", coordinate: start).tint(.green) }
-                        ForEach(Array(stops.enumerated()), id: \.element.id) { i, s in
-                            Marker(s.name, monogram: Text("\(i + 1)"), coordinate: s.coord).tint(.orange)
-                        }
-                        ForEach(stops) { s in
-                            if let r = legs[s.id] { MapPolyline(r).stroke(Theme.blue, lineWidth: 5) }
-                        }
-                        if returnHome, let b = backHome {
-                            MapPolyline(b).stroke(Theme.blue.opacity(0.6), style: StrokeStyle(lineWidth: 4, dash: [2, 8]))
-                        }
+                    ForEach(stops) { s in
+                        if let r = legs[s.id] { MapPolyline(r).stroke(Theme.blue, lineWidth: 5) }
                     }
-                    .onTapGesture { p in
-                        if stops.count < Self.maxStops, let c = proxy.convert(p, from: .local) {
-                            add(c, name: "")
-                        }
+                    if returnHome, let b = backHome {
+                        MapPolyline(b).stroke(Theme.blue.opacity(0.6), style: StrokeStyle(lineWidth: 4, dash: [2, 8]))
                     }
                 }
-                .frame(minHeight: 260)
-
-                ScrollView {
-                    VStack(spacing: 0) {
-                        stopRow(icon: AnyView(dot(.green, Image(systemName: "house.fill"))), name: "Home",
-                                value: start == nil ? "location not known yet" : "start", remove: nil)
-                        ForEach(Array(stops.enumerated()), id: \.element.id) { i, s in
-                            stopRow(icon: AnyView(dot(.orange, Text("\(i + 1)"))), name: s.name,
-                                    value: legs[s.id].map { "+\(Int(($0.distance / 1000).rounded())) km" } ?? "…",
-                                    remove: { remove(s) })
-                        }
-                        HStack {
-                            Text("Return home").foregroundStyle(.white)
-                            Spacer()
-                            if returnHome, let b = backHome {
-                                Text("+\(Int((b.distance / 1000).rounded())) km").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
-                            }
-                            Toggle("", isOn: $returnHome).labelsHidden()
-                        }
-                        .font(.app(size: 15))
-                        .padding(.vertical, 8)
-                        .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
-                        HStack {
-                            Text("Total").foregroundStyle(.white)
-                            Spacer()
-                            if busy > 0 { ProgressView() }
-                            else if let t = totalKm { Text("\(Int(t.rounded())) km").bold().foregroundStyle(.white) }
-                            else { Text(stops.isEmpty ? "Add a stop" : "—").foregroundStyle(TeslaDark.rowLabel) }
-                        }
-                        .font(.app(size: 15))
-                        .padding(.vertical, 12)
-                        .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
-                        Text("Up to 10 stops, in the order you add them. Driving distances from Apple Maps.")
-                            .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                .onTapGesture { p in
+                    if stops.count < Self.maxStops, let c = proxy.convert(p, from: .local) {
+                        add(c, name: "")
                     }
-                    .padding(.horizontal, 16)
                 }
-                .frame(maxHeight: 300)
-
-                Button {
-                    if let t = totalKm { onUse(t, destinationKms()); dismiss() }
-                } label: {
-                    Text(totalKm.map { "Use \(Int($0.rounded())) km" } ?? "Use distance")
-                        .font(.app(size: 15, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(totalKm == nil ? TSurface.field : Theme.blue))
-                        .foregroundStyle(.white)
-                }
-                .buttonStyle(.plain)
-                .disabled(totalKm == nil)
-                .padding(16)
             }
-            .background(TSurface.page.ignoresSafeArea())
-            // The keyboard covers the map and stop list instead of squeezing the layout, so the search field stays put.
             .ignoresSafeArea(.keyboard, edges: .bottom)
+            .overlay(alignment: .top) { searchArea }
+            .overlay(alignment: .bottom) { stopsCard }
+            .background(TSurface.page.ignoresSafeArea())
             .navigationTitle("Trip distance")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -845,6 +765,103 @@ struct TripMapSheet: View {
             .onChange(of: returnHome) { _, _ in Task { await refreshBackHome() } }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var searchArea: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").foregroundStyle(TeslaDark.rowLabel)
+                TextField(stops.count < Self.maxStops ? "Search a stop, or tap the map" : "10 stops is the limit", text: $query)
+                    .submitLabel(.search)
+                    .onSubmit { Task { await search() } }
+                    .disabled(stops.count >= Self.maxStops)
+            }
+            .font(.app(size: 16))
+            .padding(.horizontal, 14).frame(height: 46)
+            .background(RoundedRectangle(cornerRadius: 14).fill(TSurface.page.opacity(0.96)))
+
+            if !results.isEmpty {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(Array(results.enumerated()), id: \.offset) { i, item in
+                            Button {
+                                add(item.placemark.coordinate, name: item.name ?? query)
+                                results = []; query = ""
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.name ?? "").font(.app(size: 15)).foregroundStyle(.white)
+                                    Text(item.placemark.title ?? "").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16).padding(.vertical, 11)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            if i < results.count - 1 { Rectangle().fill(TSurface.line).frame(height: 0.5) }
+                        }
+                    }
+                }
+                .frame(maxHeight: 260).fixedSize(horizontal: false, vertical: true)
+                .background(RoundedRectangle(cornerRadius: 14).fill(TSurface.page.opacity(0.96)))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+        }
+        .padding(.horizontal, 16).padding(.top, 10)
+    }
+
+    private var stopsCard: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    stopRow(icon: AnyView(dot(.green, Image(systemName: "house.fill"))), name: "Home",
+                            value: start == nil ? "location not known yet" : "start", remove: nil)
+                    ForEach(Array(stops.enumerated()), id: \.element.id) { i, s in
+                        stopRow(icon: AnyView(dot(.orange, Text("\(i + 1)"))), name: s.name,
+                                value: legs[s.id].map { "+\(Int(($0.distance / 1000).rounded())) km" } ?? "…",
+                                remove: { remove(s) })
+                    }
+                    HStack {
+                        Text("Return home").foregroundStyle(.white)
+                        Spacer()
+                        if returnHome, let b = backHome {
+                            Text("+\(Int((b.distance / 1000).rounded())) km").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+                        }
+                        Toggle("", isOn: $returnHome).labelsHidden()
+                    }
+                    .font(.app(size: 15))
+                    .padding(.vertical, 8)
+                    .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
+                    HStack {
+                        Text("Total").foregroundStyle(.white)
+                        Spacer()
+                        if busy > 0 { ProgressView() }
+                        else if let t = totalKm { Text("\(Int(t.rounded())) km").bold().foregroundStyle(.white) }
+                        else { Text(stops.isEmpty ? "Add a stop" : "—").foregroundStyle(TeslaDark.rowLabel) }
+                    }
+                    .font(.app(size: 15))
+                    .padding(.vertical, 12)
+                    .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
+                }
+            }
+            .frame(maxHeight: 280).fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                if let t = totalKm { onUse(t, destinationKms()); dismiss() }
+            } label: {
+                Text(totalKm.map { "Use \(Int($0.rounded())) km" } ?? "Use distance")
+                    .font(.app(size: 15, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(totalKm == nil ? TSurface.field : Theme.blue))
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+            .disabled(totalKm == nil)
+            .padding(.top, 8)
+        }
+        .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 16)
+        .background(RoundedRectangle(cornerRadius: 18).fill(TSurface.page.opacity(0.97)))
+        .padding(.horizontal, 12).padding(.bottom, 8)
     }
 
     private func dot<C: View>(_ c: Color, _ content: C) -> some View {
