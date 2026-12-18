@@ -83,6 +83,7 @@ struct TripPage: View {
     @State private var progress = ""
     @State private var showMap = false
     @State private var showDCInfo = false
+    @State private var holdKm: Double?   // build 326: tap and hold on the battery graph
 
     private var capacity: Double { car.health.capacityKWh ?? TripKeys.fallbackCapacity }
     private var usable: Double { capacity * ChargeSession.usableShare }
@@ -493,7 +494,7 @@ struct TripPage: View {
             let pts = socPoints
             let lineColor = Color(red: 0.56, green: 0.69, blue: 1)
             VStack(spacing: 6) {
-                TCaption(text: "Battery along the route").padding(.horizontal, -20)
+                TCaption(text: "Battery along the route").padding(.horizontal, -20).opacity(holdKm == nil ? 1 : 0)
                 GeometryReader { g in
                     let w = g.size.width, h = g.size.height
                     let x: (Double) -> CGFloat = { w * CGFloat($0 / max(route.km, 1)) }
@@ -549,6 +550,22 @@ struct TripPage: View {
                                 .overlay(Circle().stroke(Color(white: 0.85), lineWidth: 1.2))
                                 .position(x: min(w - 9, max(9, x(s.charger.along))), y: min(h - 9, max(9, y(s.arrive))))
                         }
+                        if let k = holdKm {
+                            let soc = socAt(k, pts)
+                            let px = x(k)
+                            Path { q in q.move(to: CGPoint(x: px, y: 0)); q.addLine(to: CGPoint(x: px, y: h)) }
+                                .stroke(Color.white, lineWidth: 1)
+                            Circle().fill(lineColor).frame(width: 9, height: 9).position(x: px, y: y(soc))
+                            ChartReadingBox(summary: "km \(Int(k.rounded()))", items: [
+                                ChartReadingBox.Item(icon: .sf(soc >= 88 ? "battery.100" : soc >= 63 ? "battery.75" : soc >= 38 ? "battery.50" : soc >= 13 ? "battery.25" : "battery.0"),
+                                                     color: Theme.green, text: "\(Int(soc.rounded()))%")
+                            ])
+                            .position(x: min(max(px, 70), w - 70), y: -20)
+                        }
+                        Rectangle().fill(Color.clear).contentShape(Rectangle())
+                            .holdToRead { at in
+                                holdKm = at.map { min(max(Double($0 / max(w, 1)), 0), 1) * route.km }
+                            }
                     }
                 }
                 .frame(height: 128)
