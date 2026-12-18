@@ -1058,7 +1058,8 @@ struct TripMapSheet: View {
                     ForEach(Array(stops.enumerated()), id: \.element.id) { i, s in
                         stopRow(icon: AnyView(dot(.orange, Text("\(i + 1)"))), name: s.name,
                                 value: legs[s.id].map { "+\(Int(($0.distance / 1000).rounded())) km" } ?? "…",
-                                remove: { remove(s) })
+                                remove: { remove(s) },
+                                reorder: stops.count > 1 ? (up: i > 0, down: i < stops.count - 1, move: { move(s, by: $0) }) : nil)
                     }
                     HStack {
                         Text("Return home").foregroundStyle(.white)
@@ -1066,8 +1067,9 @@ struct TripMapSheet: View {
                         if returnHome, let b = backHome {
                             Text("+\(Int((b.distance / 1000).rounded())) km").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
                         }
-                        Toggle("", isOn: $returnHome).labelsHidden()
+                        Toggle("", isOn: $returnHome).labelsHidden().fixedSize()
                     }
+                    .padding(.horizontal, 4)
                     .font(.app(size: 15))
                     .padding(.vertical, 8)
                     .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
@@ -1109,12 +1111,27 @@ struct TripMapSheet: View {
             .frame(width: 22, height: 22).background(Circle().fill(c))
     }
 
-    private func stopRow(icon: AnyView, name: String, value: String, remove: (() -> Void)?) -> some View {
+    private func stopRow(icon: AnyView, name: String, value: String, remove: (() -> Void)?,
+                         reorder: (up: Bool, down: Bool, move: (Int) -> Void)? = nil) -> some View {
         HStack(spacing: 10) {
             icon
             Text(name.isEmpty ? "Dropped pin" : name).foregroundStyle(.white).lineLimit(1)
             Spacer()
             Text(value).font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+            if let reorder {
+                HStack(spacing: 4) {
+                    Button { reorder.move(-1) } label: {
+                        Image(systemName: "chevron.up").font(.system(size: 14, weight: .semibold)).frame(width: 28, height: 28)
+                    }
+                    .disabled(!reorder.up)
+                    Button { reorder.move(1) } label: {
+                        Image(systemName: "chevron.down").font(.system(size: 14, weight: .semibold)).frame(width: 28, height: 28)
+                    }
+                    .disabled(!reorder.down)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(TeslaDark.rowLabel)
+            }
             if let remove {
                 Button(action: remove) {
                     Image(systemName: "minus.circle").font(.system(size: 20)).foregroundStyle(Theme.rouge)
@@ -1171,6 +1188,15 @@ struct TripMapSheet: View {
             await leg(to: s.id, from: from, at: c)
             await refreshBackHome()
         }
+    }
+
+    /// Swap a stop with its neighbour: the order is the driving order, so every leg is worked out again.
+    private func move(_ s: Stop, by d: Int) {
+        guard let i = stops.firstIndex(of: s), stops.indices.contains(i + d) else { return }
+        stops.swapAt(i, i + d)
+        legs = [:]
+        backHome = nil
+        Task { await rebuild() }
     }
 
     private func remove(_ s: Stop) {
