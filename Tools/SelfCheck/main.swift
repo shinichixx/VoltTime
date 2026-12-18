@@ -110,6 +110,10 @@ if let pl = TripMath.plan(distanceKm: 530, whPerKm: 214, usableKWh: 76.8, startS
     check("plan charge to", String(format: "%.0f", pl.stops.first?.chargeTo ?? -1), "88")
     check("plan arrive home", String(format: "%.0f", pl.arriveHomeSoc), "20")
 } else { check("plan", "nil", "plan") }
+if let pe = TripMath.plan(distanceKm: 530, whPerKm: 214, usableKWh: 76.8, startSoc: 100, reserve: 15, maxCharge: 90, chargerKW: 250, endSoc: 20) {
+    check("plan arrive home 20", String(format: "%.0f", pe.arriveHomeSoc), "20")
+    check("plan stop arrive 15", String(format: "%.0f", pe.stops.first?.arriveSoc ?? -1), "15")
+} else { check("plan end", "nil", "plan") }
 check("plan two stops at 80%", "\(TripMath.plan(distanceKm: 530, whPerKm: 214, usableKWh: 76.8, startSoc: 100, reserve: 20, maxCharge: 80, chargerKW: 250)?.stops.count ?? -1)", "2")
 check("plan no stop", "\(TripMath.plan(distanceKm: 200, whPerKm: 214, usableKWh: 76.8, startSoc: 100, reserve: 20, maxCharge: 90, chargerKW: 250)?.stops.count ?? -1)", "0")
 var trip80 = tripIn; trip80.startSoc = 0.8

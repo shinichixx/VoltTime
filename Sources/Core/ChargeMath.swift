@@ -358,22 +358,23 @@ enum TripMath {
     }
 
     /// Leave at startSoc, never go below reserve; each stop charges only what the rest of the trip needs
-    /// (to reach home at the reserve), capped at maxCharge. nil when the trip can't be done that way
+    /// (to reach home at endSoc, default the reserve), capped at maxCharge. nil when the trip can't be done that way
     /// (max charge not above the reserve, start at or below the reserve, or more than 30 stops).
     static func plan(distanceKm: Double, whPerKm: Double, usableKWh: Double, startSoc: Double,
-                     reserve: Double, maxCharge: Double, chargerKW: Double) -> Plan? {
+                     reserve: Double, maxCharge: Double, chargerKW: Double, endSoc: Double? = nil) -> Plan? {
         guard distanceKm > 0, whPerKm > 0, usableKWh > 0, startSoc > reserve, maxCharge > reserve,
               startSoc <= 100, maxCharge <= 100, reserve >= 0 else { return nil }
+        let home = endSoc ?? reserve   // battery wanted on arrival home (Battery page "Arrive home with")
         let kmPerPct = usableKWh / 100 * 1000 / whPerKm
         var soc = startSoc, at = 0.0
         var stops: [Stop] = []
         while true {
             let reach = at + (soc - reserve) * kmPerPct
-            if reach >= distanceKm - 0.001 {
+            if soc - (distanceKm - at) / kmPerPct >= home - 0.001 {
                 return Plan(stops: stops, arriveHomeSoc: soc - (distanceKm - at) / kmPerPct)
             }
             guard stops.count < 30 else { return nil }
-            let need = (distanceKm - reach) / kmPerPct + reserve
+            let need = (distanceKm - reach) / kmPerPct + home
             let to = min(maxCharge, (need * 10).rounded(.up) / 10)
             var minutes = 0.0
             if case let .ok(m, _, _, _) = PublicMath.estimate(start: reserve, end: to, maxKW: chargerKW, rate: 0, perMinute: false) {
