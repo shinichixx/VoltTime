@@ -128,5 +128,6 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - 327 (hold): the battery graph box appears after a 0.5 s hold (`holdToRead(after: 0.5)`), like the trip bars did.
 - 327 (map): Trip Calculator has a "Route map" row under Charging plan (`TripRouteMapPage`): whole route line, home, destinations (orange pins) and numbered charging stops (white), fitted to the route. Untested on device.
 
-## Build 328: battery graph edge to edge, charging at destinations marked
+## Builds 328-329: battery graph edge to edge, charging at destinations marked
 - The Trip Calculator battery graph now runs the full screen width (caption keeps its 24 pt inset). Every charge is a white numbered ring in driving order (destination charges and road stops together); a destination with a charge shows the ring on the curve plus its dashed line and label, instead of the orange dot. Why: Ridhuan wanted to see charging also happens at destinations. Mockup: mockups/graph_edge_destinations_328.png. Untested on device.
+- 329: per-destination charger toggle on the Trip distance map rows (bolt button, `TripRouteData.Stop.charger`, nil = yes). With Charge at destinations on and the toggle off, the plan charges at the nearest DC charger within 25 km along the route (`DestCharge.nearby`): shown in Charging plan Route right after the destination, its time is NOT added to travel/charging time, its energy is priced at the public rate. No such charger = no charge there. Untested on device.

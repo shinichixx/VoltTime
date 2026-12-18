@@ -134,7 +134,7 @@ struct TripPage: View {
         guard needsStops, let route, let p = percentPerKm, onRouteKey == chargerKey, let onRoute else { return nil }
         return ChargePlanner.planTrip(chargers: onRoute, km: route.km, seconds: route.seconds, start: Double(startSoc), perKm: p,
                                       target: Double(endSoc), reserve: Double(reserve), maxCharge: Double(maxCharge),
-                                      destinations: route.stops.map(\.km), destLeave: destCharge ? Double(destLeave) : nil, fast: fastOnly)
+                                      destinations: route.stops.map(\.km), destHasCharger: route.stops.map { $0.charger ?? true }, destLeave: destCharge ? Double(destLeave) : nil, fast: fastOnly)
     }
     private var arrivalSoc: Double? {
         if let plan { return plan.arrival }
@@ -157,12 +157,14 @@ struct TripPage: View {
         let price = parseNumber(petrolPrice) ?? 0
         guard drivingKmL > 0, price > 0 else { return nil }
         var dcKWh = plan?.stops.reduce(0) { $0 + ($1.leave - $1.arrive) / 100 * usable } ?? 0
-        let destKWh = (plan?.destinations ?? []).reduce(0) { $0 + ($1.leave - $1.arrive) / 100 * usable }
+        let destKWh = (plan?.destinations ?? []).filter { $0.nearby == nil }.reduce(0) { $0 + ($1.leave - $1.arrive) / 100 * usable }
+        let nearKWh = (plan?.destinations ?? []).filter { $0.nearby != nil }.reduce(0) { $0 + ($1.leave - $1.arrive) / 100 * usable }
         let homeKWh = max(0, (Double(startSoc) - arrive) / 100 * usable)
         let homeCost = homeKWh / (homeEff / 100) * (parseNumber(homeRate) ?? 0)
         let dcCost = dcKWh / (dcEff / 100) * (parseNumber(dcRate) ?? 0)
             + destKWh / (homeEff / 100) * (parseNumber(destRate) ?? 0)   // destination charging counts with the public cost
-        dcKWh += destKWh
+            + nearKWh / (dcEff / 100) * (parseNumber(dcRate) ?? 0)       // a public charger near the destination
+        dcKWh += destKWh + nearKWh
         let litres = km / drivingKmL
         return TripMath.Result(budget: litres * price, litres: litres, homeKWh: homeKWh, homeCost: homeCost, dcKWh: dcKWh, dcCost: dcCost,
                                totalKWh: homeKWh + dcKWh, maxWhPerKm: wh, homeOnly: false, maxSpeed: nil)
@@ -1014,6 +1016,7 @@ struct TripMapSheet: View {
         let id = UUID()
         var name: String
         var lat: Double, lon: Double
+        var charger = true   // build 329: a charger at this destination
         var coord: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
     }
 
@@ -1023,7 +1026,7 @@ struct TripMapSheet: View {
     init(start: CLLocationCoordinate2D?, initial: TripRouteData?, onUse: @escaping (TripRouteData) -> Void) {
         self.start = start
         self.onUse = onUse
-        _stops = State(initialValue: (initial?.stops ?? []).map { Stop(name: $0.name, lat: $0.lat, lon: $0.lon) })
+        _stops = State(initialValue: (initial?.stops ?? []).map { Stop(name: $0.name, lat: $0.lat, lon: $0.lon, charger: $0.charger ?? true) })
         _returnHome = State(initialValue: initial?.returnHome ?? true)
     }
 
@@ -1126,7 +1129,8 @@ struct TripMapSheet: View {
                         stopRow(icon: AnyView(dot(.orange, Text("\(i + 1)"))), name: s.name,
                                 value: legs[s.id].map { "+\(Int(($0.distance / 1000).rounded())) km" } ?? "…",
                                 remove: { remove(s) },
-                                reorder: stops.count > 1 ? (id: s.id, ()) : nil)
+                                reorder: stops.count > 1 ? (id: s.id, ()) : nil,
+                                charger: Binding(get: { s.charger }, set: { v in if let k = stops.firstIndex(where: { $0.id == s.id }) { stops[k].charger = v } }))
                     }
                     HStack {
                         Text("Return home").foregroundStyle(.white)
@@ -1182,12 +1186,17 @@ struct TripMapSheet: View {
     @State private var dragY: CGFloat = 0
 
     private func stopRow(icon: AnyView, name: String, value: String, remove: (() -> Void)?,
-                         reorder: (id: UUID, _: Void)? = nil) -> some View {
+                         reorder: (id: UUID, _: Void)? = nil, charger: Binding<Bool>? = nil) -> some View {
         HStack(spacing: 10) {
             icon
             Text(name.isEmpty ? "Dropped pin" : name).foregroundStyle(.white).lineLimit(1)
             Spacer()
             Text(value).font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+            if let charger {
+                // Build 329: is there a charger at this destination? Off = charge somewhere close instead.
+                Toggle(isOn: charger) { Image(systemName: charger.wrappedValue ? "bolt.fill" : "bolt.slash") }
+                    .toggleStyle(.button).tint(Theme.green).labelStyle(.iconOnly)
+            }
             if let reorder {
                 Image(systemName: "line.3.horizontal")
                     .font(.system(size: 16, weight: .semibold))
@@ -1233,7 +1242,7 @@ struct TripMapSheet: View {
         var seconds = stops.reduce(0.0) { $0 + (legs[$1.id]?.expectedTravelTime ?? 0) }
         if returnHome, let b = backHome { lines.append(b.polyline); seconds += b.expectedTravelTime }
         let kms = destinationKms()
-        let list = stops.indices.map { TripRouteData.Stop(name: kms[$0].name, lat: stops[$0].lat, lon: stops[$0].lon, km: kms[$0].km) }
+        let list = stops.indices.map { TripRouteData.Stop(name: kms[$0].name, lat: stops[$0].lat, lon: stops[$0].lon, km: kms[$0].km, charger: stops[$0].charger) }
         return TripRouteData(start: [start.latitude, start.longitude], stops: list, returnHome: returnHome && backHome != nil,
                              km: totalKm, seconds: seconds, points: TripRouteData.thin(lines))
     }
@@ -1373,7 +1382,7 @@ struct TripPlanPage: View {
     @AppStorage(TripKeys.fastOnly) private var fastOnly = false
     @FocusState private var focus: String?
 
-    private enum Kind { case charge(Int), destination(Int) }
+    private enum Kind { case charge(Int), destination(Int), nearby(Int) }
     private struct Item: Identifiable { let id: Int; let kind: Kind; let km: Double }
 
     var body: some View {
@@ -1415,8 +1424,15 @@ struct TripPlanPage: View {
                                          bar: (s.arrive, s.leave), last: false)
                                 }
                                 .buttonStyle(.plain)
+                            case .nearby(let i):
+                                let dc = plan!.destinations.first { $0.index == i }!
+                                step(dot: AnyView(Image(systemName: "bolt.fill")), color: Theme.orange,
+                                     title: dc.nearby?.name ?? "Charger near the destination",
+                                     detail: "No charger at the destination · +\(String(format: "%.1f", (dc.leave - dc.arrive) / 100 * usable)) kWh",
+                                     detail2: "Charge \(Int(dc.arrive.rounded()))% → \(Int(dc.leave.rounded()))% · not counted in travel time",
+                                     km: "km \(Int(dc.km.rounded()))", sub: nil, bar: (dc.arrive, dc.leave), last: false)
                             case .destination(let i):
-                                let dc = plan?.destinations.first { $0.index == i && $0.leave > $0.arrive + 0.5 }
+                                let dc = plan?.destinations.first { $0.index == i && $0.nearby == nil && $0.leave > $0.arrive + 0.5 }
                                 step(dot: AnyView(Image(systemName: "mappin")), color: Theme.blue,
                                      title: route.stops[i].name.isEmpty ? "Dropped pin" : route.stops[i].name, detail: "Destination \(i + 1)",
                                      detail2: dc.map { "Charge there · \(Int($0.arrive.rounded()))% → \(Int($0.leave.rounded()))%" },
@@ -1494,6 +1510,7 @@ struct TripPlanPage: View {
         var all: [(Double, Kind)] = (plan?.stops ?? []).indices.map { (plan!.stops[$0].charger.along, .charge($0)) }
         let shown = route.returnHome ? route.stops.count : max(0, route.stops.count - 1)
         all += (0..<shown).map { (route.stops[$0].km, .destination($0)) }
+        all += (plan?.destinations ?? []).filter { $0.nearby != nil && $0.leave > $0.arrive + 0.5 }.map { ($0.km + 0.001, .nearby($0.index)) }
         all.sort { a, b in
             if a.0 != b.0 { return a.0 < b.0 }
             if case .destination = a.1 { return true }
