@@ -1002,7 +1002,7 @@ struct TripPlanPage: View {
                                 let s = p.stops[i]
                                 step(dot: AnyView(Text("\(i + 1)")), color: Theme.orange,
                                      title: "Charge \(Int(s.arriveSoc))% → \(Int(s.chargeTo.rounded()))%",
-                                     detail: "+\(String(format: "%.1f", s.addedKWh)) kWh · about \(Int(s.minutes.rounded())) min (\(Int(chargerKW)) kW charger)",
+                                     detail: "+\(String(format: "%.1f", s.addedKWh)) kWh · about \(Int(s.minutes.rounded())) min",
                                      km: "km \(Int(s.km))", sub: "arrive \(Int(s.arriveSoc))%",
                                      bar: (s.arriveSoc, s.chargeTo), last: false)
                             case .destination(let i):
