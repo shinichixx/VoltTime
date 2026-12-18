@@ -544,8 +544,7 @@ struct TripPage: View {
                         Text("Home").position(x: 14, y: 6)
                         if route.returnHome { Text("Home").position(x: w - 14, y: 6) }
                         ForEach(Array(route.stops.enumerated()), id: \.offset) { i, d in
-                            let name = d.name.count > 16 ? String(d.name.prefix(15)) + "…" : d.name
-                            Text("\(i + 1) \(name)").foregroundStyle(Color.orange.opacity(0.9)).lineLimit(1)
+                            Text(route.stops.count > 1 ? "Destination \(i + 1)" : "Destination").foregroundStyle(Color.orange.opacity(0.9)).lineLimit(1)
                                 .fixedSize()
                                 .position(x: min(w - 40, max(60, w * CGFloat(d.km / max(route.km, 1)))), y: 6)
                         }
