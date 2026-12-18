@@ -835,21 +835,14 @@ struct TripChargingPage: View {
 struct TripBatteryPage: View {
     let capacity: Double
     let fromTessie: Bool
-    @AppStorage(TripKeys.endSoc) private var endSoc = 20
 
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
                 TCaption(text: "Battery")
                 TRow("Usable battery", icon: "battery.100percent",
-                     subtitle: "\(String(format: "%.1f", capacity)) kWh \(fromTessie ? "now (Tessie)" : "(default until Tessie reads it)") × 95.5% usable") {
+                     subtitle: "\(String(format: "%.1f", capacity)) kWh \(fromTessie ? "now (Tessie)" : "(default until Tessie reads it)") × 95.5% usable", last: true) {
                     TValue(value: String(format: "%.1f", capacity * ChargeSession.usableShare), unit: "kWh")
-                }
-                TRow("Arrive home with", icon: "battery.25percent", last: true) {
-                    HStack(spacing: 10) {
-                        TValue(value: "\(endSoc)%")
-                        TStepper(value: $endSoc, range: 0...90, step: 5)
-                    }
                 }
                 TFootnote(text: "You leave at 100% and charge back to 100% at home afterwards. The usable battery follows Tessie's battery health, so it shrinks as the pack ages.")
                     .padding(.top, 10)
@@ -1318,7 +1311,7 @@ struct TripPlanPage: View {
     @AppStorage(TripKeys.startSoc) private var startSoc = 100
     @AppStorage(TripKeys.reserve) private var reserve = 20
     @AppStorage(TripKeys.maxCharge) private var maxCharge = 90
-    @AppStorage(TripKeys.endSoc) private var endSoc = 20   // set in the Battery page
+    @AppStorage(TripKeys.endSoc) private var endSoc = 20   // set in the Settings below
 
     private enum Kind { case charge(Int), destination(Int) }
     private struct Item: Identifiable { let id: Int; let kind: Kind; let km: Double }
@@ -1372,7 +1365,7 @@ struct TripPlanPage: View {
                              color: route.returnHome ? Theme.green : Theme.blue,
                              title: route.returnHome ? "Arrive home" : (route.stops.last.map { $0.name.isEmpty ? "Dropped pin" : $0.name } ?? "Arrive"),
                              detail: "Battery \(Int(arrival.rounded()))%", detail2: nil, km: "km \(Int(route.km.rounded()))",
-                             sub: route.returnHome ? "set in Battery › Arrive home with" : nil, bar: nil, last: true)
+                             sub: route.returnHome ? "set below in Arrive home with" : nil, bar: nil, last: true)
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 6)
@@ -1390,8 +1383,11 @@ struct TripPlanPage: View {
                 TRow("Arrive at DC charger", icon: "battery.25percent") {
                     HStack(spacing: 10) { TValue(value: "\(reserve)%"); TStepper(value: $reserve, range: 5...50, step: 5) }
                 }
-                TRow("Charge up to", icon: "bolt.fill", last: true) {
+                TRow("Charge up to", icon: "bolt.fill") {
                     HStack(spacing: 10) { TValue(value: "\(maxCharge)%"); TStepper(value: $maxCharge, range: 50...100, step: 5) }
+                }
+                TRow("Arrive home with", icon: "battery.25percent", last: true) {
+                    HStack(spacing: 10) { TValue(value: "\(endSoc)%"); TStepper(value: $endSoc, range: 0...90, step: 5) }
                 }
                 TFootnote(text: "Chargers are DC CCS2 sites from Open Charge Map within a few km of the route, the same source as Navigate. The route and hills come from Apple Maps and Open-Meteo. Each stop charges only what the rest of the trip needs, up to the max. Charge times follow the Model 3 charging curve at the charger's power.")
                     .padding(.top, 10)
