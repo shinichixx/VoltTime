@@ -1227,10 +1227,24 @@ struct TripMapSheet: View {
         guard let i = stops.firstIndex(of: s) else { return }
         let j = min(max(i + d, 0), stops.count - 1)
         guard j != i else { return }
-        stops.insert(stops.remove(at: i), at: j)
-        legs = [:]
-        backHome = nil
-        Task { await rebuild() }
+        withAnimation(.easeInOut(duration: 0.2)) { stops.insert(stops.remove(at: i), at: j) }
+        // Keep the old distances on screen until the new ones are ready, so the rows don't flicker.
+        Task { await recalc() }
+    }
+
+    /// Work out every leg again in the current order and swap them in all at once.
+    private func recalc() async {
+        let order = stops
+        var from = start
+        var fresh: [UUID: MKRoute] = [:]
+        for s in order {
+            if let f = from, let r = await route(f, s.coord) { fresh[s.id] = r }
+            from = s.coord
+        }
+        guard order == stops else { return }
+        legs = fresh
+        if returnHome, let last = order.last, let st = start { backHome = await route(last.coord, st) } else { backHome = nil }
+        fit()
     }
 
     private func remove(_ s: Stop) {
