@@ -1002,7 +1002,7 @@ struct TripPlanPage: View {
                                 let s = p.stops[i]
                                 step(dot: AnyView(Text("\(i + 1)")), color: Theme.orange,
                                      title: "Charge \(Int(s.arriveSoc))% → \(Int(s.chargeTo.rounded()))%",
-                                     detail: "+\(String(format: "%.1f", s.addedKWh)) kWh · about \(Int(s.minutes.rounded())) min",
+                                     detail: "+\(String(format: "%.1f", s.addedKWh)) kWh · \(Int(s.minutes.rounded())) min",
                                      km: "km \(Int(s.km))", sub: "arrive \(Int(s.arriveSoc))%",
                                      bar: (s.arriveSoc, s.chargeTo), last: false)
                             case .destination(let i):
@@ -1075,7 +1075,7 @@ struct TripPlanPage: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.app(size: 15)).foregroundStyle(.white)
                 Text(detail).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1).minimumScaleFactor(0.8)
                 if let bar {
                     GeometryReader { g in
                         ZStack(alignment: .leading) {

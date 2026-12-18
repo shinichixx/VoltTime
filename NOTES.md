@@ -65,3 +65,4 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Trip distance map sheet: the search field now has 20 pt above it (was 8), so it no longer touches the title/Cancel row when the keyboard is open.
 - Charging plan: row "Arrive at DC charger" renamed "Lowest battery". The setting (`trip.reservePct`) is the minimum battery at every DC charger and when arriving home, so the old title was wrong.
 - Untested on device.
+- Also in 316: charging stop detail kept on one line: "+51.2 kWh · 28 min" ("about" dropped, single line with slight shrink allowed).
