@@ -494,7 +494,7 @@ struct TripPage: View {
             let pts = socPoints
             let lineColor = Color(red: 0.56, green: 0.69, blue: 1)
             VStack(spacing: 6) {
-                TCaption(text: "Battery along the route").padding(.horizontal, -20).opacity(holdKm == nil ? 1 : 0)
+                TCaption(text: "Battery along the route").padding(.horizontal, 4).opacity(holdKm == nil ? 1 : 0)
                 GeometryReader { g in
                     let w = g.size.width, h = g.size.height
                     let x: (Double) -> CGFloat = { w * CGFloat($0 / max(route.km, 1)) }
@@ -533,22 +533,30 @@ struct TripPage: View {
                             for p in pts.dropFirst() { q.addLine(to: CGPoint(x: x(p.km), y: y(p.soc))) }
                         }
                         .stroke(lineColor, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                        // Build 328: every charge is a white numbered ring in driving order: at the destinations
+                        // where the car charges, and at the road stops. Destinations without a charge keep the orange dot.
+                        let charges = ((plan?.stops ?? []).map { (km: $0.charger.along, arrive: $0.arrive, dest: -1) }
+                                       + (plan?.destinations ?? []).filter { $0.leave > $0.arrive + 0.5 }.map { (km: $0.km, arrive: $0.arrive, dest: $0.index) })
+                            .sorted { $0.km < $1.km }
+                        let chargedDest = Set(charges.map(\.dest))
                         ForEach(Array(route.stops.enumerated()), id: \.offset) { i, d in
                             let px = min(w - 9, max(9, x(d.km)))
-                            let py = min(h - 9, max(9, y(socAt(d.km, pts))))
+                            let py = min(h - 9, max(9, y(chargedDest.contains(i) ? (plan?.destinations.first { $0.index == i }?.arrive ?? socAt(d.km, pts)) : socAt(d.km, pts))))
                             Path { q in q.move(to: CGPoint(x: px, y: py + 9)); q.addLine(to: CGPoint(x: px, y: h)) }
                                 .stroke(Color.orange.opacity(0.55), style: StrokeStyle(lineWidth: 0.8, dash: [2, 3]))
-                            Text("\(i + 1)").font(.system(size: 10, weight: .bold)).foregroundStyle(.black)
-                                .frame(width: 17, height: 17)
-                                .background(Circle().fill(Color.orange))
-                                .position(x: px, y: py)
+                            if !chargedDest.contains(i) {
+                                Text("\(i + 1)").font(.system(size: 10, weight: .bold)).foregroundStyle(.black)
+                                    .frame(width: 17, height: 17)
+                                    .background(Circle().fill(Color.orange))
+                                    .position(x: px, y: py)
+                            }
                         }
-                        ForEach(Array((plan?.stops ?? []).enumerated()), id: \.offset) { i, s in
+                        ForEach(Array(charges.enumerated()), id: \.offset) { i, c in
                             Text("\(i + 1)").font(.system(size: 10, weight: .medium)).foregroundStyle(.white)
                                 .frame(width: 17, height: 17)
                                 .background(Circle().fill(Color(red: 0.09, green: 0.094, blue: 0.1)))
                                 .overlay(Circle().stroke(Color(white: 0.85), lineWidth: 1.2))
-                                .position(x: min(w - 9, max(9, x(s.charger.along))), y: min(h - 9, max(9, y(s.arrive))))
+                                .position(x: min(w - 9, max(9, x(c.km))), y: min(h - 9, max(9, y(c.arrive))))
                         }
                         if let k = holdKm {
                             let soc = socAt(k, pts)
@@ -585,7 +593,6 @@ struct TripPage: View {
                 .font(.app(size: 10)).foregroundStyle(TeslaDark.dim)
             }
             .padding(.top, 8)
-            .padding(.horizontal, 24)
         }
     }
 
