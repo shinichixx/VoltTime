@@ -3,7 +3,7 @@
 Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the only compiler. Full user-facing docs: `docs/TESLAR.md` (shown in-app, updated every build). History: `CHANGELOG.md`.
 
 ## Architecture
-- Every swipe page (My Car, My Home, Simulation, Trip Calculator) uses the same title/subtitle block (`PageTitle` size/kerning/top, subtitle 15 pt at 54 pt, left at 7% + inset), and scrolled rows fade out under the top instead of a hard cut. New pages must copy this.
+- Every swipe page (My Car, My Home, Charge Calculator, Trip Calculator) uses the same title/subtitle block (`PageTitle` size/kerning/top, subtitle 15 pt at 54 pt, left at 7% + inset), and scrolled rows fade out under the top instead of a hard cut. New pages must copy this.
 - Sources/App: pages + models (CarModel = Tessie/car, HomeModel/HALive/ImpactData = Home Assistant, Backup.swift = backup/snapshots). Sources/Core: charge maths.
 - Services: Tessie (car), Home Assistant (HTTP + WebSocket, home Wi-Fi first via HARoute, Tailscale away), Tesla Fleet (Supercharger meter), Open Charge Map (chargers; one shared request in `OpenChargeMap`), Open-Meteo (elevation).
 - File pickers: copy-mode UIDocumentPickerViewController via FilePicker.swift only.
@@ -80,3 +80,8 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Arrive home is set only in the Battery page; the Charging plan page does not have its own setting.
 - Untested on device (CI is the only compiler); SelfCheck has a new case (reserve 15, home 20).
 - Also in 318: the Route caption shows "Kilometer mode" (distance set with the bar/slider, no map destinations) or "Destination mode" (map destinations in the route).
+
+## Builds 319-320: Charge Calculator rename, battery bar touch
+- The third page's title is now "Charge Calculator" (was "Simulation") and its subtitle "When to start charging, and what it costs" (41 chars, same length as the Trip Calculator one, fits one line). The Home/Public charging switch and the code names (SimulationPage, SimulateView) are unchanged.
+- A combined "Plan" tab (Simulation + Trip behind one switch) was mocked up and dropped by Ridhuan; the four pages stay as they are.
+- Build 320: on the battery bar (TBatteryBar) only the white limit handle takes touch (hold 0.5 s, then drag to set the limit); the rest of the bar passes touches through so swiping over it changes the page.

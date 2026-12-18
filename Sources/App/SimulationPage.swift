@@ -10,13 +10,13 @@ struct SimulationPage: View {
         VStack(spacing: 0) {
             // Title and line exactly where My Car / My Home put theirs (PageTitle; line at 54 pt).
             ZStack(alignment: .topLeading) {
-                Text("Simulation")
+                Text("Charge Calculator")
                     .font(.app(size: PageTitle.size, weight: .semibold))
                     .kerning(PageTitle.kerning)
                     .foregroundStyle(.white)
                     .frame(height: 32)
                     .padding(.top, PageTitle.top)
-                Text("Nothing is sent to the vehicle")
+                Text("When to start charging, and what it costs")
                     .font(.app(size: 15))
                     .foregroundStyle(TeslaDark.rowLabel)
                     .padding(.top, 54)

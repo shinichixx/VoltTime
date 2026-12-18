@@ -385,21 +385,30 @@ struct TBatteryBar: View {
                     .frame(width: 3.5, height: 11)
                     .offset(x: 5)
             }
-            .contentShape(Rectangle().inset(by: -10))
-            // Press and hold half a second before it moves, so a sideways page swipe can't change it by accident.
-            .gesture(
-                LongPressGesture(minimumDuration: 0.5).sequenced(before: DragGesture(minimumDistance: 0))
-                    .onChanged { v in
-                        guard let onDrag, case .second(true, let drag) = v else { return }
-                        if !armed { armed = true; UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
-                        if let drag {
-                            let pct = ((drag.location.x - 3) / inner * 100).rounded()
-                            onDrag(min(max(pct, range.lowerBound), range.upperBound))
-                        }
-                    }
-                    .onEnded { _ in armed = false },
-                including: onDrag == nil ? .none : .all
-            )
+            .coordinateSpace(name: "tbar")
+            // Only the white handle takes the touch: press and hold it half a second, then drag. Everywhere else
+            // on the bar the touch falls through, so a sideways swipe over the bar still changes the page.
+            .overlay(alignment: .leading) {
+                if onDrag != nil {
+                    Color.clear
+                        .frame(width: 40, height: g.size.height + 8)
+                        .contentShape(Rectangle())
+                        .offset(x: 3 + inner * l - 20)
+                        .gesture(
+                            LongPressGesture(minimumDuration: 0.5)
+                                .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("tbar")))
+                                .onChanged { v in
+                                    guard let onDrag, case .second(true, let drag) = v else { return }
+                                    if !armed { armed = true; UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+                                    if let drag {
+                                        let pct = ((drag.location.x - 3) / inner * 100).rounded()
+                                        onDrag(min(max(pct, range.lowerBound), range.upperBound))
+                                    }
+                                }
+                                .onEnded { _ in armed = false }
+                        )
+                }
+            }
             .scaleEffect(y: armed ? 1.08 : 1)
         }
         .frame(height: 30)
