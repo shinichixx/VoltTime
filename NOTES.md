@@ -56,3 +56,4 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Problem: on the Trip distance (multi-stop map) sheet, tapping "Search a stop, or tap the map" raised the keyboard, which squeezed the VStack (map min height 260 + stop list up to 300 + button) and pushed the search field off the top, so Ridhuan couldn't see what he typed.
 - Fix: `.ignoresSafeArea(.keyboard, edges: .bottom)` on the sheet's VStack in `TripMapSheet` (TripPage.swift). The keyboard now covers the map and stop list; the field and results list stay at the top. Layout otherwise unchanged.
 - Untested on device.
+- Also in 315: removed the "Before the trip" section (Leave home with) from the EV charging page; the same setting (`trip.startSocPct`) stays on the Charging plan page.

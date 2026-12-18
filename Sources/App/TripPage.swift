@@ -517,7 +517,6 @@ struct TripPetrolPage: View {
 }
 
 struct TripChargingPage: View {
-    @AppStorage(TripKeys.startSoc) private var startSoc = 100
     @AppStorage(TripKeys.homeRate) private var homeRate = "0.55"
     @AppStorage(TripKeys.dcRate) private var dcRate = "0.99"
     @AppStorage(TripKeys.homeEff) private var homeEff = 90.0
@@ -527,13 +526,6 @@ struct TripChargingPage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                TCaption(text: "Before the trip")
-                TRow("Leave home with", icon: "battery.100percent.bolt", subtitle: "Charge at home before you go", last: true) {
-                    HStack(spacing: 10) {
-                        TValue(value: "\(startSoc)%")
-                        TStepper(value: $startSoc, range: 50...100, step: 5)
-                    }
-                }
                 TCaption(text: "Rates")
                 TRow("Home rate", icon: "house") {
                     TNumberField(text: $homeRate, unit: "RM/kWh", focus: $focus, key: "hr")
