@@ -20,6 +20,23 @@ enum TripKeys {
     static let reserve = "trip.reservePct"        // Int, lowest battery between charges (default 20)
     static let maxCharge = "trip.maxChargePct"    // Int, charge up to at a stop (default 90)
 
+    static let destinations = "trip.destinations" // "name|km;name|km" picked on the map, km from home along the route
+    static let destDistance = "trip.destDistanceKm" // trip distance those destinations belong to
+
+    /// Destinations picked on the map, shown on the Charging plan route. Only valid while the trip distance
+    /// is still the one the map gave (bars and slider change it by steps of 10 or 100 km).
+    static func destinations(_ s: String) -> [(name: String, km: Double)] {
+        s.split(separator: ";").compactMap { p in
+            let f = p.split(separator: "|", omittingEmptySubsequences: false)
+            guard f.count == 2, let km = Double(f[1]) else { return nil }
+            return (String(f[0]), km)
+        }
+    }
+    static func encode(_ d: [(name: String, km: Double)]) -> String {
+        d.map { "\($0.name.replacingOccurrences(of: ";", with: ",").replacingOccurrences(of: "|", with: "/"))|\(Int($0.km.rounded()))" }
+            .joined(separator: ";")
+    }
+
     static let maxKm = 1500.0
     static let fallbackCapacity = 80.4            // kWh, until Tessie's battery health has been read
 
@@ -48,6 +65,8 @@ struct TripPage: View {
     @AppStorage(TripKeys.reserve) private var reserve = 20
     @AppStorage(TripKeys.maxCharge) private var maxCharge = 90
     @AppStorage("pub.speed") private var chargerKW = "250"
+    @AppStorage(TripKeys.destinations) private var destText = ""
+    @AppStorage(TripKeys.destDistance) private var destDistance = 0.0
     @State private var showMap = false
     @State private var showDCInfo = false
     @ObservedObject private var hold = HoldLock.shared
@@ -114,8 +133,10 @@ struct TripPage: View {
         }
         .infoSheet($showDCInfo, title: "DC break-even", text: dcInfoText)
         .sheet(isPresented: $showMap) {
-            TripMapSheet(start: startPoint) { km in
+            TripMapSheet(start: startPoint) { km, dests in
                 distance = min(TripKeys.maxKm, max(10, (km / 10).rounded() * 10))
+                destText = TripKeys.encode(dests)
+                destDistance = distance
             }
         }
     }
@@ -379,7 +400,8 @@ struct TripPage: View {
         return VStack(spacing: 0) {
             TCaption(text: "Charging")
             link("Charging plan", icon: "bolt.fill", summary, last: true) {
-                TripPlanPage(distance: distance, whPerKm: r.maxWhPerKm, usable: usable, chargerKW: parseNumber(chargerKW) ?? 250)
+                TripPlanPage(distance: distance, whPerKm: r.maxWhPerKm, usable: usable, chargerKW: parseNumber(chargerKW) ?? 250,
+                             destinations: abs(destDistance - distance) < 1 ? TripKeys.destinations(destText) : [])
             }
         }
     }
@@ -679,7 +701,7 @@ struct TripSamplesPage: View {
 /// home (switch, on by default). The total becomes the trip distance.
 struct TripMapSheet: View {
     let start: CLLocationCoordinate2D?
-    let onUse: (Double) -> Void
+    let onUse: (Double, [(name: String, km: Double)]) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var position: MapCameraPosition = .automatic
     @State private var stops: [Stop] = []
@@ -799,7 +821,7 @@ struct TripMapSheet: View {
                 .frame(maxHeight: 300)
 
                 Button {
-                    if let t = totalKm { onUse(t); dismiss() }
+                    if let t = totalKm { onUse(t, destinationKms()); dismiss() }
                 } label: {
                     Text(totalKm.map { "Use \(Int($0.rounded())) km" } ?? "Use distance")
                         .font(.app(size: 15, weight: .semibold))
@@ -846,6 +868,15 @@ struct TripMapSheet: View {
         .font(.app(size: 15))
         .padding(.vertical, 10)
         .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
+    }
+
+    /// Each stop's distance from home along the outward legs, in the order added.
+    private func destinationKms() -> [(name: String, km: Double)] {
+        var m = 0.0
+        return stops.map { s in
+            m += (legs[s.id]?.distance ?? 0) / 1000
+            return (s.name.isEmpty ? "Dropped pin" : s.name, m)
+        }
     }
 
     // MARK: Stops and legs
@@ -933,6 +964,8 @@ struct TripPlanPage: View {
     let whPerKm: Double
     let usable: Double
     let chargerKW: Double
+    /// Stops picked on the map (name, km from home), shown between the charging stops.
+    var destinations: [(name: String, km: Double)] = []
     @AppStorage(TripKeys.startSoc) private var startSoc = 100
     @AppStorage(TripKeys.reserve) private var reserve = 20
     @AppStorage(TripKeys.maxCharge) private var maxCharge = 90
@@ -963,13 +996,20 @@ struct TripPlanPage: View {
                     VStack(alignment: .leading, spacing: 0) {
                         step(dot: AnyView(Image(systemName: "house.fill")), color: Theme.green, title: "Leave home",
                              detail: "Battery \(startSoc)%", km: "km 0", sub: nil, bar: nil, last: false)
-                        ForEach(p.stops.indices, id: \.self) { i in
-                            let s = p.stops[i]
-                            step(dot: AnyView(Text("\(i + 1)")), color: Theme.orange,
-                                 title: "Charge \(Int(s.arriveSoc))% → \(Int(s.chargeTo.rounded()))%",
-                                 detail: "+\(String(format: "%.1f", s.addedKWh)) kWh · about \(Int(s.minutes.rounded())) min (\(Int(chargerKW)) kW charger)",
-                                 km: "km \(Int(s.km))", sub: "arrive \(Int(s.arriveSoc))%",
-                                 bar: (s.arriveSoc, s.chargeTo), last: false)
+                        ForEach(routeItems(p)) { item in
+                            switch item.kind {
+                            case .charge(let i):
+                                let s = p.stops[i]
+                                step(dot: AnyView(Text("\(i + 1)")), color: Theme.orange,
+                                     title: "Charge \(Int(s.arriveSoc))% → \(Int(s.chargeTo.rounded()))%",
+                                     detail: "+\(String(format: "%.1f", s.addedKWh)) kWh · about \(Int(s.minutes.rounded())) min (\(Int(chargerKW)) kW charger)",
+                                     km: "km \(Int(s.km))", sub: "arrive \(Int(s.arriveSoc))%",
+                                     bar: (s.arriveSoc, s.chargeTo), last: false)
+                            case .destination(let i):
+                                step(dot: AnyView(Image(systemName: "mappin")), color: Theme.blue,
+                                     title: destinations[i].name, detail: "Destination \(i + 1)",
+                                     km: "km \(Int(destinations[i].km.rounded()))", sub: nil, bar: nil, last: false)
+                            }
                         }
                         step(dot: AnyView(Image(systemName: "house.fill")), color: Theme.green, title: "Arrive home",
                              detail: "Battery \(Int(p.arriveHomeSoc.rounded()))%", km: "km \(Int(distance))", sub: nil, bar: nil, last: true)
@@ -1003,6 +1043,25 @@ struct TripPlanPage: View {
             .padding(.bottom, 40)
         }
         .teslaPage("Charging plan", black: true)
+    }
+
+    private struct RouteItem: Identifiable {
+        enum Kind { case charge(Int), destination(Int) }
+        let id: Int
+        let kind: Kind
+        let km: Double
+    }
+
+    /// Charging stops and map destinations in driving order (a destination goes first on a tie).
+    private func routeItems(_ p: TripMath.Plan) -> [RouteItem] {
+        var all: [(Double, RouteItem.Kind)] = p.stops.indices.map { (p.stops[$0].km, .charge($0)) }
+        all += destinations.indices.map { (destinations[$0].km, .destination($0)) }
+        all.sort { a, b in
+            if a.0 != b.0 { return a.0 < b.0 }
+            if case .destination = a.1 { return true }
+            return false
+        }
+        return all.enumerated().map { RouteItem(id: $0.offset, kind: $0.element.1, km: $0.element.0) }
     }
 
     private func step(dot: AnyView, color: Color, title: String, detail: String, km: String, sub: String?,

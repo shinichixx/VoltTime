@@ -58,3 +58,4 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Untested on device.
 - Also in 315: removed the "Before the trip" section (Leave home with) from the EV charging page; the same setting (`trip.startSocPct`) stays on the Charging plan page.
 - Also in 315: Charging plan row "Lowest battery between charges" renamed "Arrive at DC charger" (it was truncated; same setting `trip.reservePct`).
+- Also in 315: the Charging plan Route line shows the map destinations between the charging stops, in km order. `TripMapSheet.onUse` now also returns each stop's km from home; stored as `trip.destinations` ("name|km;...") with `trip.destDistanceKm`, shown only while the trip distance still equals that value (changing the distance with bars/slider hides them).
