@@ -82,5 +82,5 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Also in 318: the Route caption shows "Kilometer mode" (distance set with the bar/slider, no map destinations) or "Destination mode" (map destinations in the route).
 
 ## Build 319: Simulation page renamed
-- The second page's title is now "Charge Calculator" (was "Simulation"). Only the title text changed; the subtitle, the Home/Public charging switch and the code names (SimulationPage, SimulateView) are unchanged.
+- The third page's title is now "Charge Calculator" (was "Simulation") and its subtitle "When to start charging, and what it costs" (41 chars, same length as the Trip Calculator one, fits one line). The the Home/Public charging switch and the code names (SimulationPage, SimulateView) are unchanged.
 - A combined "Plan" tab (Simulation + Trip behind one switch) was mocked up and dropped by Ridhuan; the four pages stay as they are.
