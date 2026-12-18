@@ -11,7 +11,7 @@ struct RouteCharger: Identifiable, Equatable {
     var lon: Double
     var along: Double = 0      // km driven along the route to the nearest point
     var off: Double = 0        // km from the route (straight line)
-    var id: String { "\(name)|\(lat)|\(lon)" }
+    var id: String { "\(name)|\(lat)|\(lon)|\(Int(along))" }   // along: an out-and-back route passes a charger twice
     var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
     /// One way between the route and the charger, by road.
     var branch: Double { off * 1.3 }
@@ -40,7 +40,7 @@ enum ChargePlanner {
     static let reserve = 10.0          // % never gone below on the way to a charger
     static let activation = 2.0        // minutes to start the charger
     static let maxOff = 8.0            // km from the route
-    private static let usualLimit = 90.0
+    private static let usualLimit = 90.0     // Navigate's usual charge-up-to; the Trip Calculator passes its own
 
     /// Same curve as Simulation › Public charging, held to the charger's power.
     static func minutes(from: Double, to: Double, kW: Double) -> Double {
@@ -50,7 +50,8 @@ enum ChargePlanner {
     }
 
     /// nil when no chain of chargers reaches the destination with `target` %.
-    static func plan(chargers: [RouteCharger], km: Double, seconds: Double, start: Double, perKm: Double, target: Double) -> ChargePlan? {
+    static func plan(chargers: [RouteCharger], km: Double, seconds: Double, start: Double, perKm: Double, target: Double,
+                     reserve: Double = ChargePlanner.reserve, usualLimit: Double = ChargePlanner.usualLimit) -> ChargePlan? {
         var stops: [ChargeStop] = []
         var pos = 0.0, soc = start, branch = 0.0   // `branch`: still to drive back to the route
         var extraKm = 0.0
@@ -72,7 +73,7 @@ enum ChargePlanner {
                 .max { (min($0.kW, 250), $0.along - $0.off * 3) < (min($1.kW, 250), $1.along - $1.off * 3) }!
             let arrive = soc - (best.along - pos + branch + best.branch) * perKm
             let need = target + (km - best.along + best.branch) * perKm
-            let leave = max(arrive, need <= usualLimit ? need.rounded(.up) : 80)
+            let leave = max(arrive, need <= usualLimit ? need.rounded(.up) : min(80, usualLimit))
             stops.append(ChargeStop(charger: best, arrive: arrive, leave: leave))
             extraKm += 2 * best.branch
             pos = best.along; soc = leave; branch = best.branch
@@ -139,26 +140,31 @@ enum ChargePlanner {
         let pad = 0.1     // degrees, about 11 km
         let list = try await OpenChargeMap.pois(["boundingbox": "(\(lats.max()! + pad),\(lons.min()! - pad)),(\(lats.min()! - pad),\(lons.max()! + pad))",
                                                  "levelid": "3", "maxresults": "500", "compact": "true"], key: key, timeout: 25)
-        return list.compactMap { poi -> RouteCharger? in
+        return list.flatMap { poi -> [RouteCharger] in
             func n(_ o: [String: Any], _ k: String) -> Double? { (o[k] as? NSNumber)?.doubleValue }
             // Left out: private sites and anything listed as unavailable or removed.
-            if [30, 100, 150, 200, 210].contains(Int(n(poi, "StatusTypeID") ?? 0)) { return nil }
-            if [2, 3].contains(Int(n(poi, "UsageTypeID") ?? 0)) { return nil }
-            guard let a = poi["AddressInfo"] as? [String: Any], let la = n(a, "Latitude"), let lo = n(a, "Longitude") else { return nil }
+            if [30, 100, 150, 200, 210].contains(Int(n(poi, "StatusTypeID") ?? 0)) { return [] }
+            if [2, 3].contains(Int(n(poi, "UsageTypeID") ?? 0)) { return [] }
+            guard let a = poi["AddressInfo"] as? [String: Any], let la = n(a, "Latitude"), let lo = n(a, "Longitude") else { return [] }
             let ccs = (poi["Connections"] as? [[String: Any]] ?? []).filter {
                 n($0, "ConnectionTypeID") == 33 && ![30, 100, 150, 200, 210].contains(Int(n($0, "StatusTypeID") ?? 0))
             }
-            guard !ccs.isEmpty else { return nil }
+            guard !ccs.isEmpty else { return [] }
             let kw = ccs.compactMap { n($0, "PowerKW") }.max() ?? 0
             let here = MKMapPoint(CLLocationCoordinate2D(latitude: la, longitude: lo))
-            var near = (d: Double.greatestFiniteMagnitude, km: 0.0)
+            // One entry per pass: a route that goes out and comes back along the same road meets the charger twice.
+            var passes: [(d: Double, km: Double)] = []
+            var run: (d: Double, km: Double)?
             for p in path {
                 let d = p.at.distance(to: here) / 1000
-                if d < near.d { near = (d, p.km) }
+                if d <= maxOff {
+                    if let r = run { if d < r.d { run = (d, p.km) } } else { run = (d, p.km) }
+                } else if let r = run { passes.append(r); run = nil }
             }
-            guard near.d <= maxOff else { return nil }
-            return RouteCharger(name: a["Title"] as? String ?? "Charger", kW: kw > 0 ? kw : 50, lat: la, lon: lo,
-                                along: near.km * scale, off: near.d)
+            if let r = run { passes.append(r) }
+            guard !passes.isEmpty else { return [] }
+            let name = a["Title"] as? String ?? "Charger"
+            return passes.map { RouteCharger(name: name, kW: kw > 0 ? kw : 50, lat: la, lon: lo, along: $0.km * scale, off: $0.d) }
         }
     }
 }
