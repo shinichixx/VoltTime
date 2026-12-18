@@ -134,7 +134,7 @@ struct TripPage: View {
         guard needsStops, let route, let p = percentPerKm, onRouteKey == chargerKey, let onRoute else { return nil }
         return ChargePlanner.planTrip(chargers: onRoute, km: route.km, seconds: route.seconds, start: Double(startSoc), perKm: p,
                                       target: Double(endSoc), reserve: Double(reserve), maxCharge: Double(maxCharge),
-                                      destinations: route.stops.map(\.km), destLeave: destCharge ? Double(destLeave) : nil, fast: fastOnly)
+                                      destinations: route.stops.map(\.km), destHasCharger: route.stops.map { $0.charger ?? true }, destLeave: destCharge ? Double(destLeave) : nil, fast: fastOnly)
     }
     private var arrivalSoc: Double? {
         if let plan { return plan.arrival }
@@ -157,12 +157,14 @@ struct TripPage: View {
         let price = parseNumber(petrolPrice) ?? 0
         guard drivingKmL > 0, price > 0 else { return nil }
         var dcKWh = plan?.stops.reduce(0) { $0 + ($1.leave - $1.arrive) / 100 * usable } ?? 0
-        let destKWh = (plan?.destinations ?? []).reduce(0) { $0 + ($1.leave - $1.arrive) / 100 * usable }
+        let destKWh = (plan?.destinations ?? []).filter { $0.nearby == nil }.reduce(0) { $0 + ($1.leave - $1.arrive) / 100 * usable }
+        let nearKWh = (plan?.destinations ?? []).filter { $0.nearby != nil }.reduce(0) { $0 + ($1.leave - $1.arrive) / 100 * usable }
         let homeKWh = max(0, (Double(startSoc) - arrive) / 100 * usable)
         let homeCost = homeKWh / (homeEff / 100) * (parseNumber(homeRate) ?? 0)
         let dcCost = dcKWh / (dcEff / 100) * (parseNumber(dcRate) ?? 0)
             + destKWh / (homeEff / 100) * (parseNumber(destRate) ?? 0)   // destination charging counts with the public cost
-        dcKWh += destKWh
+            + nearKWh / (dcEff / 100) * (parseNumber(dcRate) ?? 0)       // a public charger near the destination
+        dcKWh += destKWh + nearKWh
         let litres = km / drivingKmL
         return TripMath.Result(budget: litres * price, litres: litres, homeKWh: homeKWh, homeCost: homeCost, dcKWh: dcKWh, dcCost: dcCost,
                                totalKWh: homeKWh + dcKWh, maxWhPerKm: wh, homeOnly: false, maxSpeed: nil)
@@ -494,7 +496,7 @@ struct TripPage: View {
             let pts = socPoints
             let lineColor = Color(red: 0.56, green: 0.69, blue: 1)
             VStack(spacing: 6) {
-                TCaption(text: "Battery along the route").padding(.horizontal, -20).opacity(holdKm == nil ? 1 : 0)
+                TCaption(text: "Battery along the route").padding(.horizontal, 4).opacity(holdKm == nil ? 1 : 0)
                 GeometryReader { g in
                     let w = g.size.width, h = g.size.height
                     let x: (Double) -> CGFloat = { w * CGFloat($0 / max(route.km, 1)) }
@@ -533,22 +535,30 @@ struct TripPage: View {
                             for p in pts.dropFirst() { q.addLine(to: CGPoint(x: x(p.km), y: y(p.soc))) }
                         }
                         .stroke(lineColor, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                        // Build 328: every charge is a white numbered ring in driving order: at the destinations
+                        // where the car charges, and at the road stops. Destinations without a charge keep the orange dot.
+                        let charges = ((plan?.stops ?? []).map { (km: $0.charger.along, arrive: $0.arrive, dest: -1) }
+                                       + (plan?.destinations ?? []).filter { $0.leave > $0.arrive + 0.5 }.map { (km: $0.km, arrive: $0.arrive, dest: $0.index) })
+                            .sorted { $0.km < $1.km }
+                        let chargedDest = Set(charges.map(\.dest))
                         ForEach(Array(route.stops.enumerated()), id: \.offset) { i, d in
                             let px = min(w - 9, max(9, x(d.km)))
-                            let py = min(h - 9, max(9, y(socAt(d.km, pts))))
+                            let py = min(h - 9, max(9, y(chargedDest.contains(i) ? (plan?.destinations.first { $0.index == i }?.arrive ?? socAt(d.km, pts)) : socAt(d.km, pts))))
                             Path { q in q.move(to: CGPoint(x: px, y: py + 9)); q.addLine(to: CGPoint(x: px, y: h)) }
                                 .stroke(Color.orange.opacity(0.55), style: StrokeStyle(lineWidth: 0.8, dash: [2, 3]))
-                            Text("\(i + 1)").font(.system(size: 10, weight: .bold)).foregroundStyle(.black)
-                                .frame(width: 17, height: 17)
-                                .background(Circle().fill(Color.orange))
-                                .position(x: px, y: py)
+                            if !chargedDest.contains(i) {
+                                Text("\(i + 1)").font(.system(size: 10, weight: .bold)).foregroundStyle(.black)
+                                    .frame(width: 17, height: 17)
+                                    .background(Circle().fill(Color.orange))
+                                    .position(x: px, y: py)
+                            }
                         }
-                        ForEach(Array((plan?.stops ?? []).enumerated()), id: \.offset) { i, s in
+                        ForEach(Array(charges.enumerated()), id: \.offset) { i, c in
                             Text("\(i + 1)").font(.system(size: 10, weight: .medium)).foregroundStyle(.white)
                                 .frame(width: 17, height: 17)
                                 .background(Circle().fill(Color(red: 0.09, green: 0.094, blue: 0.1)))
                                 .overlay(Circle().stroke(Color(white: 0.85), lineWidth: 1.2))
-                                .position(x: min(w - 9, max(9, x(s.charger.along))), y: min(h - 9, max(9, y(s.arrive))))
+                                .position(x: min(w - 9, max(9, x(c.km))), y: min(h - 9, max(9, y(c.arrive))))
                         }
                         if let k = holdKm {
                             let soc = socAt(k, pts)
@@ -585,7 +595,6 @@ struct TripPage: View {
                 .font(.app(size: 10)).foregroundStyle(TeslaDark.dim)
             }
             .padding(.top, 8)
-            .padding(.horizontal, 24)
         }
     }
 
@@ -1007,6 +1016,7 @@ struct TripMapSheet: View {
         let id = UUID()
         var name: String
         var lat: Double, lon: Double
+        var charger = true   // build 329: a charger at this destination
         var coord: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
     }
 
@@ -1016,7 +1026,7 @@ struct TripMapSheet: View {
     init(start: CLLocationCoordinate2D?, initial: TripRouteData?, onUse: @escaping (TripRouteData) -> Void) {
         self.start = start
         self.onUse = onUse
-        _stops = State(initialValue: (initial?.stops ?? []).map { Stop(name: $0.name, lat: $0.lat, lon: $0.lon) })
+        _stops = State(initialValue: (initial?.stops ?? []).map { Stop(name: $0.name, lat: $0.lat, lon: $0.lon, charger: $0.charger ?? true) })
         _returnHome = State(initialValue: initial?.returnHome ?? true)
     }
 
@@ -1119,7 +1129,8 @@ struct TripMapSheet: View {
                         stopRow(icon: AnyView(dot(.orange, Text("\(i + 1)"))), name: s.name,
                                 value: legs[s.id].map { "+\(Int(($0.distance / 1000).rounded())) km" } ?? "…",
                                 remove: { remove(s) },
-                                reorder: stops.count > 1 ? (id: s.id, ()) : nil)
+                                reorder: (id: s.id, ()), canReorder: stops.count > 1,
+                                charger: Binding(get: { s.charger }, set: { v in if let k = stops.firstIndex(where: { $0.id == s.id }) { stops[k].charger = v } }))
                     }
                     HStack {
                         Text("Return home").foregroundStyle(.white)
@@ -1172,16 +1183,24 @@ struct TripMapSheet: View {
     }
 
     @State private var dragID: UUID?
+    @State private var swipeID: UUID?      // the row showing Delete
+    @State private var swipeX: CGFloat = 0
+    @State private var swipeOpen = false
     @State private var dragY: CGFloat = 0
 
     private func stopRow(icon: AnyView, name: String, value: String, remove: (() -> Void)?,
-                         reorder: (id: UUID, _: Void)? = nil) -> some View {
+                         reorder: (id: UUID, _: Void)? = nil, charger: Binding<Bool>? = nil, canReorder: Bool = false) -> some View {
         HStack(spacing: 10) {
             icon
             Text(name.isEmpty ? "Dropped pin" : name).foregroundStyle(.white).lineLimit(1)
             Spacer()
             Text(value).font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
-            if let reorder {
+            if let charger {
+                // Build 329: is there a charger at this destination? Off = charge somewhere close instead.
+                Toggle(isOn: charger) { Image(systemName: charger.wrappedValue ? "bolt.fill" : "bolt.slash") }
+                    .toggleStyle(.button).tint(Theme.green).labelStyle(.iconOnly)
+            }
+            if let reorder, canReorder {
                 Image(systemName: "line.3.horizontal")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(TeslaDark.rowLabel)
@@ -1195,20 +1214,46 @@ struct TripMapSheet: View {
                             if steps != 0, let s = stops.first(where: { $0.id == reorder.id }) { move(s, by: steps) }
                         })
             }
-            if let remove {
-                Button(action: remove) {
-                    Image(systemName: "minus.circle").font(.system(size: 20)).foregroundStyle(Theme.rouge)
-                }
-                .buttonStyle(.plain)
-            }
         }
         .font(.app(size: 15))
         .padding(.vertical, 10)
         .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
-        .background(reorder.map { dragID == $0.id } == true ? Color.white.opacity(0.08) : Color.clear)
+        .background(reorder.map { dragID == $0.id } == true ? Color(white: 0.2) : TSurface.page)
+        .offset(x: reorder.map { swipeID == $0.id ? swipeX : 0 } ?? 0)
+        .background(alignment: .trailing) {
+            // Build 329: swipe left to reveal a red Delete box; pressing it deletes the row.
+            if let remove, let reorder, swipeID == reorder.id {
+                Button {
+                    swipeID = nil; swipeX = 0; swipeOpen = false
+                    remove()
+                } label: {
+                    Text("Delete").font(.app(size: 15, weight: .medium)).foregroundStyle(.white)
+                        .frame(width: Self.deleteWidth).frame(maxHeight: .infinity)
+                        .background(Theme.rouge)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .simultaneousGesture(DragGesture(minimumDistance: 18)
+            .onChanged { g in
+                guard abs(g.translation.width) > abs(g.translation.height), let id = reorder?.id else { return }
+                let base: CGFloat = swipeID == id && swipeOpen ? -Self.deleteWidth : 0
+                swipeID = id
+                swipeX = min(0, max(-Self.deleteWidth, base + g.translation.width))
+            }
+            .onEnded { g in
+                guard let id = reorder?.id, swipeID == id else { return }
+                withAnimation(.easeOut(duration: 0.2)) {
+                    swipeOpen = swipeX < -Self.deleteWidth / 2
+                    swipeX = swipeOpen ? -Self.deleteWidth : 0
+                    if !swipeOpen { swipeID = nil }
+                }
+            })
         .offset(y: reorder.map { dragID == $0.id } == true ? dragY : 0)
         .zIndex(reorder.map { dragID == $0.id } == true ? 1 : 0)
+        .clipped()
     }
+    private static let deleteWidth: CGFloat = 84
 
     /// Each stop's distance from home along the outward legs, in the order added.
     private func destinationKms() -> [(name: String, km: Double)] {
@@ -1226,7 +1271,7 @@ struct TripMapSheet: View {
         var seconds = stops.reduce(0.0) { $0 + (legs[$1.id]?.expectedTravelTime ?? 0) }
         if returnHome, let b = backHome { lines.append(b.polyline); seconds += b.expectedTravelTime }
         let kms = destinationKms()
-        let list = stops.indices.map { TripRouteData.Stop(name: kms[$0].name, lat: stops[$0].lat, lon: stops[$0].lon, km: kms[$0].km) }
+        let list = stops.indices.map { TripRouteData.Stop(name: kms[$0].name, lat: stops[$0].lat, lon: stops[$0].lon, km: kms[$0].km, charger: stops[$0].charger) }
         return TripRouteData(start: [start.latitude, start.longitude], stops: list, returnHome: returnHome && backHome != nil,
                              km: totalKm, seconds: seconds, points: TripRouteData.thin(lines))
     }
@@ -1366,7 +1411,7 @@ struct TripPlanPage: View {
     @AppStorage(TripKeys.fastOnly) private var fastOnly = false
     @FocusState private var focus: String?
 
-    private enum Kind { case charge(Int), destination(Int) }
+    private enum Kind { case charge(Int), destination(Int), nearby(Int) }
     private struct Item: Identifiable { let id: Int; let kind: Kind; let km: Double }
 
     var body: some View {
@@ -1408,8 +1453,15 @@ struct TripPlanPage: View {
                                          bar: (s.arrive, s.leave), last: false)
                                 }
                                 .buttonStyle(.plain)
+                            case .nearby(let i):
+                                let dc = plan!.destinations.first { $0.index == i }!
+                                step(dot: AnyView(Image(systemName: "bolt.fill")), color: Theme.orange,
+                                     title: dc.nearby?.name ?? "Charger near the destination",
+                                     detail: "No charger at the destination · +\(String(format: "%.1f", (dc.leave - dc.arrive) / 100 * usable)) kWh",
+                                     detail2: "Charge \(Int(dc.arrive.rounded()))% → \(Int(dc.leave.rounded()))% · not counted in travel time",
+                                     km: "km \(Int(dc.km.rounded()))", sub: nil, bar: (dc.arrive, dc.leave), last: false)
                             case .destination(let i):
-                                let dc = plan?.destinations.first { $0.index == i && $0.leave > $0.arrive + 0.5 }
+                                let dc = plan?.destinations.first { $0.index == i && $0.nearby == nil && $0.leave > $0.arrive + 0.5 }
                                 step(dot: AnyView(Image(systemName: "mappin")), color: Theme.blue,
                                      title: route.stops[i].name.isEmpty ? "Dropped pin" : route.stops[i].name, detail: "Destination \(i + 1)",
                                      detail2: dc.map { "Charge there · \(Int($0.arrive.rounded()))% → \(Int($0.leave.rounded()))%" },
@@ -1487,6 +1539,7 @@ struct TripPlanPage: View {
         var all: [(Double, Kind)] = (plan?.stops ?? []).indices.map { (plan!.stops[$0].charger.along, .charge($0)) }
         let shown = route.returnHome ? route.stops.count : max(0, route.stops.count - 1)
         all += (0..<shown).map { (route.stops[$0].km, .destination($0)) }
+        all += (plan?.destinations ?? []).filter { $0.nearby != nil && $0.leave > $0.arrive + 0.5 }.map { ($0.km + 0.001, .nearby($0.index)) }
         all.sort { a, b in
             if a.0 != b.0 { return a.0 < b.0 }
             if case .destination = a.1 { return true }

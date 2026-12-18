@@ -10,6 +10,7 @@ struct TripRouteData: Codable, Equatable {
         var lat: Double
         var lon: Double
         var km: Double          // driven from home along the route, in the order added
+        var charger: Bool? = nil   // build 329: a charger at the destination (nil = yes)
     }
     var start: [Double]         // lat, lon of home
     var stops: [Stop]

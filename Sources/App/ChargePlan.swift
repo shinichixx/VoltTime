@@ -33,6 +33,7 @@ struct DestCharge {
     var km: Double
     var arrive: Double
     var leave: Double
+    var nearby: RouteCharger? = nil   // build 329: no charger at the destination, so charged at this one close by (time not counted)
 }
 
 struct ChargePlan {
@@ -106,19 +107,19 @@ enum ChargePlanner {
     /// planned leg by leg and the battery restarts from there. `fast`: tries each "charge up to" from 50 % to
     /// `maxCharge` (short charges stay on the fast part of the curve) and keeps the plan with the least total time.
     static func planTrip(chargers: [RouteCharger], km: Double, seconds: Double, start: Double, perKm: Double, target: Double,
-                         reserve: Double, maxCharge: Double, destinations: [Double], destLeave: Double?, fast: Bool) -> ChargePlan? {
+                         reserve: Double, maxCharge: Double, destinations: [Double], destHasCharger: [Bool] = [], destLeave: Double?, fast: Bool) -> ChargePlan? {
         let limits: [Double] = fast ? Array(stride(from: 50.0, through: max(50, maxCharge), by: 5)) : [maxCharge]
         var best: ChargePlan?
         for limit in limits {
             guard let p = legs(chargers: chargers, km: km, seconds: seconds, start: start, perKm: perKm, target: target,
-                               reserve: reserve, limit: limit, destinations: destinations, destLeave: destLeave) else { continue }
+                               reserve: reserve, limit: limit, destinations: destinations, destHasCharger: destHasCharger, destLeave: destLeave) else { continue }
             if best == nil || p.total < best!.total - 1 { best = p }
         }
         return best
     }
 
     private static func legs(chargers: [RouteCharger], km: Double, seconds: Double, start: Double, perKm: Double, target: Double,
-                             reserve: Double, limit: Double, destinations: [Double], destLeave: Double?) -> ChargePlan? {
+                             reserve: Double, limit: Double, destinations: [Double], destHasCharger: [Bool], destLeave: Double?) -> ChargePlan? {
         guard let destLeave else {
             return plan(chargers: chargers, km: km, seconds: seconds, start: start, perKm: perKm, target: target, reserve: reserve, usualLimit: limit)
         }
@@ -136,9 +137,19 @@ enum ChargePlanner {
             soc = p.arrival
             if last { out.arrival = p.arrival }
             else {
-                let leave = max(soc, destLeave)
-                out.destinations.append(DestCharge(index: cuts[i].offset, km: b, arrive: soc, leave: leave))
-                soc = leave
+                let idx = cuts[i].offset
+                if idx < destHasCharger.count, !destHasCharger[idx] {
+                    // No charger at the destination: charge at the nearest DC charger within 25 km along the route.
+                    // Its time is not part of the trip (it happens during the stay); its energy is paid at the public rate.
+                    guard let near = chargers.filter({ abs($0.along - b) <= 25 }).min(by: { abs($0.along - b) < abs($1.along - b) }) else { continue }
+                    let leave = max(soc, destLeave)
+                    out.destinations.append(DestCharge(index: idx, km: b, arrive: soc, leave: leave, nearby: near))
+                    soc = leave
+                } else {
+                    let leave = max(soc, destLeave)
+                    out.destinations.append(DestCharge(index: idx, km: b, arrive: soc, leave: leave))
+                    soc = leave
+                }
             }
         }
         return out
