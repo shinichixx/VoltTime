@@ -1059,7 +1059,7 @@ struct TripMapSheet: View {
                         stopRow(icon: AnyView(dot(.orange, Text("\(i + 1)"))), name: s.name,
                                 value: legs[s.id].map { "+\(Int(($0.distance / 1000).rounded())) km" } ?? "…",
                                 remove: { remove(s) },
-                                reorder: stops.count > 1 ? (up: i > 0, down: i < stops.count - 1, move: { move(s, by: $0) }) : nil)
+                                reorder: stops.count > 1 ? (id: s.id, ()) : nil)
                     }
                     HStack {
                         Text("Return home").foregroundStyle(.white)
@@ -1111,26 +1111,29 @@ struct TripMapSheet: View {
             .frame(width: 22, height: 22).background(Circle().fill(c))
     }
 
+    @State private var dragID: UUID?
+    @State private var dragY: CGFloat = 0
+
     private func stopRow(icon: AnyView, name: String, value: String, remove: (() -> Void)?,
-                         reorder: (up: Bool, down: Bool, move: (Int) -> Void)? = nil) -> some View {
+                         reorder: (id: UUID, _: Void)? = nil) -> some View {
         HStack(spacing: 10) {
             icon
             Text(name.isEmpty ? "Dropped pin" : name).foregroundStyle(.white).lineLimit(1)
             Spacer()
             Text(value).font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
             if let reorder {
-                HStack(spacing: 4) {
-                    Button { reorder.move(-1) } label: {
-                        Image(systemName: "chevron.up").font(.system(size: 14, weight: .semibold)).frame(width: 28, height: 28)
-                    }
-                    .disabled(!reorder.up)
-                    Button { reorder.move(1) } label: {
-                        Image(systemName: "chevron.down").font(.system(size: 14, weight: .semibold)).frame(width: 28, height: 28)
-                    }
-                    .disabled(!reorder.down)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(TeslaDark.rowLabel)
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(TeslaDark.rowLabel)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 4)
+                        .onChanged { dragID = reorder.id; dragY = $0.translation.height }
+                        .onEnded { g in
+                            let steps = Int((g.translation.height / 44).rounded())
+                            dragID = nil; dragY = 0
+                            if steps != 0, let s = stops.first(where: { $0.id == reorder.id }) { move(s, by: steps) }
+                        })
             }
             if let remove {
                 Button(action: remove) {
@@ -1142,6 +1145,9 @@ struct TripMapSheet: View {
         .font(.app(size: 15))
         .padding(.vertical, 10)
         .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
+        .background(reorder.map { dragID == $0.id } == true ? Color.white.opacity(0.08) : Color.clear)
+        .offset(y: reorder.map { dragID == $0.id } == true ? dragY : 0)
+        .zIndex(reorder.map { dragID == $0.id } == true ? 1 : 0)
     }
 
     /// Each stop's distance from home along the outward legs, in the order added.
@@ -1190,10 +1196,12 @@ struct TripMapSheet: View {
         }
     }
 
-    /// Swap a stop with its neighbour: the order is the driving order, so every leg is worked out again.
+    /// Move a stop up or down the list: the order is the driving order, so every leg is worked out again.
     private func move(_ s: Stop, by d: Int) {
-        guard let i = stops.firstIndex(of: s), stops.indices.contains(i + d) else { return }
-        stops.swapAt(i, i + d)
+        guard let i = stops.firstIndex(of: s) else { return }
+        let j = min(max(i + d, 0), stops.count - 1)
+        guard j != i else { return }
+        stops.insert(stops.remove(at: i), at: j)
         legs = [:]
         backHome = nil
         Task { await rebuild() }
