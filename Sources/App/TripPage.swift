@@ -529,7 +529,7 @@ struct TripPetrolPage: View {
                 TripSliderRow(title: "Efficiency", icon: "gauge.with.dots.needle.50percent", value: $petrolKmL,
                               range: 8...20, step: 0.5, unit: "km/L", last: true)
                 TFootnote(text: "Your old car's average fuel use. The trip budget is round trip ÷ km/L × petrol price.")
-                    .padding(.horizontal, 20).padding(.top, 10)
+                    .padding(.top, 10)
             }
         }
         .scrollDismissesKeyboard(.interactively)
@@ -559,7 +559,7 @@ struct TripChargingPage: View {
                 TripSliderRow(title: "Home", icon: "powerplug", value: $homeEff, range: 85...95, step: 1, unit: "%")
                 TripSliderRow(title: "DC charger", icon: "bolt.batteryblock", value: $dcEff, range: 90...100, step: 1, unit: "%", last: true)
                 TFootnote(text: "Share of the energy you pay for that ends up in the battery. DC fast charging loses less than home AC charging.")
-                    .padding(.horizontal, 20).padding(.top, 10)
+                    .padding(.top, 10)
             }
         }
         .scrollDismissesKeyboard(.interactively)
@@ -588,7 +588,7 @@ struct TripBatteryPage: View {
                     }
                 }
                 TFootnote(text: "You leave at 100% and charge back to 100% at home afterwards. The usable battery follows Tessie's battery health, so it shrinks as the pack ages.")
-                    .padding(.horizontal, 20).padding(.top, 10)
+                    .padding(.top, 10)
             }
         }
         .teslaPage("Battery", black: true)
@@ -646,7 +646,7 @@ struct TripSamplesPage: View {
                     .buttonStyle(.plain)
                 }
                 TFootnote(text: "Read the trip meter's Wh/km after a stretch at a steady speed on a flat road, no wind. Two readings are enough; more give a better curve.")
-                    .padding(.horizontal, 20).padding(.top, 10)
+                    .padding(.top, 10)
             }
             .padding(.bottom, 40)
         }
@@ -1018,7 +1018,7 @@ struct TripPlanPage: View {
                     .padding(.top, 6)
                     if let first = p.stops.first {
                         TFootnote(text: "Reach a charger before km \(Int(first.km)): plan each stop at a charger a little before the km shown.")
-                            .padding(.horizontal, 20).padding(.top, 4)
+                            .padding(.top, 4)
                     }
                 } else {
                     Text("Not possible with these settings: leave home and charge up to must both be above the lowest battery.")
@@ -1038,7 +1038,7 @@ struct TripPlanPage: View {
                     HStack(spacing: 10) { TValue(value: "\(maxCharge)%"); TStepper(value: $maxCharge, range: 50...100, step: 5) }
                 }
                 TFootnote(text: "Uses the usable battery (\(String(format: "%.1f", usable)) kWh), the trip distance and the max Wh/km from the Trip Calculator. Each stop charges only what the rest of the trip needs, up to the max. Charge times follow the Model 3 charging curve at the charger speed set in Simulation › Public charging.")
-                    .padding(.horizontal, 20).padding(.top, 10)
+                    .padding(.top, 10)
             }
             .padding(.bottom, 40)
         }

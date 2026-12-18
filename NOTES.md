@@ -66,3 +66,4 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Charging plan: row "Arrive at DC charger" renamed "Lowest battery". The setting (`trip.reservePct`) is the minimum battery at every DC charger and when arriving home, so the old title was wrong.
 - Untested on device.
 - Also in 316: charging stop detail kept on one line: "+51.2 kWh · 28 min" ("about" dropped, single line with slight shrink allowed).
+- Also in 316: grey notes (`TFootnote`) on the Trip pages no longer get an extra 20 pt side padding, so they line up with the row titles (58 pt) like on the Menu pages. Mockup: mockups/footnote_alignment_316.png.
