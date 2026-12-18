@@ -57,4 +57,4 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Fix: `.ignoresSafeArea(.keyboard, edges: .bottom)` on the sheet's VStack in `TripMapSheet` (TripPage.swift). The keyboard now covers the map and stop list; the field and results list stay at the top. Layout otherwise unchanged.
 - Untested on device.
 - Also in 315: removed the "Before the trip" section (Leave home with) from the EV charging page; the same setting (`trip.startSocPct`) stays on the Charging plan page.
-- Also in 315: Charging plan row "Lowest battery between charges" renamed "Arrive DC charger at" (it was truncated; same setting `trip.reservePct`).
+- Also in 315: Charging plan row "Lowest battery between charges" renamed "Arrive at DC charger" (it was truncated; same setting `trip.reservePct`).

@@ -991,7 +991,7 @@ struct TripPlanPage: View {
                 TRow("Leave home with", icon: "battery.100percent.bolt") {
                     HStack(spacing: 10) { TValue(value: "\(startSoc)%"); TStepper(value: $startSoc, range: 50...100, step: 5) }
                 }
-                TRow("Arrive DC charger at", icon: "battery.25percent") {
+                TRow("Arrive at DC charger", icon: "battery.25percent") {
                     HStack(spacing: 10) { TValue(value: "\(reserve)%"); TStepper(value: $reserve, range: 5...50, step: 5) }
                 }
                 TRow("Charge up to", icon: "bolt.fill", last: true) {
