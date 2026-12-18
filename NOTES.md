@@ -108,6 +108,8 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 
 ## Build 325: smoother stop reordering
 - Reordering stops on the trip map no longer blanks the distances: rows animate into place, old distances stay until the new legs are all calculated (`recalc()`), then swap in at once.
+- Why: dragging a stop used to clear all leg distances and refetch them one by one, so rows flickered. Only the order and the recalculation timing changed; distances, route and charging plan logic are unchanged.
+- Trip Calculator state after 321-325: two modes (My driving / Petrol match), map-only multi-stop destination, real charger names in the plan, altitude-shaped battery graph with destination (orange) and charging (white) markers, per-mode petrol km/L, "Arrive home with" in Charging plan settings. Not yet verified on device: Build 325 reorder smoothness.
 
 ## Build 324: battery graph follows the road
 - The SoC curve was a straight line between stops. Now each leg (home, chargers, arrival) is shaped by the Open-Meteo elevation profile: flat Wh/km per km plus climb energy per rise (65% of a descent recovered, same formula as `Elevation.extraKWh`), scaled so the leg still ends at the plan's arrival/leave % (`TripPage.socPoints`). Steeper climbs drop faster, descents flatten or rise. Without a profile it stays a straight line. Why: Ridhuan expected the curve to reflect altitude. The elevation profile is 100 points spread evenly by index, so the shape is approximate. Untested on device.
