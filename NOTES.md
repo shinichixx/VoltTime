@@ -99,3 +99,10 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Settings row opens `TripSettingsPage`: Petrol car, EV charging, Battery, Energy consumption (speed samples).
 - `Elevation.Climb` gained `profile` (heights along the route, cached; old cache entries without it are re-read). Untested on device.
 
+## Build 323: Trip Calculator Tesla-style bars and battery graph
+- Page order: destination row (flat, hairline), [Petrol match only: max Wh/km and km/h side by side], cost bars, battery graph, three figures, Charging plan row, Settings row. Mockup: mockups/trip_calculator_tesla_style_323.png. Why: build 322 looked empty; Ridhuan wanted the bars kept with labels inside, a graph with the SoC, and a more Tesla look.
+- Cost bars: muted shapes (petrol dark grey with RM, litres; Tesla segments "DC RMx" / "Home RMx" with a thin coloured top edge). My driving shows a down arrow with the saving above the Tesla bar (up arrow, orange, if dearer). No label under the Tesla bar.
+- Battery graph (128 pt): SoC from home through each charging stop and back (stops = numbered rings), hills from the Open-Meteo profile using the full graph height, dotted 20/50/100% lines.
+- Figures: Total time, Charging time, and Consumption (My driving, Wh/km incl. hills) or DC break-even (Petrol match, tap for the explanation).
+- Petrol efficiency is now per mode: `trip.drivingKmL` (default 16, My driving) and `trip.petrolKmL` (11, Petrol match); price shared. Both on the Petrol car page. Untested on device.
+
