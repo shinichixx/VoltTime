@@ -1129,7 +1129,7 @@ struct TripMapSheet: View {
                         stopRow(icon: AnyView(dot(.orange, Text("\(i + 1)"))), name: s.name,
                                 value: legs[s.id].map { "+\(Int(($0.distance / 1000).rounded())) km" } ?? "…",
                                 remove: { remove(s) },
-                                reorder: stops.count > 1 ? (id: s.id, ()) : nil,
+                                reorder: (id: s.id, ()), canReorder: stops.count > 1,
                                 charger: Binding(get: { s.charger }, set: { v in if let k = stops.firstIndex(where: { $0.id == s.id }) { stops[k].charger = v } }))
                     }
                     HStack {
@@ -1183,10 +1183,13 @@ struct TripMapSheet: View {
     }
 
     @State private var dragID: UUID?
+    @State private var swipeID: UUID?      // the row showing Delete
+    @State private var swipeX: CGFloat = 0
+    @State private var swipeOpen = false
     @State private var dragY: CGFloat = 0
 
     private func stopRow(icon: AnyView, name: String, value: String, remove: (() -> Void)?,
-                         reorder: (id: UUID, _: Void)? = nil, charger: Binding<Bool>? = nil) -> some View {
+                         reorder: (id: UUID, _: Void)? = nil, charger: Binding<Bool>? = nil, canReorder: Bool = false) -> some View {
         HStack(spacing: 10) {
             icon
             Text(name.isEmpty ? "Dropped pin" : name).foregroundStyle(.white).lineLimit(1)
@@ -1197,7 +1200,7 @@ struct TripMapSheet: View {
                 Toggle(isOn: charger) { Image(systemName: charger.wrappedValue ? "bolt.fill" : "bolt.slash") }
                     .toggleStyle(.button).tint(Theme.green).labelStyle(.iconOnly)
             }
-            if let reorder {
+            if let reorder, canReorder {
                 Image(systemName: "line.3.horizontal")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(TeslaDark.rowLabel)
@@ -1211,20 +1214,46 @@ struct TripMapSheet: View {
                             if steps != 0, let s = stops.first(where: { $0.id == reorder.id }) { move(s, by: steps) }
                         })
             }
-            if let remove {
-                Button(action: remove) {
-                    Image(systemName: "minus.circle").font(.system(size: 20)).foregroundStyle(Theme.rouge)
-                }
-                .buttonStyle(.plain)
-            }
         }
         .font(.app(size: 15))
         .padding(.vertical, 10)
         .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
-        .background(reorder.map { dragID == $0.id } == true ? Color.white.opacity(0.08) : Color.clear)
+        .background(reorder.map { dragID == $0.id } == true ? Color(white: 0.2) : TSurface.page)
+        .offset(x: reorder.map { swipeID == $0.id ? swipeX : 0 } ?? 0)
+        .background(alignment: .trailing) {
+            // Build 329: swipe left to reveal a red Delete box; pressing it deletes the row.
+            if let remove, let reorder, swipeID == reorder.id {
+                Button {
+                    swipeID = nil; swipeX = 0; swipeOpen = false
+                    remove()
+                } label: {
+                    Text("Delete").font(.app(size: 15, weight: .medium)).foregroundStyle(.white)
+                        .frame(width: Self.deleteWidth).frame(maxHeight: .infinity)
+                        .background(Theme.rouge)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .simultaneousGesture(DragGesture(minimumDistance: 18)
+            .onChanged { g in
+                guard abs(g.translation.width) > abs(g.translation.height), let id = reorder?.id else { return }
+                let base: CGFloat = swipeID == id && swipeOpen ? -Self.deleteWidth : 0
+                swipeID = id
+                swipeX = min(0, max(-Self.deleteWidth, base + g.translation.width))
+            }
+            .onEnded { g in
+                guard let id = reorder?.id, swipeID == id else { return }
+                withAnimation(.easeOut(duration: 0.2)) {
+                    swipeOpen = swipeX < -Self.deleteWidth / 2
+                    swipeX = swipeOpen ? -Self.deleteWidth : 0
+                    if !swipeOpen { swipeID = nil }
+                }
+            })
         .offset(y: reorder.map { dragID == $0.id } == true ? dragY : 0)
         .zIndex(reorder.map { dragID == $0.id } == true ? 1 : 0)
+        .clipped()
     }
+    private static let deleteWidth: CGFloat = 84
 
     /// Each stop's distance from home along the outward legs, in the order added.
     private func destinationKms() -> [(name: String, km: Double)] {
