@@ -418,15 +418,60 @@ struct TripPage: View {
 
     // MARK: Battery along the route: charge % from home and back, hills behind it, stops as rings
 
+    /// Battery % along the route. Between events (leave home, each charger, arrive) the drop is shared out by the
+    /// road: the flat Wh/km for the distance plus the climb energy for each rise (65% of a descent comes back),
+    /// so it falls faster uphill and flattens or rises downhill. Each leg still ends exactly where the plan says.
+    /// Without the elevation profile it is a straight line per leg.
     private var socPoints: [(km: Double, soc: Double)] {
         guard let route else { return [] }
-        var pts: [(Double, Double)] = [(0, Double(startSoc))]
+        var legs: [(a: Double, b: Double, from: Double, to: Double)] = []
+        var at = 0.0, soc = Double(startSoc)
         for s in plan?.stops ?? [] {
-            pts.append((s.charger.along, s.arrive))
-            pts.append((s.charger.along, s.leave))
+            legs.append((at, s.charger.along, soc, s.arrive))
+            at = s.charger.along; soc = s.leave
         }
-        pts.append((route.km, arrivalSoc ?? Double(endSoc)))
-        return pts
+        legs.append((at, route.km, soc, arrivalSoc ?? Double(endSoc)))
+
+        let prof = climb?.profile ?? []
+        let n = prof.count
+        var cum: [Double] = []
+        if n > 1, let wh = planWh, route.km > 0 {
+            let flat = max(20, wh - hillsWh)
+            let dkm = route.km / Double(n - 1)
+            var c = 0.0
+            cum = [0]
+            for i in 1..<n {
+                let dh = prof[i] - prof[i - 1]
+                c += flat * dkm / 1000 + 1900 * 9.81 * (dh > 0 ? dh : 0.65 * dh) / 3_600_000
+                cum.append(c)
+            }
+        }
+        func cumAt(_ km: Double) -> Double {
+            let t = min(max(km / route.km, 0), 1) * Double(n - 1)
+            let i = min(Int(t), n - 2)
+            return cum[i] + (cum[i + 1] - cum[i]) * (t - Double(i))
+        }
+        var out: [(km: Double, soc: Double)] = []
+        for l in legs {
+            out.append((l.a, l.from))
+            if cum.count == n, n > 1, l.b > l.a {
+                let total = cumAt(l.b) - cumAt(l.a)
+                if total > 0.0001 {
+                    let i0 = Int((l.a / route.km * Double(n - 1)).rounded(.up))
+                    let i1 = Int((l.b / route.km * Double(n - 1)).rounded(.down))
+                    if i0 <= i1 {
+                        for i in i0...i1 {
+                            let k = route.km * Double(i) / Double(n - 1)
+                            if k > l.a, k < l.b {
+                                out.append((k, l.from - (l.from - l.to) * (cumAt(k) - cumAt(l.a)) / total))
+                            }
+                        }
+                    }
+                }
+            }
+            out.append((l.b, l.to))
+        }
+        return out
     }
 
     @ViewBuilder private var batteryGraph: some View {
