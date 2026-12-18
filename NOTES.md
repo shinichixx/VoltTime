@@ -93,3 +93,9 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Charging plan lists real charger names, kW, km off the route; tap opens Maps. Old `TripMath.plan` stays (SelfCheck) but is unused by the app.
 - Not done: recent destinations list, elevation graph (hills shown as numbers). Untested on device; CI is the only compiler.
 
+## Build 322: Trip Calculator redesign (option B, calmer)
+- Page is now: destination card, cost bars (Petrol grey vs Tesla green home / blue DC, RM labels), route strip (hills as a grey shape from the Open-Meteo profile, numbered charging stops on it, one grey line "132 Wh/km · 79 km/h · hills +3.0 kWh"), Charging plan row, one Settings row. Why: Ridhuan found build 321 too busy; mockup mockups/trip_calculator_chart_322.png (B).
+- Petrol match shows the Wh/km and km/h numbers on top of the same bars (equal height by design) with the DC break-even line.
+- Settings row opens `TripSettingsPage`: Petrol car, EV charging, Battery, Energy consumption (speed samples).
+- `Elevation.Climb` gained `profile` (heights along the route, cached; old cache entries without it are re-read). Untested on device.
+

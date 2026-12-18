@@ -432,7 +432,7 @@ private struct ChargerSiteGlyph: View {
 // MARK: - Elevation (Open-Meteo, one request per new destination)
 
 enum Elevation {
-    struct Climb: Codable { var up: Double; var down: Double }      // metres
+    struct Climb: Codable { var up: Double; var down: Double; var profile: [Double]? = nil }      // metres; profile = heights along the route (build 322)
     private static var url: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("elevation.json")
     }
@@ -442,7 +442,7 @@ enum Elevation {
 
     static func climb(_ line: MKPolyline, key: String) async -> Climb? {
         var cache = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([String: Climb].self, from: $0) } ?? [:]
-        if let c = cache[key] { return c }
+        if let c = cache[key], c.profile != nil { return c }
         let n = line.pointCount
         guard n > 1 else { return nil }
         let count = min(n, 100)
@@ -455,7 +455,7 @@ enum Elevation {
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let heights = (obj["elevation"] as? [NSNumber])?.map(\.doubleValue), heights.count == count else { return nil }
-        var out = Climb(up: 0, down: 0)
+        var out = Climb(up: 0, down: 0, profile: heights)
         for (a, b) in zip(heights, heights.dropFirst()) {
             if b > a { out.up += b - a } else { out.down += a - b }
         }
