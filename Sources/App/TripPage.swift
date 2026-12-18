@@ -1126,11 +1126,7 @@ struct TripMapSheet: View {
                     stopRow(icon: AnyView(dot(.green, Image(systemName: "house.fill"))), name: "Home",
                             value: start == nil ? "location not known yet" : "start", remove: nil)
                     ForEach(Array(stops.enumerated()), id: \.element.id) { i, s in
-                        stopRow(icon: AnyView(dot(.orange, Text("\(i + 1)"))), name: s.name,
-                                value: legs[s.id].map { "+\(Int(($0.distance / 1000).rounded())) km" } ?? "…",
-                                remove: { remove(s) },
-                                reorder: (id: s.id, ()), canReorder: stops.count > 1,
-                                charger: Binding(get: { s.charger }, set: { v in if let k = stops.firstIndex(where: { $0.id == s.id }) { stops[k].charger = v } }))
+                        destinationRow(i, s)
                     }
                     HStack {
                         Text("Return home").foregroundStyle(.white)
@@ -1180,6 +1176,19 @@ struct TripMapSheet: View {
     private func dot<C: View>(_ c: Color, _ content: C) -> some View {
         content.font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
             .frame(width: 22, height: 22).background(Circle().fill(c))
+    }
+
+    private func chargerBinding(_ id: UUID) -> Binding<Bool> {
+        Binding<Bool>(
+            get: { stops.first { $0.id == id }?.charger ?? true },
+            set: { v in if let k = stops.firstIndex(where: { $0.id == id }) { stops[k].charger = v } })
+    }
+
+    private func destinationRow(_ i: Int, _ s: Stop) -> some View {
+        let km: String = legs[s.id].map { "+\(Int(($0.distance / 1000).rounded())) km" } ?? "…"
+        let icon = AnyView(dot(.orange, Text("\(i + 1)")))
+        return stopRow(icon: icon, name: s.name, value: km, remove: { remove(s) },
+                       reorder: (id: s.id, ()), charger: chargerBinding(s.id), canReorder: stops.count > 1)
     }
 
     @State private var dragID: UUID?
