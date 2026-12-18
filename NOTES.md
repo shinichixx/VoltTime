@@ -60,3 +60,8 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Also in 315: Charging plan row "Lowest battery between charges" renamed "Arrive at DC charger" (it was truncated; same setting `trip.reservePct`).
 - Also in 315: the Charging plan Route line shows the map destinations between the charging stops, in km order. `TripMapSheet.onUse` now also returns each stop's km from home; stored as `trip.destinations` ("name|km;...") with `trip.destDistanceKm`, shown only while the trip distance still equals that value (changing the distance with bars/slider hides them).
 - Also in 315: charging stop detail is one line ("+46.1 kWh · about 25 min"); the charger kW is set in Simulation › Public charging.
+
+## Build 316: search spacing and reserve row title
+- Trip distance map sheet: the search field now has 20 pt above it (was 8), so it no longer touches the title/Cancel row when the keyboard is open.
+- Charging plan: row "Arrive at DC charger" renamed "Lowest battery". The setting (`trip.reservePct`) is the minimum battery at every DC charger and when arriving home, so the old title was wrong.
+- Untested on device.

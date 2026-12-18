@@ -743,7 +743,7 @@ struct TripMapSheet: View {
                 .font(.app(size: 15))
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 10).fill(TSurface.field))
-                .padding(.horizontal, 16).padding(.vertical, 8)
+                .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 8)
 
                 if !results.isEmpty {
                     List(results, id: \.self) { item in
@@ -1031,7 +1031,7 @@ struct TripPlanPage: View {
                 TRow("Leave home with", icon: "battery.100percent.bolt") {
                     HStack(spacing: 10) { TValue(value: "\(startSoc)%"); TStepper(value: $startSoc, range: 50...100, step: 5) }
                 }
-                TRow("Arrive at DC charger", icon: "battery.25percent") {
+                TRow("Lowest battery", icon: "battery.25percent") {
                     HStack(spacing: 10) { TValue(value: "\(reserve)%"); TStepper(value: $reserve, range: 5...50, step: 5) }
                 }
                 TRow("Charge up to", icon: "bolt.fill", last: true) {
