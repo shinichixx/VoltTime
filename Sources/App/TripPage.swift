@@ -1010,7 +1010,7 @@ struct TripPlanPage: View {
                          : p.stops.count == 1 ? "Charge once, at about km \(Int(p.stops[0].km))"
                          : "First charge at about km \(Int(p.stops[0].km))")
                         .font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
-                    TCaption(text: "Route")
+                    TCaption(text: "Route", trailing: destinations.isEmpty ? "Kilometer mode" : "Destination mode")
                     VStack(alignment: .leading, spacing: 0) {
                         step(dot: AnyView(Image(systemName: "house.fill")), color: Theme.green, title: "Leave home",
                              detail: "Battery \(startSoc)%", km: "km 0", sub: nil, bar: nil, last: false)

@@ -79,3 +79,4 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Row "Lowest battery" renamed "Arrive at DC charger" (`trip.reservePct`, it only sets the battery at charger stops). Arrive home in the Route line has the note "set in Battery › Arrive home with".
 - Arrive home is set only in the Battery page; the Charging plan page does not have its own setting.
 - Untested on device (CI is the only compiler); SelfCheck has a new case (reserve 15, home 20).
+- Also in 318: the Route caption shows "Kilometer mode" (distance set with the bar/slider, no map destinations) or "Destination mode" (map destinations in the route).
