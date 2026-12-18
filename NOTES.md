@@ -81,6 +81,7 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Untested on device (CI is the only compiler); SelfCheck has a new case (reserve 15, home 20).
 - Also in 318: the Route caption shows "Kilometer mode" (distance set with the bar/slider, no map destinations) or "Destination mode" (map destinations in the route).
 
-## Build 319: Simulation page renamed
+## Builds 319-320: Charge Calculator rename, battery bar touch
 - The third page's title is now "Charge Calculator" (was "Simulation") and its subtitle "When to start charging, and what it costs" (41 chars, same length as the Trip Calculator one, fits one line). The Home/Public charging switch and the code names (SimulationPage, SimulateView) are unchanged.
 - A combined "Plan" tab (Simulation + Trip behind one switch) was mocked up and dropped by Ridhuan; the four pages stay as they are.
+- Build 320: on the battery bar (TBatteryBar) only the white limit handle takes touch (hold 0.5 s, then drag to set the limit); the rest of the bar passes touches through so swiping over it changes the page.
