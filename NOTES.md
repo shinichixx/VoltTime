@@ -72,3 +72,11 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Problem: with the keyboard open the search field slid up under the title row and the address results sat above the map (build 315/316 spacing tweaks didn't fix the layout).
 - Now: the map fills the page; search field floats at the top with results as a dropdown card under it; Home / stops / Return home / Total / "Use N km" live in a card at the bottom. `.ignoresSafeArea(.keyboard)` is on the map so the keyboard just covers the bottom card and nothing moves. Mockup: mockups/map_page_redesign_317.png.
 - Untested on device (CI is the only compiler); watch for the bottom card overlapping the Apple Maps logo and the dropdown height.
+
+## Build 318: Charging plan arrives home at the Battery page value
+- Problem: the Route line's "Arrive home" always showed the "Lowest battery" value (15%) while the cost calculation uses Battery › "Arrive home with" (`trip.endSocPct`, 20%). Two separate settings, shown inconsistently.
+- `TripMath.plan` now takes `endSoc` (default = reserve): the last leg is planned to reach home at that %, and the final charge stop adds just enough for it. Charging plan passes `trip.endSocPct`.
+- Row "Lowest battery" renamed "Arrive at DC charger" (`trip.reservePct`, it only sets the battery at charger stops). Arrive home in the Route line has the note "set in Battery › Arrive home with".
+- Arrive home is set only in the Battery page; the Charging plan page does not have its own setting.
+- Untested on device (CI is the only compiler); SelfCheck has a new case (reserve 15, home 20).
+- Also in 318: the Route caption shows "Kilometer mode" (distance set with the bar/slider, no map destinations) or "Destination mode" (map destinations in the route).

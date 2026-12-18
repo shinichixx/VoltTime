@@ -986,16 +986,17 @@ struct TripPlanPage: View {
     @AppStorage(TripKeys.startSoc) private var startSoc = 100
     @AppStorage(TripKeys.reserve) private var reserve = 20
     @AppStorage(TripKeys.maxCharge) private var maxCharge = 90
+    @AppStorage(TripKeys.endSoc) private var endSoc = 20   // set in the Battery page
 
     private var plan: TripMath.Plan? {
         TripMath.plan(distanceKm: distance, whPerKm: whPerKm, usableKWh: usable, startSoc: Double(startSoc),
-                      reserve: Double(reserve), maxCharge: Double(maxCharge), chargerKW: chargerKW)
+                      reserve: Double(reserve), maxCharge: Double(maxCharge), chargerKW: chargerKW, endSoc: Double(endSoc))
     }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                Text("\(Int(distance)) km at \(Int(whPerKm.rounded())) Wh/km · never below \(reserve)%")
+                Text("\(Int(distance)) km at \(Int(whPerKm.rounded())) Wh/km · arrive at chargers with \(reserve)%")
                     .font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
                     .padding(.top, 8)
                 if let p = plan {
@@ -1009,7 +1010,7 @@ struct TripPlanPage: View {
                          : p.stops.count == 1 ? "Charge once, at about km \(Int(p.stops[0].km))"
                          : "First charge at about km \(Int(p.stops[0].km))")
                         .font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
-                    TCaption(text: "Route")
+                    TCaption(text: "Route", trailing: destinations.isEmpty ? "Kilometer mode" : "Destination mode")
                     VStack(alignment: .leading, spacing: 0) {
                         step(dot: AnyView(Image(systemName: "house.fill")), color: Theme.green, title: "Leave home",
                              detail: "Battery \(startSoc)%", km: "km 0", sub: nil, bar: nil, last: false)
@@ -1029,7 +1030,7 @@ struct TripPlanPage: View {
                             }
                         }
                         step(dot: AnyView(Image(systemName: "house.fill")), color: Theme.green, title: "Arrive home",
-                             detail: "Battery \(Int(p.arriveHomeSoc.rounded()))%", km: "km \(Int(distance))", sub: nil, bar: nil, last: true)
+                             detail: "Battery \(Int(p.arriveHomeSoc.rounded()))%", km: "km \(Int(distance))", sub: "set in Battery › Arrive home with", bar: nil, last: true)
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 6)
@@ -1038,7 +1039,7 @@ struct TripPlanPage: View {
                             .padding(.top, 4)
                     }
                 } else {
-                    Text("Not possible with these settings: leave home and charge up to must both be above the lowest battery.")
+                    Text("Not possible with these settings: leave home and charge up to must both be above the arrive-at-charger battery.")
                         .font(.app(size: 13)).foregroundStyle(Theme.rouge)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(20)
@@ -1048,13 +1049,13 @@ struct TripPlanPage: View {
                 TRow("Leave home with", icon: "battery.100percent.bolt") {
                     HStack(spacing: 10) { TValue(value: "\(startSoc)%"); TStepper(value: $startSoc, range: 50...100, step: 5) }
                 }
-                TRow("Lowest battery", icon: "battery.25percent") {
+                TRow("Arrive at DC charger", icon: "battery.25percent") {
                     HStack(spacing: 10) { TValue(value: "\(reserve)%"); TStepper(value: $reserve, range: 5...50, step: 5) }
                 }
                 TRow("Charge up to", icon: "bolt.fill", last: true) {
                     HStack(spacing: 10) { TValue(value: "\(maxCharge)%"); TStepper(value: $maxCharge, range: 50...100, step: 5) }
                 }
-                TFootnote(text: "Uses the usable battery (\(String(format: "%.1f", usable)) kWh), the trip distance and the max Wh/km from the Trip Calculator. Each stop charges only what the rest of the trip needs, up to the max. Charge times follow the Model 3 charging curve at the charger speed set in Simulation › Public charging.")
+                TFootnote(text: "Uses the usable battery (\(String(format: "%.1f", usable)) kWh), the trip distance and the max Wh/km from the Trip Calculator. Arrive home uses the \"Arrive home with\" value from the Battery page. Each stop charges only what the rest of the trip needs, up to the max. Charge times follow the Model 3 charging curve at the charger speed set in Simulation › Public charging.")
                     .padding(.top, 10)
             }
             .padding(.bottom, 40)
