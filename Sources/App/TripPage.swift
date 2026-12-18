@@ -821,6 +821,8 @@ struct TripMapSheet: View {
                 .padding(16)
             }
             .background(TSurface.page.ignoresSafeArea())
+            // The keyboard covers the map and stop list instead of squeezing the layout, so the search field stays put.
+            .ignoresSafeArea(.keyboard, edges: .bottom)
             .navigationTitle("Trip distance")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
