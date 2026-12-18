@@ -389,7 +389,7 @@ struct TripPage: View {
                         .frame(height: 44)
                     }
                     VStack(spacing: 0) {
-                        if r.dcCost > 0.5 { segment("DC \(rm0(r.dcCost))", Color(red: 0.12, green: 0.17, blue: 0.32), Self.blueEdge, teslaH * CGFloat(r.dcCost / max(tesla, 0.01))) }
+                        if r.dcCost > 0.5 { segment("Public \(rm0(r.dcCost))", Color(red: 0.12, green: 0.17, blue: 0.32), Self.blueEdge, teslaH * CGFloat(r.dcCost / max(tesla, 0.01))) }
                         segment("Home \(rm0(r.homeCost))", Color(red: 0.12, green: 0.23, blue: 0.17), Self.greenEdge,
                                 r.dcCost > 0.5 ? teslaH * CGFloat(r.homeCost / max(tesla, 0.01)) : teslaH)
                     }
@@ -418,15 +418,60 @@ struct TripPage: View {
 
     // MARK: Battery along the route: charge % from home and back, hills behind it, stops as rings
 
+    /// Battery % along the route. Between events (leave home, each charger, arrive) the drop is shared out by the
+    /// road: the flat Wh/km for the distance plus the climb energy for each rise (65% of a descent comes back),
+    /// so it falls faster uphill and flattens or rises downhill. Each leg still ends exactly where the plan says.
+    /// Without the elevation profile it is a straight line per leg.
     private var socPoints: [(km: Double, soc: Double)] {
         guard let route else { return [] }
-        var pts: [(Double, Double)] = [(0, Double(startSoc))]
+        var legs: [(a: Double, b: Double, from: Double, to: Double)] = []
+        var at = 0.0, soc = Double(startSoc)
         for s in plan?.stops ?? [] {
-            pts.append((s.charger.along, s.arrive))
-            pts.append((s.charger.along, s.leave))
+            legs.append((at, s.charger.along, soc, s.arrive))
+            at = s.charger.along; soc = s.leave
         }
-        pts.append((route.km, arrivalSoc ?? Double(endSoc)))
-        return pts
+        legs.append((at, route.km, soc, arrivalSoc ?? Double(endSoc)))
+
+        let prof = climb?.profile ?? []
+        let n = prof.count
+        var cum: [Double] = []
+        if n > 1, let wh = planWh, route.km > 0 {
+            let flat = max(20, wh - hillsWh)
+            let dkm = route.km / Double(n - 1)
+            var c = 0.0
+            cum = [0]
+            for i in 1..<n {
+                let dh = prof[i] - prof[i - 1]
+                c += flat * dkm / 1000 + 1900 * 9.81 * (dh > 0 ? dh : 0.65 * dh) / 3_600_000
+                cum.append(c)
+            }
+        }
+        func cumAt(_ km: Double) -> Double {
+            let t = min(max(km / route.km, 0), 1) * Double(n - 1)
+            let i = min(Int(t), n - 2)
+            return cum[i] + (cum[i + 1] - cum[i]) * (t - Double(i))
+        }
+        var out: [(km: Double, soc: Double)] = []
+        for l in legs {
+            out.append((l.a, l.from))
+            if cum.count == n, n > 1, l.b > l.a {
+                let total = cumAt(l.b) - cumAt(l.a)
+                if total > 0.0001 {
+                    let i0 = Int((l.a / route.km * Double(n - 1)).rounded(.up))
+                    let i1 = Int((l.b / route.km * Double(n - 1)).rounded(.down))
+                    if i0 <= i1 {
+                        for i in i0...i1 {
+                            let k = route.km * Double(i) / Double(n - 1)
+                            if k > l.a, k < l.b {
+                                out.append((k, l.from - (l.from - l.to) * (cumAt(k) - cumAt(l.a)) / total))
+                            }
+                        }
+                    }
+                }
+            }
+            out.append((l.b, l.to))
+        }
+        return out
     }
 
     @ViewBuilder private var batteryGraph: some View {
@@ -473,6 +518,16 @@ struct TripPage: View {
                             for p in pts.dropFirst() { q.addLine(to: CGPoint(x: x(p.km), y: y(p.soc))) }
                         }
                         .stroke(lineColor, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                        ForEach(Array(route.stops.enumerated()), id: \.offset) { i, d in
+                            let px = min(w - 9, max(9, x(d.km)))
+                            let py = min(h - 9, max(9, y(socAt(d.km, pts))))
+                            Path { q in q.move(to: CGPoint(x: px, y: py + 9)); q.addLine(to: CGPoint(x: px, y: h)) }
+                                .stroke(Color.orange.opacity(0.55), style: StrokeStyle(lineWidth: 0.8, dash: [2, 3]))
+                            Text("\(i + 1)").font(.system(size: 10, weight: .bold)).foregroundStyle(.black)
+                                .frame(width: 17, height: 17)
+                                .background(Circle().fill(Color.orange))
+                                .position(x: px, y: py)
+                        }
                         ForEach(Array((plan?.stops ?? []).enumerated()), id: \.offset) { i, s in
                             Text("\(i + 1)").font(.system(size: 10, weight: .medium)).foregroundStyle(.white)
                                 .frame(width: 17, height: 17)
@@ -483,14 +538,37 @@ struct TripPage: View {
                     }
                 }
                 .frame(height: 128)
-                HStack {
-                    Text("Home"); Spacer(); Text(route.returnHome ? "Home" : (route.stops.last?.name ?? ""))
+                GeometryReader { g in
+                    let w = g.size.width
+                    ZStack(alignment: .topLeading) {
+                        Text("Home").position(x: 14, y: 6)
+                        if route.returnHome { Text("Home").position(x: w - 14, y: 6) }
+                        ForEach(Array(route.stops.enumerated()), id: \.offset) { i, d in
+                            Text(route.stops.count > 1 ? "Destination \(i + 1)" : "Destination").foregroundStyle(Color.orange.opacity(0.9)).lineLimit(1)
+                                .fixedSize()
+                                .position(x: min(w - 40, max(60, w * CGFloat(d.km / max(route.km, 1)))), y: 6)
+                        }
+                    }
                 }
+                .frame(height: 14)
                 .font(.app(size: 10)).foregroundStyle(TeslaDark.dim)
             }
             .padding(.top, 8)
             .padding(.horizontal, 24)
         }
+    }
+
+    /// Battery % at a distance along the route, read off the curve.
+    private func socAt(_ km: Double, _ pts: [(km: Double, soc: Double)]) -> Double {
+        guard var prev = pts.first else { return 0 }
+        for p in pts.dropFirst() {
+            if km <= p.km {
+                let span = p.km - prev.km
+                return span <= 0.001 ? p.soc : prev.soc + (p.soc - prev.soc) * (km - prev.km) / span
+            }
+            prev = p
+        }
+        return prev.soc
     }
 
     // MARK: Three figures under the graph
@@ -757,21 +835,14 @@ struct TripChargingPage: View {
 struct TripBatteryPage: View {
     let capacity: Double
     let fromTessie: Bool
-    @AppStorage(TripKeys.endSoc) private var endSoc = 20
 
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
                 TCaption(text: "Battery")
                 TRow("Usable battery", icon: "battery.100percent",
-                     subtitle: "\(String(format: "%.1f", capacity)) kWh \(fromTessie ? "now (Tessie)" : "(default until Tessie reads it)") × 95.5% usable") {
+                     subtitle: "\(String(format: "%.1f", capacity)) kWh \(fromTessie ? "now (Tessie)" : "(default until Tessie reads it)") × 95.5% usable", last: true) {
                     TValue(value: String(format: "%.1f", capacity * ChargeSession.usableShare), unit: "kWh")
-                }
-                TRow("Arrive home with", icon: "battery.25percent", last: true) {
-                    HStack(spacing: 10) {
-                        TValue(value: "\(endSoc)%")
-                        TStepper(value: $endSoc, range: 0...90, step: 5)
-                    }
                 }
                 TFootnote(text: "You leave at 100% and charge back to 100% at home afterwards. The usable battery follows Tessie's battery health, so it shrinks as the pack ages.")
                     .padding(.top, 10)
@@ -1013,7 +1084,8 @@ struct TripMapSheet: View {
                     ForEach(Array(stops.enumerated()), id: \.element.id) { i, s in
                         stopRow(icon: AnyView(dot(.orange, Text("\(i + 1)"))), name: s.name,
                                 value: legs[s.id].map { "+\(Int(($0.distance / 1000).rounded())) km" } ?? "…",
-                                remove: { remove(s) })
+                                remove: { remove(s) },
+                                reorder: stops.count > 1 ? (id: s.id, ()) : nil)
                     }
                     HStack {
                         Text("Return home").foregroundStyle(.white)
@@ -1021,8 +1093,9 @@ struct TripMapSheet: View {
                         if returnHome, let b = backHome {
                             Text("+\(Int((b.distance / 1000).rounded())) km").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
                         }
-                        Toggle("", isOn: $returnHome).labelsHidden()
+                        Toggle("", isOn: $returnHome).labelsHidden().fixedSize()
                     }
+                    .padding(.horizontal, 4)
                     .font(.app(size: 15))
                     .padding(.vertical, 8)
                     .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
@@ -1064,12 +1137,30 @@ struct TripMapSheet: View {
             .frame(width: 22, height: 22).background(Circle().fill(c))
     }
 
-    private func stopRow(icon: AnyView, name: String, value: String, remove: (() -> Void)?) -> some View {
+    @State private var dragID: UUID?
+    @State private var dragY: CGFloat = 0
+
+    private func stopRow(icon: AnyView, name: String, value: String, remove: (() -> Void)?,
+                         reorder: (id: UUID, _: Void)? = nil) -> some View {
         HStack(spacing: 10) {
             icon
             Text(name.isEmpty ? "Dropped pin" : name).foregroundStyle(.white).lineLimit(1)
             Spacer()
             Text(value).font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+            if let reorder {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(TeslaDark.rowLabel)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 4)
+                        .onChanged { dragID = reorder.id; dragY = $0.translation.height }
+                        .onEnded { g in
+                            let steps = Int((g.translation.height / 44).rounded())
+                            dragID = nil; dragY = 0
+                            if steps != 0, let s = stops.first(where: { $0.id == reorder.id }) { move(s, by: steps) }
+                        })
+            }
             if let remove {
                 Button(action: remove) {
                     Image(systemName: "minus.circle").font(.system(size: 20)).foregroundStyle(Theme.rouge)
@@ -1080,6 +1171,9 @@ struct TripMapSheet: View {
         .font(.app(size: 15))
         .padding(.vertical, 10)
         .overlay(alignment: .top) { Rectangle().fill(TSurface.line).frame(height: 0.5) }
+        .background(reorder.map { dragID == $0.id } == true ? Color.white.opacity(0.08) : Color.clear)
+        .offset(y: reorder.map { dragID == $0.id } == true ? dragY : 0)
+        .zIndex(reorder.map { dragID == $0.id } == true ? 1 : 0)
     }
 
     /// Each stop's distance from home along the outward legs, in the order added.
@@ -1126,6 +1220,17 @@ struct TripMapSheet: View {
             await leg(to: s.id, from: from, at: c)
             await refreshBackHome()
         }
+    }
+
+    /// Move a stop up or down the list: the order is the driving order, so every leg is worked out again.
+    private func move(_ s: Stop, by d: Int) {
+        guard let i = stops.firstIndex(of: s) else { return }
+        let j = min(max(i + d, 0), stops.count - 1)
+        guard j != i else { return }
+        stops.insert(stops.remove(at: i), at: j)
+        legs = [:]
+        backHome = nil
+        Task { await rebuild() }
     }
 
     private func remove(_ s: Stop) {
@@ -1206,7 +1311,7 @@ struct TripPlanPage: View {
     @AppStorage(TripKeys.startSoc) private var startSoc = 100
     @AppStorage(TripKeys.reserve) private var reserve = 20
     @AppStorage(TripKeys.maxCharge) private var maxCharge = 90
-    @AppStorage(TripKeys.endSoc) private var endSoc = 20   // set in the Battery page
+    @AppStorage(TripKeys.endSoc) private var endSoc = 20   // set in the Settings below
 
     private enum Kind { case charge(Int), destination(Int) }
     private struct Item: Identifiable { let id: Int; let kind: Kind; let km: Double }
@@ -1260,7 +1365,7 @@ struct TripPlanPage: View {
                              color: route.returnHome ? Theme.green : Theme.blue,
                              title: route.returnHome ? "Arrive home" : (route.stops.last.map { $0.name.isEmpty ? "Dropped pin" : $0.name } ?? "Arrive"),
                              detail: "Battery \(Int(arrival.rounded()))%", detail2: nil, km: "km \(Int(route.km.rounded()))",
-                             sub: route.returnHome ? "set in Battery › Arrive home with" : nil, bar: nil, last: true)
+                             sub: route.returnHome ? "set below in Arrive home with" : nil, bar: nil, last: true)
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 6)
@@ -1278,8 +1383,11 @@ struct TripPlanPage: View {
                 TRow("Arrive at DC charger", icon: "battery.25percent") {
                     HStack(spacing: 10) { TValue(value: "\(reserve)%"); TStepper(value: $reserve, range: 5...50, step: 5) }
                 }
-                TRow("Charge up to", icon: "bolt.fill", last: true) {
+                TRow("Charge up to", icon: "bolt.fill") {
                     HStack(spacing: 10) { TValue(value: "\(maxCharge)%"); TStepper(value: $maxCharge, range: 50...100, step: 5) }
+                }
+                TRow("Arrive home with", icon: "battery.25percent", last: true) {
+                    HStack(spacing: 10) { TValue(value: "\(endSoc)%"); TStepper(value: $endSoc, range: 0...90, step: 5) }
                 }
                 TFootnote(text: "Chargers are DC CCS2 sites from Open Charge Map within a few km of the route, the same source as Navigate. The route and hills come from Apple Maps and Open-Meteo. Each stop charges only what the rest of the trip needs, up to the max. Charge times follow the Model 3 charging curve at the charger's power.")
                     .padding(.top, 10)
