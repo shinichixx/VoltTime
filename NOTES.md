@@ -85,3 +85,11 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - The third page's title is now "Charge Calculator" (was "Simulation") and its subtitle "When to start charging, and what it costs" (41 chars, same length as the Trip Calculator one, fits one line). The Home/Public charging switch and the code names (SimulationPage, SimulateView) are unchanged.
 - A combined "Plan" tab (Simulation + Trip behind one switch) was mocked up and dropped by Ridhuan; the four pages stay as they are.
 - Build 320: on the battery bar (TBatteryBar) only the white limit handle takes touch (hold 0.5 s, then drag to set the limit); the rest of the bar passes touches through so swiping over it changes the page.
+
+## Build 321: Trip Calculator revamp (route-based, two modes, real chargers)
+- Distance slider and bars removed; the trip is always a map route (`TripRoute.swift`: stops, return home, thinned points, saved in `trip-route.json`, not in backups). Destination card under the switch is one line ("A › B › Home") with Change.
+- Switch "My driving" / "Petrol match" (`trip.planMode`; the old Consumption/Speed toggle is gone, both numbers show side by side). My driving: `RecentPlaces.whPerKm` (else rated range) + hills, cost with the real stops vs petrol. Petrol match: `TripMath.calculate` average Wh/km; speed from the flat part (hills take their share first).
+- Both modes use Navigate's logic: `Elevation.climb`, `ChargePlanner` (Open Charge Map). Planner now takes reserve and charge-up-to; chargers get one entry per pass so an out-and-back route can use them twice (`RouteCharger.id` includes `along`).
+- Charging plan lists real charger names, kW, km off the route; tap opens Maps. Old `TripMath.plan` stays (SelfCheck) but is unused by the app.
+- Not done: recent destinations list, elevation graph (hills shown as numbers). Untested on device; CI is the only compiler.
+

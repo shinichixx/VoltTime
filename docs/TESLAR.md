@@ -14,7 +14,7 @@ An iPhone app for the Tesla Model 3 "Ultra Rouge" and the home in Kuantan, style
 | **My Car** (opens first) | The car from Tessie: battery, charging, controls, climate, tyres, security, location, battery health, charging history and cost |
 | **My Home** ("Home IM2 Kuantan") | Live house photo with solar / home / grid / vehicle power flow, weather sky, Energy, Impact and Settings (rate plan, vehicle charging modes, bill calibration) |
 | **Simulation** | What-if calculators for home and public charging; nothing is sent anywhere |
-| **Trip Calculator** | How fast you can drive on a round trip (max Wh/km and cruising speed) and still spend no more than the petrol car's fuel. Slide or tap the bars to set the distance, or pick it on the map. Home recharge is paid first, the rest buys DC energy. Settings: petrol car, EV charging rates and efficiencies, battery, and up to 10 speed/consumption samples |
+| **Trip Calculator** | Pick a destination on the map (up to 10 stops, optional return home); there is no distance slider. Two modes: **My driving** (your Wh/km of the last 90 days, the same as Navigate, plus the hills) shows what the trip costs against the petrol car; **Petrol match** shows the max Wh/km and max speed that still cost no more than the petrol car. Both use the Apple Maps route, Open-Meteo hills and real DC chargers (Open Charge Map) in the Charging plan. Settings: petrol car, EV charging rates and efficiencies, battery, and up to 10 speed/consumption samples |
 
 The ☰ Menu (on My Car and My Home) holds My Products, **Connection**, Notifications, **Backup** and **Documentation** (this text).
 
