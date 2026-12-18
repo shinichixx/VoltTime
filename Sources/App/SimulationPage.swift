@@ -10,7 +10,7 @@ struct SimulationPage: View {
         VStack(spacing: 0) {
             // Title and line exactly where My Car / My Home put theirs (PageTitle; line at 54 pt).
             ZStack(alignment: .topLeading) {
-                Text("Simulation")
+                Text("Charge Calculator")
                     .font(.app(size: PageTitle.size, weight: .semibold))
                     .kerning(PageTitle.kerning)
                     .foregroundStyle(.white)
