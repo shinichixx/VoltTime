@@ -646,9 +646,12 @@ struct TripPage: View {
             }()
             VStack(spacing: 0) {
                 TCaption(text: "Charging")
-                link("Charging plan", icon: "bolt.fill", summary, last: true) {
+                link("Charging plan", icon: "bolt.fill", summary) {
                     TripPlanPage(route: route, plan: plan, needsStops: needsStops, note: statusNote, wh: wh, usable: usable,
                                  arrival: arrivalSoc ?? 0)
+                }
+                link("Route map", icon: "map", "route and charging stops", last: true) {
+                    TripRouteMapPage(route: route, plan: plan)
                 }
             }
         }
@@ -1529,5 +1532,48 @@ struct TripPlanPage: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+// MARK: - Route map (build 327)
+
+/// The whole trip on a map: the route line, home, the destinations and the numbered charging stops.
+struct TripRouteMapPage: View {
+    let route: TripRouteData
+    let plan: ChargePlan?
+
+    private var coords: [CLLocationCoordinate2D] { route.points.map { CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) } }
+    private var home: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: route.start.first ?? 0, longitude: route.start.last ?? 0) }
+
+    private var region: MKCoordinateRegion {
+        let c = coords + [home]
+        let lats = c.map(\.latitude), lons = c.map(\.longitude)
+        guard let la = lats.min(), let lb = lats.max(), let lo = lons.min(), let lp = lons.max() else {
+            return MKCoordinateRegion(center: home, latitudinalMeters: 500_000, longitudinalMeters: 500_000)
+        }
+        return MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: (la + lb) / 2, longitude: (lo + lp) / 2),
+                                  span: MKCoordinateSpan(latitudeDelta: max(0.05, (lb - la) * 1.3), longitudeDelta: max(0.05, (lp - lo) * 1.3)))
+    }
+
+    var body: some View {
+        Map(initialPosition: .region(region)) {
+            MapPolyline(coordinates: coords).stroke(Theme.blue, lineWidth: 5)
+            Marker("Home", systemImage: "house.fill", coordinate: home).tint(.green)
+            ForEach(Array(route.stops.enumerated()), id: \.offset) { i, d in
+                Marker(d.name.isEmpty ? "Destination" : d.name, systemImage: "mappin", coordinate: CLLocationCoordinate2D(latitude: d.lat, longitude: d.lon)).tint(.orange)
+            }
+            ForEach(Array((plan?.stops ?? []).enumerated()), id: \.offset) { i, s in
+                Marker(s.charger.name, monogram: Text("\(i + 1)"), coordinate: s.charger.coordinate).tint(.white)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            let n = plan?.stops.count ?? 0
+            Text("\(Int(route.km.rounded())) km · \(n == 0 ? "no charging stops" : n == 1 ? "1 charging stop" : "\(n) charging stops")")
+                .font(.app(size: 13)).foregroundStyle(.white)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Capsule().fill(Color(white: 0.12).opacity(0.92)))
+                .padding(.bottom, 24)
+        }
+        .teslaPage("Route map", black: true, fade: false)
     }
 }

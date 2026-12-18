@@ -126,3 +126,4 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Why: Ridhuan wants shorter trips by charging at hotels and by charging only at low battery where power is highest. Mockup: mockups/charging_options_326.png. Untested on device.
 - 327: tap and hold on the Trip Calculator's "Battery along the route" graph (`holdToRead`) shows a white line, a dot and the Charge Curve's pill (`ChartReadingBox`: km along the route, battery %) above the graph; the caption hides while holding. Untested on device.
 - 327 (hold): the battery graph box appears after a 0.5 s hold (`holdToRead(after: 0.5)`), like the trip bars did.
+- 327 (map): Trip Calculator has a "Route map" row under Charging plan (`TripRouteMapPage`): whole route line, home, destinations (orange pins) and numbered charging stops (white), fitted to the route. Untested on device.
