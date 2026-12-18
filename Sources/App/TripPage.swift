@@ -518,6 +518,16 @@ struct TripPage: View {
                             for p in pts.dropFirst() { q.addLine(to: CGPoint(x: x(p.km), y: y(p.soc))) }
                         }
                         .stroke(lineColor, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                        ForEach(Array(route.stops.enumerated()), id: \.offset) { i, d in
+                            let px = min(w - 9, max(9, x(d.km)))
+                            let py = min(h - 9, max(9, y(socAt(d.km, pts))))
+                            Path { q in q.move(to: CGPoint(x: px, y: py + 9)); q.addLine(to: CGPoint(x: px, y: h)) }
+                                .stroke(Color.orange.opacity(0.55), style: StrokeStyle(lineWidth: 0.8, dash: [2, 3]))
+                            Text("\(i + 1)").font(.system(size: 10, weight: .bold)).foregroundStyle(.black)
+                                .frame(width: 17, height: 17)
+                                .background(Circle().fill(Color.orange))
+                                .position(x: px, y: py)
+                        }
                         ForEach(Array((plan?.stops ?? []).enumerated()), id: \.offset) { i, s in
                             Text("\(i + 1)").font(.system(size: 10, weight: .medium)).foregroundStyle(.white)
                                 .frame(width: 17, height: 17)
@@ -528,14 +538,38 @@ struct TripPage: View {
                     }
                 }
                 .frame(height: 128)
-                HStack {
-                    Text("Home"); Spacer(); Text(route.returnHome ? "Home" : (route.stops.last?.name ?? ""))
+                GeometryReader { g in
+                    let w = g.size.width
+                    ZStack(alignment: .topLeading) {
+                        Text("Home").position(x: 14, y: 6)
+                        if route.returnHome { Text("Home").position(x: w - 14, y: 6) }
+                        ForEach(Array(route.stops.enumerated()), id: \.offset) { i, d in
+                            let name = d.name.count > 16 ? String(d.name.prefix(15)) + "…" : d.name
+                            Text("\(i + 1) \(name)").foregroundStyle(Color.orange.opacity(0.9)).lineLimit(1)
+                                .fixedSize()
+                                .position(x: min(w - 40, max(60, w * CGFloat(d.km / max(route.km, 1)))), y: 6)
+                        }
+                    }
                 }
+                .frame(height: 14)
                 .font(.app(size: 10)).foregroundStyle(TeslaDark.dim)
             }
             .padding(.top, 8)
             .padding(.horizontal, 24)
         }
+    }
+
+    /// Battery % at a distance along the route, read off the curve.
+    private func socAt(_ km: Double, _ pts: [(km: Double, soc: Double)]) -> Double {
+        guard var prev = pts.first else { return 0 }
+        for p in pts.dropFirst() {
+            if km <= p.km {
+                let span = p.km - prev.km
+                return span <= 0.001 ? p.soc : prev.soc + (p.soc - prev.soc) * (km - prev.km) / span
+            }
+            prev = p
+        }
+        return prev.soc
     }
 
     // MARK: Three figures under the graph
