@@ -563,7 +563,7 @@ struct TripPage: View {
                             .position(x: min(max(px, 70), w - 70), y: -20)
                         }
                         Rectangle().fill(Color.clear).contentShape(Rectangle())
-                            .holdToRead { at in
+                            .holdToRead(after: 0.5) { at in
                                 holdKm = at.map { min(max(Double($0 / max(w, 1)), 0), 1) * route.km }
                             }
                     }

@@ -125,3 +125,4 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Labels reworded: "Arrive at each charger with", "Charge each stop up to". Graph and Route list show the destination charge. Destination night time is not counted in total time.
 - Why: Ridhuan wants shorter trips by charging at hotels and by charging only at low battery where power is highest. Mockup: mockups/charging_options_326.png. Untested on device.
 - 327: tap and hold on the Trip Calculator's "Battery along the route" graph (`holdToRead`) shows a white line, a dot and the Charge Curve's pill (`ChartReadingBox`: km along the route, battery %) above the graph; the caption hides while holding. Untested on device.
+- 327 (hold): the battery graph box appears after a 0.5 s hold (`holdToRead(after: 0.5)`), like the trip bars did.
