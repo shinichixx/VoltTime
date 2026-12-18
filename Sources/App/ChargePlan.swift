@@ -18,7 +18,7 @@ struct RouteCharger: Identifiable, Equatable {
 }
 
 struct ChargeStop: Identifiable {
-    let charger: RouteCharger
+    var charger: RouteCharger
     let arrive: Double             // % on arrival
     var leave: Double              // % when leaving
     var minutes: Double = 0        // charging, including the activation time
@@ -27,8 +27,17 @@ struct ChargeStop: Identifiable {
     var id: String { charger.id }
 }
 
+/// Charging where you stay (hotel etc.): battery on arrival and when leaving.
+struct DestCharge {
+    var index: Int         // which map destination (0-based)
+    var km: Double
+    var arrive: Double
+    var leave: Double
+}
+
 struct ChargePlan {
     var stops: [ChargeStop]
+    var destinations: [DestCharge] = []
     var arrival: Double            // % at the destination
     var driving: Double            // seconds, detours included
     var charging: Double           // seconds
@@ -90,6 +99,49 @@ enum ChargePlanner {
         }
         return ChargePlan(stops: stops, arrival: max(0, soc - (km - pos + branch) * perKm),
                           driving: seconds + extraKm / 50 * 3600, charging: waited, km: km + extraKm)
+    }
+
+    /// Build 326: the plan with the two Charging plan options.
+    /// `destinations`: kms of the destinations where the car can be charged up to `destLeave` %; the route is
+    /// planned leg by leg and the battery restarts from there. `fast`: tries each "charge up to" from 50 % to
+    /// `maxCharge` (short charges stay on the fast part of the curve) and keeps the plan with the least total time.
+    static func planTrip(chargers: [RouteCharger], km: Double, seconds: Double, start: Double, perKm: Double, target: Double,
+                         reserve: Double, maxCharge: Double, destinations: [Double], destLeave: Double?, fast: Bool) -> ChargePlan? {
+        let limits: [Double] = fast ? Array(stride(from: 50.0, through: max(50, maxCharge), by: 5)) : [maxCharge]
+        var best: ChargePlan?
+        for limit in limits {
+            guard let p = legs(chargers: chargers, km: km, seconds: seconds, start: start, perKm: perKm, target: target,
+                               reserve: reserve, limit: limit, destinations: destinations, destLeave: destLeave) else { continue }
+            if best == nil || p.total < best!.total - 1 { best = p }
+        }
+        return best
+    }
+
+    private static func legs(chargers: [RouteCharger], km: Double, seconds: Double, start: Double, perKm: Double, target: Double,
+                             reserve: Double, limit: Double, destinations: [Double], destLeave: Double?) -> ChargePlan? {
+        guard let destLeave else {
+            return plan(chargers: chargers, km: km, seconds: seconds, start: start, perKm: perKm, target: target, reserve: reserve, usualLimit: limit)
+        }
+        let cuts = destinations.enumerated().filter { $0.element > 0.5 && $0.element < km - 0.5 }.sorted { $0.element < $1.element }
+        let edges = [0.0] + cuts.map(\.element) + [km]
+        var out = ChargePlan(stops: [], arrival: start, driving: 0, charging: 0, km: 0)
+        var soc = start
+        for i in 0..<(edges.count - 1) {
+            let a = edges[i], b = edges[i + 1], last = i == edges.count - 2
+            let shifted = chargers.filter { $0.along > a && $0.along < b }.map { c -> RouteCharger in var c = c; c.along -= a; return c }
+            guard let p = plan(chargers: shifted, km: b - a, seconds: seconds * (b - a) / max(km, 0.1), start: soc, perKm: perKm,
+                               target: last ? target : reserve, reserve: reserve, usualLimit: limit) else { return nil }
+            out.stops += p.stops.map { s in var s = s; s.charger.along += a; return s }
+            out.driving += p.driving; out.charging += p.charging; out.km += p.km
+            soc = p.arrival
+            if last { out.arrival = p.arrival }
+            else {
+                let leave = max(soc, destLeave)
+                out.destinations.append(DestCharge(index: cuts[i].offset, km: b, arrive: soc, leave: leave))
+                soc = leave
+            }
+        }
+        return out
     }
 
     private static let section = 150.0     // km of route per request

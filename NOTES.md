@@ -118,3 +118,12 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Also in 324: the cost bar segment for public charging reads "Public RMxx" (was "DC RMxx").
 - Also in 324: battery graph marks the destination stops (orange numbered dots on the curve, dashed line down, "Destination" or "Destination N" under the axis) next to the white charging-stop rings.
 
+
+## Build 326: Charging plan options (thread "Add destination and low-SoC charging options")
+- Two switches on the Charging plan page: "Charge at destinations" (`trip.destCharge`, charge up to `trip.destLeavePct` 100%, priced at `trip.destRate` RM0.99/kWh with home efficiency; counted with the public cost) and "Fast charging only" (`trip.fastOnly`).
+- `ChargePlanner.planTrip`: with destinations the route is planned leg by leg between map destinations, the battery restarts at the destination level (`ChargePlan.destinations`). Fast mode tries every "charge up to" from 50% to the setting and keeps the plan with the least total time (short charges stay on the fast part of the curve).
+- Labels reworded: "Arrive at each charger with", "Charge each stop up to". Graph and Route list show the destination charge. Destination night time is not counted in total time.
+- Why: Ridhuan wants shorter trips by charging at hotels and by charging only at low battery where power is highest. Mockup: mockups/charging_options_326.png. Untested on device.
+- 327: tap and hold on the Trip Calculator's "Battery along the route" graph (`holdToRead`) shows a white line, a dot and the Charge Curve's pill (`ChartReadingBox`: km along the route, battery %) above the graph; the caption hides while holding. Untested on device.
+- 327 (hold): the battery graph box appears after a 0.5 s hold (`holdToRead(after: 0.5)`), like the trip bars did.
+- 327 (map): Trip Calculator has a "Route map" row under Charging plan (`TripRouteMapPage`): whole route line, home, destinations (orange pins) and numbered charging stops (white), fitted to the route. Untested on device.
