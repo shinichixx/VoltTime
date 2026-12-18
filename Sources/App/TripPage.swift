@@ -10,7 +10,8 @@ enum TripKeys {
     static let mode = "trip.mode"                 // old: 0 = consumption, 1 = speed (unused since 321)
     static let planMode = "trip.planMode"         // 0 = My driving, 1 = Petrol match (build 321)
     static let petrolPrice = "trip.petrolPrice"   // String, RM/L
-    static let petrolKmL = "trip.petrolKmL"       // Double, 8...20
+    static let petrolKmL = "trip.petrolKmL"       // Double, 8...20: the old car for Petrol match
+    static let drivingKmL = "trip.drivingKmL"     // Double, 8...20: the old car for My driving (build 323, default 16)
     static let homeRate = "trip.homeRate"         // String, RM/kWh
     static let dcRate = "trip.dcRate"             // String, RM/kWh
     static let homeEff = "trip.homeEffPct"        // Double, 85...95
@@ -56,6 +57,7 @@ struct TripPage: View {
     @AppStorage(TripKeys.planMode) private var planMode = 0       // 0 = My driving, 1 = Petrol match
     @AppStorage(TripKeys.petrolPrice) private var petrolPrice = "1.99"
     @AppStorage(TripKeys.petrolKmL) private var petrolKmL = 11.0
+    @AppStorage(TripKeys.drivingKmL) private var drivingKmL = 16.0
     @AppStorage(TripKeys.homeRate) private var homeRate = "0.55"
     @AppStorage(TripKeys.dcRate) private var dcRate = "0.99"
     @AppStorage(TripKeys.homeEff) private var homeEff = 90.0
@@ -143,12 +145,12 @@ struct TripPage: View {
     private var drivingResult: TripMath.Result? {
         guard let wh = drivingWh, let arrive = arrivalSoc, km > 0, statusNote == nil else { return nil }
         let price = parseNumber(petrolPrice) ?? 0
-        guard petrolKmL > 0, price > 0 else { return nil }
+        guard drivingKmL > 0, price > 0 else { return nil }
         let dcKWh = plan?.stops.reduce(0) { $0 + ($1.leave - $1.arrive) / 100 * usable } ?? 0
         let homeKWh = max(0, (Double(startSoc) - arrive) / 100 * usable)
         let homeCost = homeKWh / (homeEff / 100) * (parseNumber(homeRate) ?? 0)
         let dcCost = dcKWh / (dcEff / 100) * (parseNumber(dcRate) ?? 0)
-        let litres = km / petrolKmL
+        let litres = km / drivingKmL
         return TripMath.Result(budget: litres * price, litres: litres, homeKWh: homeKWh, homeCost: homeCost, dcKWh: dcKWh, dcCost: dcCost,
                                totalKWh: homeKWh + dcKWh, maxWhPerKm: wh, homeOnly: false, maxSpeed: nil)
     }
@@ -189,7 +191,8 @@ struct TripPage: View {
                     } else {
                         if planMode == 1 { hero }
                         costBars
-                        routeStrip
+                        batteryGraph
+                        figures
                         planRow
                     }
                     settingsRow
@@ -273,29 +276,30 @@ struct TripPage: View {
 
     private var destinationCard: some View {
         Button { showMap = true } label: {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(spacing: 0) {
                 HStack(spacing: 10) {
-                    Image(systemName: route == nil ? "magnifyingglass" : "mappin.circle.fill")
-                        .font(.system(size: 16)).foregroundStyle(TeslaDark.rowLabel)
-                    Text(route?.chain ?? "Where to?")
-                        .font(.app(size: 16))
-                        .foregroundStyle(route == nil ? TeslaDark.rowLabel : .white)
-                        .lineLimit(1).minimumScaleFactor(0.6)
+                    Image(systemName: route == nil ? "magnifyingglass" : "location.north.circle")
+                        .font(.system(size: 15)).foregroundStyle(TeslaDark.dim)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(route?.chain ?? "Where to?")
+                            .font(.app(size: 16))
+                            .foregroundStyle(route == nil ? TeslaDark.rowLabel : .white)
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                        if let route {
+                            Text("\(route.stops.count == 1 ? "1 stop" : "\(route.stops.count) stops") · \(Int(route.km.rounded())) km")
+                                .font(.app(size: 12)).foregroundStyle(TeslaDark.dim)
+                        }
+                    }
                     Spacer(minLength: 8)
                     Text(route == nil ? "Map" : "Change").font(.app(size: 14)).foregroundStyle(Theme.blue)
                 }
-                if let route {
-                    Text("\(route.stops.count == 1 ? "1 stop" : "\(route.stops.count) stops") · \(Int(route.km.rounded())) km")
-                        .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
-                        .padding(.leading, 26)
-                }
+                .padding(.vertical, 14)
+                Rectangle().fill(TSurface.line).frame(height: 0.5)
             }
-            .padding(.horizontal, 14).padding(.vertical, route == nil ? 16 : 12)
-            .background(RoundedRectangle(cornerRadius: 14).fill(TSurface.field))
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 20)
-        .padding(.top, 14)
+        .padding(.horizontal, 24)
+        .padding(.top, 8)
     }
 
     // MARK: Hero
@@ -336,18 +340,6 @@ struct TripPage: View {
                     Text("Add 2+ speed samples in Settings for a speed")
                         .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
                 }
-                if let d = dcBreakEven {
-                    Button { showDCInfo = true } label: {
-                        HStack(spacing: 4) {
-                            Text("DC break-even · \(Int(d.rounded())) Wh/km")
-                            Image(systemName: "info.circle").font(.system(size: 11, weight: .medium))
-                        }
-                        .font(.app(size: 11, weight: .medium))
-                        .foregroundStyle(Color(red: 0.62, green: 0.74, blue: 1))
-                        .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.plain)
-                }
             } else {
                 Text("—").font(.app(size: 64, weight: .light)).foregroundStyle(TeslaDark.dim)
                 Text("Check the petrol and charging settings")
@@ -358,9 +350,11 @@ struct TripPage: View {
         .padding(.horizontal, 20)
     }
 
-    // MARK: Cost bars (build 322): petrol against the Tesla, home green and DC blue
+    // MARK: Cost bars (build 323, Tesla style): muted shapes, labels inside, arrow for the saving
 
     private func rm0(_ v: Double) -> String { "RM\(Int(v.rounded()))" }
+    private static let blueEdge = Color(red: 0.37, green: 0.53, blue: 0.91)
+    private static let greenEdge = Color(red: 0.24, green: 0.64, blue: 0.42)
 
     @ViewBuilder private var costBars: some View {
         if planMode == 0, let note = statusNote {
@@ -372,102 +366,164 @@ struct TripPage: View {
         } else if let r = costResult {
             let tesla = r.homeCost + r.dcCost
             let top = max(r.budget, tesla, 0.01)
-            let h: CGFloat = 130
-            let n = plan?.stops.count ?? 0
-            VStack(spacing: 6) {
-                HStack(alignment: .bottom, spacing: 20) {
-                    bar(label: "Petrol", value: rm0(r.budget), color: nil, parts: [(1, Color(white: 0.56))], height: h * CGFloat(r.budget / top), full: h)
-                    bar(label: planMode == 0 ? (n == 1 ? "Tesla · 1 stop" : "Tesla · \(n) stops") : "Tesla", value: rm0(tesla),
-                        color: planMode == 0 ? (r.budget >= tesla ? Theme.green : Theme.orange) : nil,
-                        parts: [(r.dcCost, Theme.blue), (r.homeCost, Theme.green)], height: h * CGFloat(tesla / top), full: h)
+            let h: CGFloat = 100
+            let teslaH = max(h * CGFloat(tesla / top), r.dcCost > 0.5 ? 46 : 24)
+            let saving = r.budget - tesla
+            HStack(alignment: .bottom, spacing: 16) {
+                VStack(spacing: 2) {
+                    Text("PETROL").font(.app(size: 11)).kerning(1).foregroundStyle(TeslaDark.rowLabel)
+                    Text(rm0(r.budget)).font(.app(size: 30, weight: .light)).foregroundStyle(.white)
+                    Text(String(format: "%.0f L", r.litres)).font(.app(size: 11)).foregroundStyle(TeslaDark.dim)
                 }
-                HStack(spacing: 14) {
-                    legend(Theme.green, "Home \(rm0(r.homeCost))")
-                    legend(Theme.blue, "DC chargers \(rm0(r.dcCost))")
-                }
-                if r.homeOnly {
-                    Text("Short trip: the petrol money only covers home charging, so you arrive home above \(endSoc)%.")
-                        .font(.app(size: 11)).foregroundStyle(TeslaDark.dim).multilineTextAlignment(.center)
-                }
-            }
-            .padding(.top, planMode == 0 ? 22 : 18)
-            .padding(.horizontal, 20)
-        }
-    }
-
-    private func bar(label: String, value: String, color: Color?, parts: [(Double, Color)], height: CGFloat, full: CGFloat) -> some View {
-        let total = max(0.0001, parts.reduce(0) { $0 + $1.0 })
-        return VStack(spacing: 4) {
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
-                VStack(spacing: 0) {
-                    ForEach(parts.indices, id: \.self) { i in
-                        if parts[i].0 > 0 { Rectangle().fill(parts[i].1).frame(height: max(0, height * CGFloat(parts[i].0 / total))) }
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-            }
-            .frame(width: 70, height: full)
-            Text(label).font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
-            Text(value).font(.app(size: 22, weight: .light)).foregroundStyle(color ?? .white)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func legend(_ c: Color, _ t: String) -> some View {
-        HStack(spacing: 4) {
-            Circle().fill(c).frame(width: 6, height: 6)
-            Text(t)
-        }
-        .font(.app(size: 11))
-        .foregroundStyle(TeslaDark.rowLabel)
-    }
-
-    // MARK: Route strip: hills as a grey shape, numbered charging stops on it
-
-    @ViewBuilder private var routeStrip: some View {
-        if let route {
-            VStack(spacing: 8) {
-                TCaption(text: "Route", trailing: "\(Int(route.km.rounded())) km · \(hm(plan?.total ?? route.seconds))")
-                    .padding(.horizontal, -20)
-                GeometryReader { g in
-                    let w = g.size.width, h = g.size.height
-                    ZStack(alignment: .topLeading) {
-                        if let prof = climb?.profile, prof.count > 1, let lo = prof.min(), let hi = prof.max() {
-                            let span = max(hi - lo, 30)
-                            Path { p in
-                                p.move(to: CGPoint(x: 0, y: h))
-                                for (i, e) in prof.enumerated() {
-                                    p.addLine(to: CGPoint(x: w * CGFloat(i) / CGFloat(prof.count - 1),
-                                                          y: h - (h * 0.2 + h * 0.6 * CGFloat((e - lo) / span))))
-                                }
-                                p.addLine(to: CGPoint(x: w, y: h)); p.closeSubpath()
-                            }
-                            .fill(Color(white: 0.17))
-                        } else {
-                            Capsule().fill(Color(white: 0.17)).frame(height: 4).offset(y: h * 0.5)
+                .frame(maxWidth: 158).frame(height: h)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.17)))
+                .frame(maxWidth: .infinity)
+                VStack(spacing: 4) {
+                    if planMode == 0, abs(saving) >= 0.5 {
+                        let good = saving > 0
+                        HStack(spacing: 8) {
+                            Image(systemName: good ? "arrow.down" : "arrow.up").font(.system(size: 22, weight: .light))
+                            Text("\(good ? "−" : "+")\(rm0(abs(saving)))").font(.app(size: 24, weight: .light))
                         }
-                        ForEach(Array((plan?.stops ?? []).enumerated()), id: \.offset) { i, s in
-                            Text("\(i + 1)").font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
-                                .frame(width: 20, height: 20).background(Circle().fill(Theme.orange))
-                                .position(x: min(w - 10, max(10, w * CGFloat(s.charger.along / max(route.km, 1)))), y: h * 0.45)
-                        }
+                        .foregroundStyle(good ? Theme.green : Theme.orange)
+                        .frame(height: 44)
                     }
+                    VStack(spacing: 0) {
+                        if r.dcCost > 0.5 { segment("DC \(rm0(r.dcCost))", Color(red: 0.12, green: 0.17, blue: 0.32), Self.blueEdge, teslaH * CGFloat(r.dcCost / max(tesla, 0.01))) }
+                        segment("Home \(rm0(r.homeCost))", Color(red: 0.12, green: 0.23, blue: 0.17), Self.greenEdge,
+                                r.dcCost > 0.5 ? teslaH * CGFloat(r.homeCost / max(tesla, 0.01)) : teslaH)
+                    }
+                    .frame(maxWidth: 158)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
-                .frame(height: 64)
-                Text(stripLine).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
             }
             .padding(.top, 14)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 24)
+            if r.homeOnly {
+                Text("Short trip: the petrol money only covers home charging, so you arrive home above \(endSoc)%.")
+                    .font(.app(size: 11)).foregroundStyle(TeslaDark.dim).multilineTextAlignment(.center)
+                    .padding(.top, 8).padding(.horizontal, 24)
+            }
         }
     }
 
-    private var stripLine: String {
-        var parts: [String] = []
-        if let wh = planMode == 0 ? drivingWh : nil { parts.append("\(Int(wh.rounded())) Wh/km") }
-        if planMode == 0, let route, route.seconds > 0 { parts.append("\(Int((route.km / (route.seconds / 3600)).rounded())) km/h") }
-        if hillsKWh > 0.05 { parts.append("hills +\(String(format: "%.1f", hillsKWh)) kWh") }
-        return parts.joined(separator: " · ")
+    private func segment(_ text: String, _ fill: Color, _ edge: Color, _ height: CGFloat) -> some View {
+        Text(text).font(.app(size: 12)).foregroundStyle(Color.white.opacity(0.88))
+            .frame(maxWidth: .infinity, minHeight: 22)
+            .frame(height: max(22, height))
+            .background(fill)
+            .overlay(alignment: .top) { Rectangle().fill(edge).frame(height: 2) }
+    }
+
+    // MARK: Battery along the route: charge % from home and back, hills behind it, stops as rings
+
+    private var socPoints: [(km: Double, soc: Double)] {
+        guard let route else { return [] }
+        var pts: [(Double, Double)] = [(0, Double(startSoc))]
+        for s in plan?.stops ?? [] {
+            pts.append((s.charger.along, s.arrive))
+            pts.append((s.charger.along, s.leave))
+        }
+        pts.append((route.km, arrivalSoc ?? Double(endSoc)))
+        return pts
+    }
+
+    @ViewBuilder private var batteryGraph: some View {
+        if let route, statusNote == nil || planMode == 1 {
+            let pts = socPoints
+            let lineColor = Color(red: 0.56, green: 0.69, blue: 1)
+            VStack(spacing: 6) {
+                TCaption(text: "Battery along the route").padding(.horizontal, -20)
+                GeometryReader { g in
+                    let w = g.size.width, h = g.size.height
+                    let x: (Double) -> CGFloat = { w * CGFloat($0 / max(route.km, 1)) }
+                    let y: (Double) -> CGFloat = { h - h * CGFloat(min(100, max(0, $0)) / 100) }
+                    ZStack(alignment: .topLeading) {
+                        ForEach([100.0, 50.0, 20.0], id: \.self) { p in
+                            Path { q in q.move(to: CGPoint(x: 0, y: y(p))); q.addLine(to: CGPoint(x: w, y: y(p))) }
+                                .stroke(Color(white: 0.17), style: StrokeStyle(lineWidth: 0.5, dash: [2, 4]))
+                            Text("\(Int(p))%").font(.app(size: 9)).foregroundStyle(TeslaDark.dim)
+                                .position(x: w - 12, y: y(p) - 7)
+                        }
+                        if let prof = climb?.profile, prof.count > 1, let lo = prof.min(), let hi = prof.max(), hi - lo > 1 {
+                            Path { q in
+                                q.move(to: CGPoint(x: 0, y: h))
+                                for (i, e) in prof.enumerated() {
+                                    q.addLine(to: CGPoint(x: w * CGFloat(i) / CGFloat(prof.count - 1), y: h - h * CGFloat((e - lo) / (hi - lo))))
+                                }
+                                q.addLine(to: CGPoint(x: w, y: h)); q.closeSubpath()
+                            }
+                            .fill(Color(white: 0.13))
+                        }
+                        Path { q in
+                            q.move(to: CGPoint(x: 0, y: h))
+                            for p in pts { q.addLine(to: CGPoint(x: x(p.km), y: y(p.soc))) }
+                            q.addLine(to: CGPoint(x: w, y: h)); q.closeSubpath()
+                        }
+                        .fill(LinearGradient(colors: [Theme.blue.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom))
+                        Path { q in
+                            q.move(to: CGPoint(x: x(pts[0].km), y: y(pts[0].soc)))
+                            for p in pts.dropFirst() { q.addLine(to: CGPoint(x: x(p.km), y: y(p.soc))) }
+                        }
+                        .stroke(Theme.blue.opacity(0.5), style: StrokeStyle(lineWidth: 3, lineJoin: .round))
+                        .blur(radius: 2.5)
+                        Path { q in
+                            q.move(to: CGPoint(x: x(pts[0].km), y: y(pts[0].soc)))
+                            for p in pts.dropFirst() { q.addLine(to: CGPoint(x: x(p.km), y: y(p.soc))) }
+                        }
+                        .stroke(lineColor, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                        ForEach(Array((plan?.stops ?? []).enumerated()), id: \.offset) { i, s in
+                            Text("\(i + 1)").font(.system(size: 10, weight: .medium)).foregroundStyle(.white)
+                                .frame(width: 17, height: 17)
+                                .background(Circle().fill(Color(red: 0.09, green: 0.094, blue: 0.1)))
+                                .overlay(Circle().stroke(Color(white: 0.85), lineWidth: 1.2))
+                                .position(x: min(w - 9, max(9, x(s.charger.along))), y: min(h - 9, max(9, y(s.arrive))))
+                        }
+                    }
+                }
+                .frame(height: 128)
+                HStack {
+                    Text("Home"); Spacer(); Text(route.returnHome ? "Home" : (route.stops.last?.name ?? ""))
+                }
+                .font(.app(size: 10)).foregroundStyle(TeslaDark.dim)
+            }
+            .padding(.top, 8)
+            .padding(.horizontal, 24)
+        }
+    }
+
+    // MARK: Three figures under the graph
+
+    @ViewBuilder private var figures: some View {
+        if let route {
+            let total = hm(plan?.total ?? route.seconds)
+            let charging = (plan?.charging ?? 0) > 0 ? hm(plan?.charging ?? 0) : "none"
+            HStack(spacing: 0) {
+                figure(total, "Total time")
+                Rectangle().fill(TSurface.line).frame(width: 0.5, height: 34)
+                figure(charging, "Charging time")
+                Rectangle().fill(TSurface.line).frame(width: 0.5, height: 34)
+                if planMode == 0 {
+                    figure(drivingWh.map { "\(Int($0.rounded())) Wh/km" } ?? "—", "Consumption")
+                } else {
+                    Button { showDCInfo = true } label: {
+                        figure(dcBreakEven.map { "\(Int($0.rounded())) Wh/km" } ?? "—", "DC break-even ⓘ")
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 16).padding(.bottom, 6)
+            .padding(.horizontal, 24)
+        }
+    }
+
+    private func figure(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 3) {
+            Text(value).font(.app(size: 19, weight: .light)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.app(size: 11)).foregroundStyle(TeslaDark.dim)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: Charging plan row
@@ -525,6 +581,7 @@ struct TripSettingsPage: View {
     let limitWhPerKm: Double?
     @AppStorage(TripKeys.petrolPrice) private var petrolPrice = "1.99"
     @AppStorage(TripKeys.petrolKmL) private var petrolKmL = 11.0
+    @AppStorage(TripKeys.drivingKmL) private var drivingKmL = 16.0
     @AppStorage(TripKeys.homeRate) private var homeRate = "0.55"
     @AppStorage(TripKeys.dcRate) private var dcRate = "0.99"
     @AppStorage(TripKeys.homeEff) private var homeEff = 90.0
@@ -537,7 +594,7 @@ struct TripSettingsPage: View {
         let n = TripKeys.samples(samplesText).count
         ScrollView {
             VStack(spacing: 0) {
-                row("Petrol car", icon: "fuelpump", "\(Fmt.rm(parseNumber(petrolPrice) ?? 0).replacingOccurrences(of: " ", with: ""))/L · \(TripPage.num(petrolKmL)) km/L") {
+                row("Petrol car", icon: "fuelpump", "\(Fmt.rm(parseNumber(petrolPrice) ?? 0).replacingOccurrences(of: " ", with: ""))/L · \(TripPage.num(drivingKmL)) / \(TripPage.num(petrolKmL)) km/L") {
                     TripPetrolPage()
                 }
                 row("EV charging", icon: "bolt.car", "RM\(homeRate) / RM\(dcRate) · \(Int(homeEff))% / \(Int(dcEff))%") {
@@ -643,6 +700,7 @@ struct TripSliderRow: View {
 struct TripPetrolPage: View {
     @AppStorage(TripKeys.petrolPrice) private var petrolPrice = "1.99"
     @AppStorage(TripKeys.petrolKmL) private var petrolKmL = 11.0
+    @AppStorage(TripKeys.drivingKmL) private var drivingKmL = 16.0
     @FocusState private var focus: String?
 
     var body: some View {
@@ -652,9 +710,11 @@ struct TripPetrolPage: View {
                 TRow("Petrol price", icon: "fuelpump") {
                     TNumberField(text: $petrolPrice, unit: "RM/L", focus: $focus, key: "pp")
                 }
-                TripSliderRow(title: "Efficiency", icon: "gauge.with.dots.needle.50percent", value: $petrolKmL,
+                TripSliderRow(title: "Efficiency · My driving", icon: "gauge.with.dots.needle.50percent", value: $drivingKmL,
+                              range: 8...20, step: 0.5, unit: "km/L")
+                TripSliderRow(title: "Efficiency · Petrol match", icon: "gauge.with.dots.needle.50percent", value: $petrolKmL,
                               range: 8...20, step: 0.5, unit: "km/L", last: true)
-                TFootnote(text: "Your old car's average fuel use. The trip budget is round trip ÷ km/L × petrol price.")
+                TFootnote(text: "Your old car's average fuel use, one value for each mode. The petrol cost is trip km ÷ km/L × petrol price.")
                     .padding(.top, 10)
             }
         }
