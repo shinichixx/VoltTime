@@ -389,7 +389,7 @@ struct TripPage: View {
                         .frame(height: 44)
                     }
                     VStack(spacing: 0) {
-                        if r.dcCost > 0.5 { segment("DC \(rm0(r.dcCost))", Color(red: 0.12, green: 0.17, blue: 0.32), Self.blueEdge, teslaH * CGFloat(r.dcCost / max(tesla, 0.01))) }
+                        if r.dcCost > 0.5 { segment("Public \(rm0(r.dcCost))", Color(red: 0.12, green: 0.17, blue: 0.32), Self.blueEdge, teslaH * CGFloat(r.dcCost / max(tesla, 0.01))) }
                         segment("Home \(rm0(r.homeCost))", Color(red: 0.12, green: 0.23, blue: 0.17), Self.greenEdge,
                                 r.dcCost > 0.5 ? teslaH * CGFloat(r.homeCost / max(tesla, 0.01)) : teslaH)
                     }
