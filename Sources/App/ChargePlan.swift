@@ -44,6 +44,21 @@ struct ChargePlan {
     var charging: Double           // seconds
     var km: Double
     var total: Double { driving + charging }
+
+    /// Build 333: every charge numbered in driving order (destination charges and road stops together; a
+    /// destination comes before a road stop at the same km). Used by the graph, the route list and the map.
+    var numbering: (stops: [Int], destinations: [Int: Int]) {
+        var events: [(km: Double, order: Int, stop: Int?, dest: Int?)] = stops.indices.map { (stops[$0].charger.along, 1, $0, nil) }
+        events += destinations.filter { $0.leave > $0.arrive + 0.5 }.map { ($0.km, 0, nil, $0.index) }
+        events.sort { $0.km != $1.km ? $0.km < $1.km : $0.order < $1.order }
+        var st = [Int](repeating: 0, count: stops.count)
+        var de: [Int: Int] = [:]
+        for (n, e) in events.enumerated() {
+            if let i = e.stop { st[i] = n + 1 }
+            if let d = e.dest { de[d] = n + 1 }
+        }
+        return (st, de)
+    }
 }
 
 enum ChargePlanner {
