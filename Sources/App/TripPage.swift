@@ -294,39 +294,76 @@ struct TripPage: View {
 
     // MARK: Destination (one line: Seremban › Ipoh › Kangar › Home)
 
-    private var destinationCard: some View {
-        Button { showMap = true } label: {
+    private static let tripBlue = Color(red: 0.243, green: 0.416, blue: 0.882)   // #3E6AE1, Tesla button blue
+
+    /// Build 334: a card with the whole route (Home, stops, Home), the km, a blue Edit route button and Reset.
+    /// With no route it is one big blue "Where to?" button.
+    @ViewBuilder private var destinationCard: some View {
+        if let route {
+            let names = ["Home"] + route.stops.map { $0.name.isEmpty ? "Dropped pin" : $0.name } + (route.returnHome ? ["Home"] : [])
+            let shown: [String] = names.count > 4 ? [names[0], names[1], "+ \(names.count - 3) more", names[names.count - 1]] : names
             VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    Image(systemName: route == nil ? "magnifyingglass" : "location.north.circle")
-                        .font(.system(size: 15)).foregroundStyle(TeslaDark.dim)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(route?.chain ?? "Where to?")
-                            .font(.app(size: 16))
-                            .foregroundStyle(route == nil ? TeslaDark.rowLabel : .white)
-                            .lineLimit(1).minimumScaleFactor(0.6)
-                        if let route {
-                            Text("\(route.stops.count == 1 ? "1 stop" : "\(route.stops.count) stops") · \(Int(route.km.rounded())) km")
-                                .font(.app(size: 12)).foregroundStyle(TeslaDark.dim)
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(shown.enumerated()), id: \.offset) { i, name in
+                            if i > 0 {
+                                Rectangle().fill(Color(white: 0.3)).frame(width: 2, height: 12).padding(.leading, 3).padding(.vertical, 2)
+                            }
+                            HStack(spacing: 12) {
+                                Circle().fill(i == 0 || (route.returnHome && i == shown.count - 1) ? Color.white : Theme.orange)
+                                    .frame(width: 8, height: 8)
+                                Text(name).font(.app(size: 14)).foregroundStyle(.white).lineLimit(1)
+                            }
                         }
                     }
                     Spacer(minLength: 8)
-                    if route != nil {
-                        Button { confirmReset = true } label: {
-                            Text("Reset").font(.app(size: 14)).foregroundStyle(Theme.rouge)
-                                .padding(.horizontal, 8).padding(.vertical, 8).contentShape(Rectangle())
+                    VStack(alignment: .trailing, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 3) {
+                            Text("\(Int(route.km.rounded()).formatted())").font(.app(size: 26, weight: .light))
+                            Text("km").font(.app(size: 14)).foregroundStyle(TeslaDark.rowLabel)
                         }
-                        .buttonStyle(.plain)
+                        .foregroundStyle(.white)
+                        Text(route.stops.count == 1 ? "1 stop" : "\(route.stops.count) stops")
+                            .font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
                     }
-                    Text(route == nil ? "Map" : "Change").font(.app(size: 14)).foregroundStyle(Theme.blue)
                 }
-                .padding(.vertical, 14)
+                .padding(16)
                 Rectangle().fill(TSurface.line).frame(height: 0.5)
+                HStack(spacing: 0) {
+                    Button { showMap = true } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "pencil").font(.system(size: 13, weight: .semibold))
+                            Text("Edit route").font(.app(size: 15, weight: .semibold))
+                        }
+                        .foregroundStyle(Self.tripBlue)
+                        .frame(maxWidth: .infinity).padding(.vertical, 14).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Rectangle().fill(TSurface.line).frame(width: 0.5, height: 48)
+                    Button { confirmReset = true } label: {
+                        Text("Reset").font(.app(size: 15)).foregroundStyle(Theme.rouge)
+                            .frame(width: 90).padding(.vertical, 14).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
+            .background(RoundedRectangle(cornerRadius: 18).fill(Theme.card))
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+        } else {
+            Button { showMap = true } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .semibold))
+                    Text("Where to?").font(.app(size: 18, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity).frame(height: 58)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Self.tripBlue))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 24)
-        .padding(.top, 8)
     }
 
     // MARK: Hero
@@ -392,40 +429,49 @@ struct TripPage: View {
             .buttonStyle(.plain)
         } else if let r = costResult {
             let tesla = r.homeCost + r.dcCost
-            let top = max(r.budget, tesla, 0.01)
-            let h: CGFloat = 100
-            let teslaH = max(h * CGFloat(tesla / top), r.dcCost > 0.5 ? 46 : 24)
             let saving = r.budget - tesla
-            HStack(alignment: .bottom, spacing: 16) {
-                VStack(spacing: 2) {
-                    Text("PETROL").font(.app(size: 11)).kerning(1).foregroundStyle(TeslaDark.rowLabel)
-                    Text(rm0(r.budget)).font(.app(size: 30, weight: .light)).foregroundStyle(.white)
-                    Text(String(format: "%.0f L", r.litres)).font(.app(size: 11)).foregroundStyle(TeslaDark.dim)
+            VStack(spacing: 0) {
+                Text("Tesla total").font(.app(size: 14)).foregroundStyle(TeslaDark.rowLabel)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text("RM").font(.app(size: 32, weight: .light))
+                    Text("\(Int(tesla.rounded()))").font(.app(size: 76, weight: .light)).kerning(-2)
                 }
-                .frame(maxWidth: 158).frame(height: h)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.17)))
-                .frame(maxWidth: .infinity)
-                VStack(spacing: 4) {
-                    if planMode == 0, abs(saving) >= 0.5 {
-                        let good = saving > 0
-                        HStack(spacing: 8) {
-                            Image(systemName: good ? "arrow.down" : "arrow.up").font(.system(size: 22, weight: .light))
-                            Text("\(good ? "−" : "+")\(rm0(abs(saving)))").font(.app(size: 24, weight: .light))
-                        }
+                .foregroundStyle(.white)
+                .padding(.top, 2)
+                if planMode == 0, abs(saving) >= 0.5 {
+                    let good = saving > 0
+                    Text("\(good ? "↓" : "↑") \(rm0(abs(saving))) \(good ? "cheaper" : "more") than petrol")
+                        .font(.app(size: 14))
                         .foregroundStyle(good ? Theme.green : Theme.orange)
-                        .frame(height: 44)
-                    }
-                    VStack(spacing: 0) {
-                        if r.dcCost > 0.5 { segment("Public \(rm0(r.dcCost))", Color(red: 0.12, green: 0.17, blue: 0.32), Self.blueEdge, teslaH * CGFloat(r.dcCost / max(tesla, 0.01))) }
-                        segment("Home \(rm0(r.homeCost))", Color(red: 0.12, green: 0.23, blue: 0.17), Self.greenEdge,
-                                r.dcCost > 0.5 ? teslaH * CGFloat(r.homeCost / max(tesla, 0.01)) : teslaH)
-                    }
-                    .frame(maxWidth: 158)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .padding(.horizontal, 14).padding(.vertical, 6)
+                        .background(Capsule().fill((good ? Theme.green : Theme.orange).opacity(0.15)))
+                        .padding(.top, 10)
                 }
-                .frame(maxWidth: .infinity)
+                Text("Petrol car · \(rm0(r.budget)) · \(String(format: "%.0f", r.litres)) L")
+                    .font(.app(size: 14)).foregroundStyle(TeslaDark.rowLabel)
+                    .padding(.top, 12)
+                GeometryReader { g in
+                    HStack(spacing: 2) {
+                        if r.dcCost > 0.5 {
+                            Self.blueEdge.frame(width: max(4, (g.size.width - 2) * CGFloat(r.dcCost / max(tesla, 0.01))))
+                        }
+                        if r.homeCost > 0.5 { Self.greenEdge }
+                    }
+                    .clipShape(Capsule())
+                }
+                .frame(height: 10)
+                .padding(.top, 18)
+                HStack {
+                    if r.dcCost > 0.5 {
+                        HStack(spacing: 6) { Circle().fill(Self.blueEdge).frame(width: 8, height: 8); Text("Public charging \(rm0(r.dcCost))") }
+                    }
+                    Spacer()
+                    HStack(spacing: 6) { Circle().fill(Self.greenEdge).frame(width: 8, height: 8); Text("Home \(rm0(r.homeCost))") }
+                }
+                .font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+                .padding(.top, 8)
             }
-            .padding(.top, 14)
+            .padding(.top, 22)
             .padding(.horizontal, 24)
             if r.homeOnly {
                 Text("Short trip: the petrol money only covers home charging, so you arrive home above \(endSoc)%.")

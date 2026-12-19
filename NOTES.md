@@ -135,3 +135,8 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - 331: fix for 330 (compiler could not type-check the stop row): row built in `destinationRow` helper.
 - 332: Trip Calculator destination row has a red "Reset" next to "Change" (confirmation "Remove this route?"): deletes the saved route (`TripRouteData.clear`) only. Charging plan options, petrol, rates, battery and samples are kept. Untested on device.
 - 333: charge numbers are consistent: `ChargePlan.numbering` numbers every charge (destination charges and road stops) 1, 2, 3 in driving order; the graph rings, the Charging plan Route list (numbered dots, "Charge N there") and the Route map markers all use it. The map now also marks charging at destinations (at the nearby charger, or at the destination). Untested on device.
+
+## Build 334: Trip Calculator redesign (option A)
+- Destination is now a card: route as Home → stops → Home (long routes show "+ n more"), km and stop count, a blue "Edit route" button and a red "Reset". With no route it is one big blue "Where to?" button (`destinationCard`, `tripBlue` #3E6AE1).
+- The cost is now one big "RM145" (Tesla total) with a green/orange "RMx cheaper/more than petrol" pill, petrol RM and litres below, and a thin Home/Public split bar with legend (`costBars`). The two-bar chart was removed. Petrol match mode keeps its hero above and shows no saving pill.
+- Why: Ridhuan wanted the destination button and the final cost more obvious, in a Tesla style (ideas from ABRP/Google Maps). Mockup: mockups/trip_calculator_redesign_options.png (A). Untested on device.
