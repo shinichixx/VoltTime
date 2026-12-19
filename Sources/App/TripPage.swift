@@ -83,6 +83,7 @@ struct TripPage: View {
     @State private var progress = ""
     @State private var showMap = false
     @State private var showDCInfo = false
+    @State private var confirmReset = false
     @State private var holdKm: Double?   // build 326: tap and hold on the battery graph
 
     private var capacity: Double { car.health.capacityKWh ?? TripKeys.fallbackCapacity }
@@ -225,6 +226,10 @@ struct TripPage: View {
         }
         }
         .infoSheet($showDCInfo, title: "DC break-even", text: dcInfoText)
+        .confirmationDialog("Remove this route?", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Remove route", role: .destructive) { resetTrip() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Removes the destinations and route. Charging plan options and settings stay.") }
         .sheet(isPresented: $showMap) {
             TripMapSheet(start: startPoint, initial: route) { data in
                 data.save()
@@ -306,6 +311,13 @@ struct TripPage: View {
                         }
                     }
                     Spacer(minLength: 8)
+                    if route != nil {
+                        Button { confirmReset = true } label: {
+                            Text("Reset").font(.app(size: 14)).foregroundStyle(Theme.rouge)
+                                .padding(.horizontal, 8).padding(.vertical, 8).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
                     Text(route == nil ? "Map" : "Change").font(.app(size: 14)).foregroundStyle(Theme.blue)
                 }
                 .padding(.vertical, 14)
@@ -667,6 +679,12 @@ struct TripPage: View {
     }
 
     // MARK: Settings (one row; Petrol car, EV charging, Battery and the speed samples live behind it)
+
+    /// Build 332: "Reset" next to "Change" removes only the route and destinations. All settings stay.
+    private func resetTrip() {
+        TripRouteData.clear()
+        route = nil; climb = nil; onRoute = nil; onRouteKey = ""; planNote = nil; progress = ""; holdKm = nil
+    }
 
     private var settingsRow: some View {
         VStack(spacing: 0) {
@@ -1446,6 +1464,7 @@ struct TripPlanPage: View {
                         .font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
                         .multilineTextAlignment(.center).padding(.horizontal, 30)
                     TCaption(text: "Route", trailing: needsStops ? "Real chargers" : "")
+                    let nums = plan?.numbering ?? (stops: [], destinations: [:])
                     VStack(alignment: .leading, spacing: 0) {
                         step(dot: AnyView(Image(systemName: "house.fill")), color: Theme.green, title: "Leave home",
                              detail: "Battery \(startSoc)%", detail2: nil, km: "km 0", sub: nil, bar: nil, last: false)
@@ -1454,7 +1473,7 @@ struct TripPlanPage: View {
                             case .charge(let i):
                                 let s = plan!.stops[i]
                                 Button { open(s.charger) } label: {
-                                    step(dot: AnyView(Text("\(i + 1)")), color: Theme.orange,
+                                    step(dot: AnyView(Text("\(nums.stops[i])")), color: Theme.orange,
                                          title: s.charger.name,
                                          detail: "DC \(Int(s.charger.kW)) kW · +\(String(format: "%.1f", (s.leave - s.arrive) / 100 * usable)) kWh · \(Int(s.minutes.rounded())) min",
                                          detail2: "Charge \(Int(s.arrive.rounded()))% → \(Int(s.leave.rounded()))%" + (s.charger.off >= 0.5 ? String(format: " · %.1f km off the route", s.charger.off) : ""),
@@ -1464,7 +1483,7 @@ struct TripPlanPage: View {
                                 .buttonStyle(.plain)
                             case .nearby(let i):
                                 let dc = plan!.destinations.first { $0.index == i }!
-                                step(dot: AnyView(Image(systemName: "bolt.fill")), color: Theme.orange,
+                                step(dot: AnyView(Text("\(nums.destinations[i] ?? 0)")), color: Theme.orange,
                                      title: dc.nearby?.name ?? "Charger near the destination",
                                      detail: "No charger at the destination · +\(String(format: "%.1f", (dc.leave - dc.arrive) / 100 * usable)) kWh",
                                      detail2: "Charge \(Int(dc.arrive.rounded()))% → \(Int(dc.leave.rounded()))% · not counted in travel time",
@@ -1473,7 +1492,7 @@ struct TripPlanPage: View {
                                 let dc = plan?.destinations.first { $0.index == i && $0.nearby == nil && $0.leave > $0.arrive + 0.5 }
                                 step(dot: AnyView(Image(systemName: "mappin")), color: Theme.blue,
                                      title: route.stops[i].name.isEmpty ? "Dropped pin" : route.stops[i].name, detail: "Destination \(i + 1)",
-                                     detail2: dc.map { "Charge there · \(Int($0.arrive.rounded()))% → \(Int($0.leave.rounded()))%" },
+                                     detail2: dc.map { "Charge \(nums.destinations[i] ?? 0) there · \(Int($0.arrive.rounded()))% → \(Int($0.leave.rounded()))%" },
                                      km: "km \(Int(route.stops[i].km.rounded()))", sub: nil, bar: nil, last: false)
                             }
                         }
@@ -1604,6 +1623,8 @@ struct TripRouteMapPage: View {
     let route: TripRouteData
     let plan: ChargePlan?
 
+    private var numbers: (stops: [Int], destinations: [Int: Int]) { plan?.numbering ?? (stops: [], destinations: [:]) }
+
     private var coords: [CLLocationCoordinate2D] { route.points.map { CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) } }
     private var home: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: route.start.first ?? 0, longitude: route.start.last ?? 0) }
 
@@ -1625,11 +1646,17 @@ struct TripRouteMapPage: View {
                 Marker(d.name.isEmpty ? "Destination" : d.name, systemImage: "mappin", coordinate: CLLocationCoordinate2D(latitude: d.lat, longitude: d.lon)).tint(.orange)
             }
             ForEach(Array((plan?.stops ?? []).enumerated()), id: \.offset) { i, s in
-                Marker(s.charger.name, monogram: Text("\(i + 1)"), coordinate: s.charger.coordinate).tint(.white)
+                Marker(s.charger.name, monogram: Text("\(numbers.stops[i])"), coordinate: s.charger.coordinate).tint(.white)
+            }
+            // Charging at a destination: numbered like the road stops, at the charger close by or at the destination itself.
+            ForEach(Array((plan?.destinations ?? []).filter { numbers.destinations[$0.index] != nil }.enumerated()), id: \.offset) { _, dc in
+                let d = route.stops[dc.index]
+                let c = dc.nearby?.coordinate ?? CLLocationCoordinate2D(latitude: d.lat, longitude: d.lon)
+                Marker(dc.nearby?.name ?? "Charge at \(d.name.isEmpty ? "destination" : d.name)", monogram: Text("\(numbers.destinations[dc.index] ?? 0)"), coordinate: c).tint(.white)
             }
         }
         .overlay(alignment: .bottom) {
-            let n = plan?.stops.count ?? 0
+            let n = (plan?.stops.count ?? 0) + numbers.destinations.count
             Text("\(Int(route.km.rounded())) km · \(n == 0 ? "no charging stops" : n == 1 ? "1 charging stop" : "\(n) charging stops")")
                 .font(.app(size: 13)).foregroundStyle(.white)
                 .padding(.horizontal, 14).padding(.vertical, 8)

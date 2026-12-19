@@ -60,6 +60,8 @@ struct TripRouteData: Codable, Equatable {
         (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(TripRouteData.self, from: $0) }
     }
 
+    static func clear() { try? FileManager.default.removeItem(at: url) }
+
     func save() {
         if let d = try? JSONEncoder().encode(self) { try? d.write(to: Self.url, options: .atomic) }
     }
