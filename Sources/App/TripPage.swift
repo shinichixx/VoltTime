@@ -83,6 +83,7 @@ struct TripPage: View {
     @State private var progress = ""
     @State private var showMap = false
     @State private var showDCInfo = false
+    @State private var confirmReset = false
     @State private var holdKm: Double?   // build 326: tap and hold on the battery graph
 
     private var capacity: Double { car.health.capacityKWh ?? TripKeys.fallbackCapacity }
@@ -211,6 +212,7 @@ struct TripPage: View {
                         planRow
                     }
                     settingsRow
+                    if route != nil { resetRow }
                 }
                 .padding(.bottom, 90)
             }
@@ -667,6 +669,30 @@ struct TripPage: View {
     }
 
     // MARK: Settings (one row; Petrol car, EV charging, Battery and the speed samples live behind it)
+
+    /// Build 332: clears the planned trip (destinations, route) and puts the charging plan options back to their defaults.
+    /// Petrol car, rates, battery and consumption settings are kept.
+    private var resetRow: some View {
+        Button { confirmReset = true } label: {
+            Text("Reset trip planning").font(.app(size: 15)).foregroundStyle(Theme.rouge)
+                .frame(maxWidth: .infinity).padding(.vertical, 18)
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 14)
+        .confirmationDialog("Reset trip planning?", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Reset trip", role: .destructive) { resetTrip() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Removes the destinations and route, and puts the charging plan options back to their defaults. Petrol car, rates and battery settings stay.")
+        }
+    }
+
+    private func resetTrip() {
+        TripRouteData.clear()
+        route = nil; climb = nil; onRoute = nil; onRouteKey = ""; planNote = nil; progress = ""; holdKm = nil
+        startSoc = 100; reserve = 20; maxCharge = 90; endSoc = 20
+        destCharge = false; destLeave = 100; fastOnly = false
+    }
 
     private var settingsRow: some View {
         VStack(spacing: 0) {
