@@ -213,6 +213,7 @@ struct TripPage: View {
                     }
                     settingsRow
                 }
+                .padding(.top, 24)   // starts below the 28 pt top fade, so the card is not shaded at rest
                 .padding(.bottom, 90)
             }
             // Rows fade out softly as they scroll up under the switch, instead of a hard cut.
