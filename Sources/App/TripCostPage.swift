@@ -452,7 +452,7 @@ struct CostSourcePage: View {
                 TCaption(text: "What a kWh costs")
                 TRow("Solar kWh", icon: "sun.max") { TValue(value: String(format: "%.2f", r.exportOff * 100), unit: "sen") }
                 TRow("Night grid kWh", icon: "moon", last: true) { TValue(value: String(format: "%.2f", r.importOff * 100), unit: "sen") }
-                TFootnote(text: "Worked out from your electricity settings (off-peak rates, AFA, SST, KWTBB), so change them there. Solar saves \(String(format: "%.2f", (r.importOff - r.exportOff) * 100)) sen per kWh against night charging.")
+                TFootnote(text: "Worked out from your electricity settings (off-peak rates, AFA, SST, KWTBB), so change them there. The month's AFA is picked up by itself from Suruhanjaya Tenaga (st.gov.my/AFA) when you open the app; a rate you type is never replaced. Solar saves \(String(format: "%.2f", (r.importOff - r.exportOff) * 100)) sen per kWh against night charging.")
                     .padding(.top, 10)
                 TCaption(text: "Solar share")
                 TripSliderRow(title: "Share of charging from solar", icon: "sun.max", value: $share, range: 0...100, step: 5, unit: "%", last: true)

@@ -165,3 +165,9 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Why: Ridhuan could not see which % he was at while sliding. Untested on device.
 - 346: Town route line has equal spacing above (to the km number) and below (to the ruler labels), and scrolls right to left in a loop when it is too long to fit (`MarqueeText`, fades at the edges; still when it fits). Untested on device.
 - 347: Fix for 346: the scrolling route line (`MarqueeText`) made the whole Town page wider than the screen because its long text took part in layout. The text is now measured in a background and drawn in a clipped overlay, so the line is always exactly the page width. Untested on device.
+
+## Build 348: AFA fetched monthly
+- `AFAFeed.swift`: at app open / return to front (max every 6 h) reads the public Suruhanjaya Tenaga page st.gov.my/AFA (no API; the chart data is a JS list `{ month, year, rate }` in RM/kWh) and records the AFA in `tariff.afa` (sen). Solar kWh / Night grid kWh and every bill maths already follow `Tariff.afa`, so they update by themselves.
+- Never overwrites a month already recorded by hand or from a bill; only months the feed filled (`tariff.afaAuto`) are refreshed. Typing a rate removes the auto mark. Rate row shows "AFA from Suruhanjaya Tenaga".
+- Fails quietly (offline, page layout changed): the latest recorded AFA keeps being used, as before. If it stops working, the regex in `AFAFeed.parse` is the place to look.
+- Why: Ridhuan wanted the kWh costs to change every month without entering the AFA. Untested on device.
