@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Fifth page (build 336): what a city trip costs in the Tesla against the Mazda CX-3.
+/// "Town" side of the Trip Calculator (build 337; a page of its own in 336): what a city trip costs in the Tesla against the Mazda CX-3.
 /// Maths in `TripCostMath` (Core). All assumptions live in Settings; keys use the `trip.cost.` prefix (in backups).
 enum CostKeys {
     static let energy = "trip.cost.energySen"       // sen/kWh, off-peak energy rate
@@ -22,7 +22,7 @@ enum CostKeys {
     static let distDefault = "trip.cost.distDefault", distMin = "trip.cost.distMin", distMax = "trip.cost.distMax"
 }
 
-struct TripCostPage: View {
+struct TripCostBody: View {
     @AppStorage(CostKeys.energy) private var energy = 24.43
     @AppStorage(CostKeys.capacity) private var capacity = 4.55
     @AppStorage(CostKeys.network) private var network = 12.85
@@ -68,63 +68,44 @@ struct TripCostPage: View {
     private func sen(_ total: Double) -> String { km > 0 ? String(format: "%.1f sen/km", total / km * 100) : "–" }
 
     var body: some View {
-        GeometryReader { geo in
+    ScrollView {
         VStack(spacing: 0) {
-            // Title and subtitle exactly as Charge Calculator / Trip Calculator (PageTitle; subtitle at 54 pt).
-            ZStack(alignment: .topLeading) {
-                Text("Trip cost")
-                    .font(.app(size: PageTitle.size, weight: .semibold))
-                    .kerning(PageTitle.kerning)
-                    .foregroundStyle(.white)
-                    .frame(height: 32)
-                    .padding(.top, PageTitle.top)
-                Text("Tesla against the Mazda, per trip")
-                    .font(.app(size: 15))
-                    .foregroundStyle(TeslaDark.rowLabel)
-                    .padding(.top, 54)
-            }
-            .padding(.bottom, 4)
-            .padding(.leading, geo.size.width * 0.07 + PageTitle.inset)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .topTrailing) {
+            TripCostSlider(title: "Tesla consumption", icon: "bolt.car", value: $wh, range: whMin...max(whMin + 1, whMax), step: 1, unit: "Wh/km")
+            TripCostSlider(title: "Mazda consumption", icon: "fuelpump", value: $kmL, range: kmLMin...max(kmLMin + 1, kmLMax), step: 0.5, unit: "km/L")
+            TripCostSlider(title: "Distance", icon: "road.lanes", value: $km, range: distMin...max(distMin + 1, distMax), step: 1, unit: "km", last: true)
+            TFootnote(text: "Tesla consumption is measured at the battery.").padding(.top, 6)
+
+            let cheaperTesla = tesla.total <= mazda.total
+            let saving = abs(mazda.total - tesla.total)
+            teslaBox(win: cheaperTesla, saving: saving)
+            mazdaBox(win: !cheaperTesla, saving: saving)
+            TFootnote(text: source == 0
+                      ? "Solar is not free: each exported kWh is netted at \(sen(rates.solar, 2)), so charging from solar gives that credit up."
+                      : "Night grid kWh also pays AFA, SST and KWTBB, which NEM does not offset.")
+                .padding(.top, 14)
+                TCaption(text: "Settings")
                 NavigationLink { TripCostSettingsPage() } label: {
-                    Image(systemName: "gearshape").font(.system(size: 19, weight: .light))
-                        .foregroundStyle(TSurface.icon)
-                        .frame(width: 44, height: 44)
+                    TRow("Settings", icon: "slider.horizontal.3", last: true) {
+                        HStack(spacing: 8) {
+                            Text("tariff, vehicles, sliders").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(TeslaDark.dim)
+                        }
+                    }
                 }
                 .buttonStyle(.plain)
-                .padding(.trailing, 14).padding(.top, PageTitle.top - 4)
-            }
-
-            ScrollView {
-                VStack(spacing: 0) {
-                    TripCostSlider(title: "Tesla consumption", icon: "bolt.car", value: $wh, range: whMin...max(whMin + 1, whMax), step: 1, unit: "Wh/km")
-                    TripCostSlider(title: "Mazda consumption", icon: "fuelpump", value: $kmL, range: kmLMin...max(kmLMin + 1, kmLMax), step: 0.5, unit: "km/L")
-                    TripCostSlider(title: "Distance", icon: "road.lanes", value: $km, range: distMin...max(distMin + 1, distMax), step: 1, unit: "km", last: true)
-                    TFootnote(text: "Tesla consumption is measured at the battery.").padding(.top, 6)
-
-                    let cheaperTesla = tesla.total <= mazda.total
-                    let saving = abs(mazda.total - tesla.total)
-                    teslaBox(win: cheaperTesla, saving: saving)
-                    mazdaBox(win: !cheaperTesla, saving: saving)
-                    TFootnote(text: source == 0
-                              ? "Solar is not free: each exported kWh is netted at \(sen(rates.solar, 2)), so charging from solar gives that credit up."
-                              : "Night grid kWh also pays AFA, SST and KWTBB, which NEM does not offset.")
-                        .padding(.top, 14)
-                }
-                .padding(.top, 24)   // starts below the 28 pt top fade, so the first row is not shaded at rest
-                .padding(.bottom, 90)
-            }
-            // Rows fade out softly as they scroll up under the title, instead of a hard cut.
-            .mask(
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 28)
-                    Color.black
-                }
-            )
-            .ignoresSafeArea(.container, edges: .bottom)
         }
+        .padding(.top, 24)   // starts below the 28 pt top fade, so the first row is not shaded at rest
+        .padding(.bottom, 90)
+    }
+    // Rows fade out softly as they scroll up under the title, instead of a hard cut.
+    .mask(
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 28)
+            Color.black
         }
+    )
+    .ignoresSafeArea(.container, edges: .bottom)
+
         .onAppear { if !seeded { seeded = true; reseed() } }
         .onChange(of: whDefault) { _, _ in reseed() }
         .onChange(of: kmLDefault) { _, _ in reseed() }

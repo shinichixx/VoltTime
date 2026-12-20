@@ -58,6 +58,7 @@ enum TripKeys {
 struct TripPage: View {
     @ObservedObject var car: CarModel
     @ObservedObject private var recents = RecentPlaces.shared
+    @AppStorage("trip.view") private var tripView = 1             // 0 = Town (Tesla vs Mazda sliders), 1 = Travel (route), build 337
     @AppStorage(TripKeys.planMode) private var planMode = 0       // 0 = My driving, 1 = Petrol match
     @AppStorage(TripKeys.petrolPrice) private var petrolPrice = "1.99"
     @AppStorage(TripKeys.petrolKmL) private var petrolKmL = 11.0
@@ -183,7 +184,7 @@ struct TripPage: View {
                     .foregroundStyle(.white)
                     .frame(height: 32)
                     .padding(.top, PageTitle.top)
-                Text("Your trip cost against the petrol car")
+                Text(tripView == 0 ? "Tesla against the Mazda, per trip" : "Your trip cost against the petrol car")
                     .font(.app(size: 15))
                     .foregroundStyle(TeslaDark.rowLabel)
                     .padding(.top, 54)
@@ -191,11 +192,14 @@ struct TripPage: View {
             .padding(.bottom, 4)
             .padding(.leading, geo.size.width * 0.07 + PageTitle.inset)
             .frame(maxWidth: .infinity, alignment: .leading)
-            TSegment(items: ["My driving", "Petrol match"], selected: planMode) { planMode = $0 }
+            TSegment(items: ["Town", "Travel"], selected: tripView) { tripView = $0 }
                 .padding(.horizontal, 20)
                 .padding(.top, 14)
                 .padding(.bottom, 4)
 
+            if tripView == 0 {
+                TripCostBody()
+            } else {
             ScrollView {
                 VStack(spacing: 0) {
                     destinationCard
@@ -211,6 +215,7 @@ struct TripPage: View {
                         figures
                         planRow
                     }
+                    figuresRow
                     settingsRow
                 }
                 .padding(.top, 24)   // starts below the 28 pt top fade, so the card is not shaded at rest
@@ -224,6 +229,7 @@ struct TripPage: View {
                 }
             )
             .ignoresSafeArea(.container, edges: .bottom)
+            }
         }
         }
         .infoSheet($showDCInfo, title: "DC break-even", text: dcInfoText)
@@ -731,6 +737,27 @@ struct TripPage: View {
     private func resetTrip() {
         TripRouteData.clear()
         route = nil; climb = nil; onRoute = nil; onRouteKey = ""; planNote = nil; progress = ""; holdKm = nil
+    }
+
+    /// Build 337: the My driving / Petrol match switch moved here from the top of the page (Travel only).
+    private var figuresRow: some View {
+        VStack(spacing: 0) {
+            TCaption(text: "Cost figures")
+            TRow("Based on", icon: "gauge.with.dots.needle.67percent", last: true) {
+                Menu {
+                    Picker("Based on", selection: $planMode) {
+                        Text("My driving").tag(0)
+                        Text("Petrol match").tag(1)
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(planMode == 0 ? "My driving" : "Petrol match").font(.app(size: 15)).foregroundStyle(.white)
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(TeslaDark.dim)
+                    }
+                }
+            }
+            TFootnote(text: "My driving uses your real Wh/km. Petrol match finds the Wh/km and speed that cost the same as petrol.").padding(.top, 10)
+        }
     }
 
     private var settingsRow: some View {
