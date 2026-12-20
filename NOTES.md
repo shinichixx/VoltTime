@@ -164,3 +164,4 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Press and hold the thumb area 0.5 s: medium haptic, thumb grows, grey tick lines fade in at 50, 55 ... 95 %. While sliding, each 1 % change gives a light selection haptic. Ticks fade out on release.
 - Why: Ridhuan could not see which % he was at while sliding. Untested on device.
 - 346: Town route line has equal spacing above (to the km number) and below (to the ruler labels), and scrolls right to left in a loop when it is too long to fit (`MarqueeText`, fades at the edges; still when it fits). Untested on device.
+- 347: Fix for 346: the scrolling route line (`MarqueeText`) made the whole Town page wider than the screen because its long text took part in layout. The text is now measured in a background and drawn in a clipped overlay, so the line is always exactly the page width. Untested on device.

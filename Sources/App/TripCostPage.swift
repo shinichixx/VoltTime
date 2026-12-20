@@ -560,6 +560,7 @@ struct CostExplainerPage: View {
 
 
 /// One-line caption that stays still when it fits and scrolls right to left, looping, when it is too long.
+/// The long text must never widen the page: it is measured in a background and drawn in a clipped overlay.
 struct MarqueeText: View {
     let text: String
     @State private var textW: CGFloat = 0
@@ -567,32 +568,43 @@ struct MarqueeText: View {
     private let gap: CGFloat = 40
     private let speed: Double = 30   // points per second
 
-    private var overflows: Bool { textW > boxW + 0.5 && boxW > 0 }
+    private var overflows: Bool { boxW > 0 && textW > boxW + 0.5 }
+    private func label() -> some View {
+        Text(text).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).lineLimit(1).fixedSize()
+    }
 
     var body: some View {
-        let label = Text(text).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).lineLimit(1).fixedSize()
-        ZStack {
-            // Invisible measuring copy keeps the line's height and gives the text width.
-            label.hidden().frame(maxWidth: .infinity)
-                .background(GeometryReader { g in Color.clear.onAppear { boxW = g.size.width }.onChange(of: g.size.width) { _, w in boxW = w } })
-            if overflows {
-                TimelineView(.animation) { ctx in
-                    let cycle = textW + gap
-                    let t = ctx.date.timeIntervalSinceReferenceDate * speed
-                    let x = -CGFloat(t.truncatingRemainder(dividingBy: Double(cycle)))
-                    HStack(spacing: gap) { label; label }
-                        .offset(x: x)
-                        .frame(width: boxW, alignment: .leading)
-                }
-                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.04),
-                                             .init(color: .black, location: 0.96), .init(color: .clear, location: 1)],
-                                     startPoint: .leading, endPoint: .trailing))
-            } else {
-                label
+        // Same height as one line, as wide as the space offered (never wider).
+        Text(" ").font(.app(size: 12)).hidden()
+            .frame(maxWidth: .infinity)
+            .background(GeometryReader { g in
+                Color.clear.onAppear { boxW = g.size.width }.onChange(of: g.size.width) { _, w in boxW = w }
+            })
+            .background(alignment: .leading) {
+                label().hidden().fixedSize()
+                    .background(GeometryReader { g in
+                        Color.clear.onAppear { textW = g.size.width }.onChange(of: g.size.width) { _, w in textW = w }
+                    })
+                    .frame(width: 0, height: 0, alignment: .leading)
             }
-        }
-        .background(label.hidden().background(GeometryReader { g in Color.clear.onAppear { textW = g.size.width }.onChange(of: g.size.width) { _, w in textW = w } }))
-        .clipped()
-        .id(text)
+            .overlay {
+                if overflows {
+                    TimelineView(.animation) { ctx in
+                        let cycle = textW + gap
+                        let t = ctx.date.timeIntervalSinceReferenceDate * speed
+                        let x = -CGFloat(t.truncatingRemainder(dividingBy: Double(cycle)))
+                        HStack(spacing: gap) { label(); label() }
+                            .offset(x: x)
+                            .frame(width: boxW, alignment: .leading)
+                    }
+                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.04),
+                                                 .init(color: .black, location: 0.96), .init(color: .clear, location: 1)],
+                                         startPoint: .leading, endPoint: .trailing))
+                } else {
+                    Text(text).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).lineLimit(1)
+                }
+            }
+            .clipped()
+            .id(text)
     }
 }
