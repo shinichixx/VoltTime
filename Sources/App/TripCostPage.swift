@@ -51,10 +51,15 @@ struct TripCostBody: View {
     // Live (build 337): battery and charging from Tessie, solar and house load from Home Assistant.
     private var usableKWh: Double { (car.health.capacityKWh ?? TripKeys.fallbackCapacity) * ChargeSession.usableShare }
     private var soc: Double? { car.away == true ? nil : car.car.soc }
+    /// Charging power now: the Wall Connector via Home Assistant (the same live reading My Home shows).
+    /// Tessie's last known state is only used when Home Assistant has no car power at all.
     private var chargingKW: Double? {
-        guard car.car.charging else { return nil }
-        if let w = myHome.carW, w > 100 { return w / 1000 }
-        return car.car.chargerPowerKW
+        if let w = myHome.carW { return w > 100 ? w / 1000 : nil }
+        return car.car.charging ? car.car.chargerPowerKW : nil
+    }
+    private var pluggedIn: Bool {
+        if myHome.carW != nil { return myHome.connected }
+        return !["", "Disconnected"].contains(car.car.chargingState)
     }
     /// Share of the car's charging power that solar covers right now (after the rest of the house).
     private var solarShare: Double? {
@@ -149,7 +154,7 @@ struct TripCostBody: View {
                     HStack {
                         Text("RIGHT NOW").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
                         Spacer()
-                        Text(car.car.chargingState == "Disconnected" ? "not plugged in" : "plugged in at home")
+                        Text(pluggedIn ? "plugged in at home" : "not plugged in")
                             .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
                     }
                     HStack {
