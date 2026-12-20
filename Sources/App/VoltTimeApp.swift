@@ -243,6 +243,7 @@ struct ContentView: View {
             S3XYLink.shared.context = { [weak c = car] in (c?.car.soc, !(c?.driving ?? false)) }
             S3XYLink.shared.start()   // cell balance from the S3XY Commander while Teslar is open
             await home.refresh()
+            await AFAFeed.refresh()   // this month's AFA from Suruhanjaya Tenaga, so the kWh costs follow it
             await energy.refresh()   // tops up the saved energy so Impact / Energy open instantly
             await GridPeakSync.prefetch()   // grid current peaks (day, week, month, year) ready before the Energy page opens
             await ChargeLog.shared.sync()
@@ -260,6 +261,7 @@ struct ContentView: View {
             Task { await home.refresh() }
             if old == .background {   // opened again from the background: top up, and the day's local copy
                 Task {
+                    await AFAFeed.refresh()
                     await energy.refresh()
                     await GridPeakSync.prefetch()
                     await ChargeLog.shared.sync()
