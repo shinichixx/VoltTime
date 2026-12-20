@@ -473,24 +473,103 @@ struct CostTeslaPage: View {
     @AppStorage(CostKeys.whDefault) private var whDefault = 140.0
     @FocusState private var focus: String?
 
+    private var tyrePerKm: Double { tyreKm > 0 ? tyrePrice / tyreKm : 0 }
+    private var alignPerKm: Double { alignKm > 0 ? alignPrice / alignKm : 0 }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
+                hero
                 TCaption(text: "Consumption")
-                TRow("Consumption (at the battery)", icon: "gauge.with.dots.needle.50percent") { TValueField(value: $whDefault, unit: "Wh/km", focus: $focus, key: "w") }
-                TripSliderRow(title: "Charging efficiency", icon: "powerplug", value: $eff, range: 80...100, step: 1, unit: "%", last: true)
-                TCaption(text: "Upkeep")
-                TRow("Tyres, per set", icon: "circle.dashed") { TValueField(value: $tyrePrice, unit: "RM", focus: $focus, key: "tp") }
-                TRow("Tyres last", icon: "road.lanes") { TValueField(value: $tyreKm, unit: "km", focus: $focus, key: "tk") }
-                TRow("Alignment etc.", icon: "wrench.adjustable") { TValueField(value: $alignPrice, unit: "RM", focus: $focus, key: "ap") }
-                TRow("Alignment every", icon: "road.lanes", last: true) { TValueField(value: $alignKm, unit: "km", focus: $focus, key: "ak") }
-                TFootnote(text: "Upkeep per km = tyres ÷ km + alignment ÷ km. Defaults: RM2,600 per 50,000 km and RM100 per 10,000 km, RM0.062/km. Charging efficiency turns battery Wh/km into wall kWh.")
-                    .padding(.top, 10)
+                card {
+                    line(icon: "gauge.with.dots.needle.50percent", title: "Consumption", subtitle: "At the battery") {
+                        HStack(spacing: 8) {
+                            roundButton("minus") { whDefault = max(0, whDefault - 1) }
+                            TValueField(value: $whDefault, unit: "Wh/km", focus: $focus, key: "w")
+                            roundButton("plus") { whDefault += 1 }
+                        }
+                    }
+                    divider
+                    TripSliderRow(title: "Charging efficiency", icon: "powerplug", value: $eff, range: 80...100, step: 1, unit: "%", last: false)
+                        .padding(.horizontal, -4)
+                }
+                TCaption(text: "Tyres")
+                card {
+                    line(icon: "circle.dashed", title: "Price per set") { TValueField(value: $tyrePrice, unit: "RM", focus: $focus, key: "tp") }
+                    divider
+                    line(icon: "road.lanes", title: "Lasts") { TValueField(value: $tyreKm, unit: "km", focus: $focus, key: "tk") }
+                }
+                TCaption(text: "Alignment")
+                card {
+                    line(icon: "wrench.adjustable", title: "Cost per visit") { TValueField(value: $alignPrice, unit: "RM", focus: $focus, key: "ap") }
+                    divider
+                    line(icon: "road.lanes", title: "Every") { TValueField(value: $alignKm, unit: "km", focus: $focus, key: "ak") }
+                }
+                Spacer(minLength: 40)
             }
         }
         .scrollDismissesKeyboard(.interactively)
         .teslaPage("Tesla Model 3", black: true)
         .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focus = nil } } }
+    }
+
+    private var hero: some View {
+        let total = tyrePerKm + alignPerKm
+        let share = total > 0 ? tyrePerKm / total : 0.5
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Upkeep cost").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("RM" + String(format: "%.3f", total)).font(.app(size: 36, weight: .light)).foregroundStyle(.white)
+                Text("/km").font(.app(size: 15)).foregroundStyle(TeslaDark.rowLabel)
+            }
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(TSurface.selected)
+                    Capsule().fill(.white).frame(width: g.size.width * share)
+                }
+            }
+            .frame(height: 6)
+            HStack {
+                Text("Tyres RM" + String(format: "%.3f", tyrePerKm))
+                Spacer()
+                Text("Alignment RM" + String(format: "%.3f", alignPerKm))
+            }
+            .font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
+        }
+        .padding(18)
+        .background(RoundedRectangle(cornerRadius: 18).fill(TSurface.field))
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+    }
+
+    private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        VStack(spacing: 0) { content() }
+            .background(RoundedRectangle(cornerRadius: 16).fill(TSurface.field))
+            .padding(.horizontal, 20)
+    }
+
+    private var divider: some View { Rectangle().fill(TSurface.line).frame(height: 0.5).padding(.leading, 54) }
+
+    private func line<T: View>(icon: String, title: String, subtitle: String? = nil, @ViewBuilder trailing: () -> T) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.system(size: 18, weight: .light)).foregroundStyle(TSurface.icon).frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.app(size: 15)).foregroundStyle(.white).lineLimit(1)
+                if let subtitle { Text(subtitle).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            trailing().fixedSize()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    private func roundButton(_ name: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name).font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+                .frame(width: 30, height: 30).background(Circle().fill(TSurface.selected))
+        }
+        .buttonStyle(.plain)
     }
 }
 
