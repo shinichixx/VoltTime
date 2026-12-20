@@ -101,16 +101,19 @@ struct TripCostBody: View {
         VStack(spacing: 0) {
             statusCard
             // Distance: big number over a ruler you drag sideways (build 337, design C).
-            HStack(spacing: 10) {
-                Text("PLANNED DISTANCE").font(.app(size: 12, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
-                Button { showMap = true } label: {
-                    Text("MAP").font(.app(size: 12, weight: .semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 12).padding(.vertical, 4)
-                        .background(Capsule().fill(Self.blue))
+            // Title stays centred; the MAP bubble sits at the right edge (build 343, option A).
+            Text("PLANNED DISTANCE").font(.app(size: 12, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .trailing) {
+                    Button { showMap = true } label: {
+                        Text("MAP").font(.app(size: 12, weight: .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 4)
+                            .background(Capsule().fill(Self.blue))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, 20)
                 }
-                .buttonStyle(.plain)
-            }
-            .padding(.top, 4)
+                .padding(.top, 4)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text("\(Int(km))").font(.app(size: 56, weight: .ultraLight)).foregroundStyle(.white)
                     .contentTransition(.numericText())
@@ -261,7 +264,7 @@ struct TripCostBody: View {
             let each = "\(String(format: "%.1f", kw)) kWh (\(String(format: "%.1f%%", lost)))"
             if liveSource == 0 {
                 let extra = rm(kw * (rates.grid - rates.solar))
-                t += "Stopping the solar charge gives up \(each), and charging that at night costs \(extra) more (AFA, SST and KWTBB) for each hour you are out. "
+                t += "Stopping the solar charge gives up \(each), charging that at night costs \(extra) more (AFA, SST and KWTBB) for each hour you are out. "
                 extraCost = true
             } else {
                 t += "Stopping the charge pauses \(each) for each hour you are out; tonight's charge tops it up. "
