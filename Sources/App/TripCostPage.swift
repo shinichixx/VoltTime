@@ -374,7 +374,7 @@ struct CostSourcePage: View {
         return ScrollView {
             VStack(spacing: 0) {
                 TCaption(text: "Charging source")
-                TSegment(items: ["Solar", "Night"], selected: src) { pickedSource = $0; source = $0 }.padding(.horizontal, 20).padding(.top, 4)
+                TSegment(items: ["Solar", "Night"], selected: source) { source = $0 }.padding(.horizontal, 20).padding(.top, 4)
                 TCaption(text: "What a kWh costs")
                 TRow("Solar kWh", icon: "sun.max") { TValue(value: String(format: "%.2f", r.exportOff * 100), unit: "sen") }
                 TRow("Night grid kWh", icon: "moon", last: true) { TValue(value: String(format: "%.2f", r.importOff * 100), unit: "sen") }
