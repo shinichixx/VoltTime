@@ -120,9 +120,9 @@ struct TripCostBody: View {
                 Text("km").font(.app(size: 20)).foregroundStyle(TeslaDark.rowLabel)
             }
             // Always reserve this line so the ruler never shifts when a route is picked (build 344).
-            Text(townRoute.flatMap { abs(km - $0.km.rounded()) < 0.5 ? "Home › " + $0.chain : nil } ?? " ")
-                .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).lineLimit(1)
-                .padding(.horizontal, 24).padding(.top, 2)
+            // Equal gap above and below the line (build 345); long routes scroll right to left.
+            MarqueeText(text: townRoute.flatMap { abs(km - $0.km.rounded()) < 0.5 ? "Home › " + $0.chain : nil } ?? " ")
+                .padding(.horizontal, 24).padding(.top, -4).padding(.bottom, 5)
             DistanceRuler(km: $km, lo: Int(distMin), hi: max(Int(distMin) + 1, Int(distMax), Int((townRoute?.km ?? 0).rounded(.up))))
                 .frame(height: 54)
                 .padding(.top, 2)
@@ -555,5 +555,44 @@ struct CostExplainerPage: View {
             }
         }
         .teslaPage("How costs are worked out", black: true)
+    }
+}
+
+
+/// One-line caption that stays still when it fits and scrolls right to left, looping, when it is too long.
+struct MarqueeText: View {
+    let text: String
+    @State private var textW: CGFloat = 0
+    @State private var boxW: CGFloat = 0
+    private let gap: CGFloat = 40
+    private let speed: Double = 30   // points per second
+
+    private var overflows: Bool { textW > boxW + 0.5 && boxW > 0 }
+
+    var body: some View {
+        let label = Text(text).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).lineLimit(1).fixedSize()
+        ZStack {
+            // Invisible measuring copy keeps the line's height and gives the text width.
+            label.hidden().frame(maxWidth: .infinity)
+                .background(GeometryReader { g in Color.clear.onAppear { boxW = g.size.width }.onChange(of: g.size.width) { _, w in boxW = w } })
+            if overflows {
+                TimelineView(.animation) { ctx in
+                    let cycle = textW + gap
+                    let t = ctx.date.timeIntervalSinceReferenceDate * speed
+                    let x = -CGFloat(t.truncatingRemainder(dividingBy: Double(cycle)))
+                    HStack(spacing: gap) { label; label }
+                        .offset(x: x)
+                        .frame(width: boxW, alignment: .leading)
+                }
+                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.04),
+                                             .init(color: .black, location: 0.96), .init(color: .clear, location: 1)],
+                                     startPoint: .leading, endPoint: .trailing))
+            } else {
+                label
+            }
+        }
+        .background(label.hidden().background(GeometryReader { g in Color.clear.onAppear { textW = g.size.width }.onChange(of: g.size.width) { _, w in textW = w } }))
+        .clipped()
+        .id(text)
     }
 }
