@@ -125,7 +125,7 @@ check("trip cost solar rate", String(format: "%.4f", tcr.solar), "0.4183")
 check("trip cost grid rate", String(format: "%.4f", tcr.grid), "0.4974")
 check("trip cost tesla solar", String(format: "%.2f", TripCostMath.tesla(km: 20, whPerKm: 140, eff: 0.9, rate: tcr.solar, upkeepPerKm: 0.062).total), "2.54")
 check("trip cost tesla night", String(format: "%.2f", TripCostMath.tesla(km: 20, whPerKm: 140, eff: 0.9, rate: tcr.grid, upkeepPerKm: 0.062).total), "2.79")
-check("trip cost mazda", String(format: "%.2f", TripCostMath.mazda(km: 20, kmPerL: 8, price: 1.99).total), "4.98")
+check("trip cost mazda", String(format: "%.2f", TripCostMath.sen(TripCostMath.mazda(km: 20, kmPerL: 8, price: 1.99).total)), "4.98")
 
 if failures > 0 { print("\(failures) check(s) failed"); exit(1) }
 print("All checks passed")
