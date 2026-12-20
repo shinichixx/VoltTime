@@ -125,7 +125,7 @@ struct ContentView: View {
                         SimulationPage(home: home)
                             .pagerPage(top: top)
                             .id(2)
-                        TripPage(car: car)
+                        TripPage(car: car, myHome: myHome)
                             .pagerPage(top: top)
                             .id(3)
                     }

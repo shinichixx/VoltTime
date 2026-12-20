@@ -1,0 +1,485 @@
+import SwiftUI
+
+/// "Town" side of the Trip Calculator (build 337; a page of its own in 336): what a city trip costs in the Tesla against the Mazda CX-3.
+/// Maths in `TripCostMath` (Core). All assumptions live in Settings; keys use the `trip.cost.` prefix (in backups).
+enum CostKeys {
+    static let source = "trip.cost.source"          // 0 = Solar, 1 = Night
+    static let solarShare = "trip.cost.solarSharePct"
+    static let eff = "trip.cost.effPct"
+    static let tyrePrice = "trip.cost.tyrePrice"    // RM per set
+    static let tyreKm = "trip.cost.tyreKm"
+    static let alignPrice = "trip.cost.alignPrice"  // RM
+    static let alignKm = "trip.cost.alignKm"
+    static let mazdaService = "trip.cost.mazdaServiceRMkm"   // RM per km, 0 = excluded
+    static let petrol = "trip.cost.petrolPrice"     // RM/L
+    static let whDefault = "trip.cost.whDefault"
+    static let kmLDefault = "trip.cost.kmLDefault"
+    static let distDefault = "trip.cost.distDefault", distMin = "trip.cost.distMin", distMax = "trip.cost.distMax"
+}
+
+struct TripCostBody: View {
+    @ObservedObject var car: CarModel
+    @ObservedObject var myHome: MyHomeModel
+    @AppStorage(CostKeys.mazdaService) private var mazdaService = 0.0
+    @State private var pickedSource: Int?   // a tap on Solar / Night overrides the live label
+    @AppStorage(CostKeys.source) private var source = 0
+    @AppStorage(CostKeys.eff) private var eff = 90.0
+    @AppStorage(CostKeys.tyrePrice) private var tyrePrice = 2600.0
+    @AppStorage(CostKeys.tyreKm) private var tyreKm = 50000.0
+    @AppStorage(CostKeys.alignPrice) private var alignPrice = 100.0
+    @AppStorage(CostKeys.alignKm) private var alignKm = 10000.0
+    @AppStorage(CostKeys.petrol) private var petrol = 1.99
+    @AppStorage(CostKeys.whDefault) private var whDefault = 140.0
+    @AppStorage(CostKeys.kmLDefault) private var kmLDefault = 8.0
+    @AppStorage(CostKeys.distDefault) private var distDefault = 20.0
+    @AppStorage(CostKeys.distMin) private var distMin = 1.0
+    @AppStorage(CostKeys.distMax) private var distMax = 100.0
+    @AppStorage(Tariff.revKey) private var tariffRev = 0   // redraws when the electricity settings change
+    @State private var km = 20.0
+    @State private var seeded = false
+
+    private static let blue = Color(red: 0.243, green: 0.416, blue: 0.882)
+
+    /// Solar = off-peak export (energy + capacity + network); night = off-peak import (adds AFA, SST, KWTBB).
+    /// Both come from the app's own electricity settings (`Tariff`), so there is nothing to set twice.
+    private var rates: (solar: Double, grid: Double) {
+        _ = tariffRev
+        let r = Tariff.rates()
+        return (r.exportOff, r.importOff)
+    }
+    private var upkeepPerKm: Double { (tyreKm > 0 ? tyrePrice / tyreKm : 0) + (alignKm > 0 ? alignPrice / alignKm : 0) }
+    // Live (build 337): battery and charging from Tessie, solar and house load from Home Assistant.
+    private var usableKWh: Double { (car.health.capacityKWh ?? TripKeys.fallbackCapacity) * ChargeSession.usableShare }
+    private var soc: Double? { car.away == true ? nil : car.car.soc }
+    private var chargingKW: Double? {
+        guard car.car.charging else { return nil }
+        if let w = myHome.carW, w > 100 { return w / 1000 }
+        return car.car.chargerPowerKW
+    }
+    /// Share of the car's charging power that solar covers right now (after the rest of the house).
+    private var solarShare: Double? {
+        guard let kw = chargingKW, kw > 0, let solar = myHome.solarW else { return nil }
+        let spare = max(0, solar - myHome.homeW) / 1000
+        return min(1, spare / kw)
+    }
+    private var liveSource: Int? { solarShare.map { $0 >= 0.5 ? 0 : 1 } }
+    private var src: Int { pickedSource ?? liveSource ?? source }
+    private var rate: Double { src == 0 ? rates.solar : rates.grid }
+    private var tripPct: Double { usableKWh > 0 ? km * whDefault / 1000 / usableKWh * 100 : 0 }
+    private var lostPctPerHour: Double? { chargingKW.map { $0 * eff / 100 / usableKWh * 100 } }
+    private var tesla: (total: Double, kWh: Double, electricity: Double, upkeep: Double) {
+        TripCostMath.tesla(km: km, whPerKm: whDefault, eff: eff / 100, rate: rate, upkeepPerKm: upkeepPerKm)
+    }
+    private var mazdaFuel: (total: Double, litres: Double) { TripCostMath.mazda(km: km, kmPerL: kmLDefault, price: petrol) }
+    private var mazdaServiceCost: Double { km * max(0, mazdaService) }
+    private var mazda: (total: Double, litres: Double) { (mazdaFuel.total + mazdaServiceCost, mazdaFuel.litres) }
+
+    private func clamp(_ v: Double, _ lo: Double, _ hi: Double) -> Double { min(max(v, lo), max(lo, hi)) }
+    private func rm(_ v: Double) -> String { "RM" + v.formatted(.number.locale(Num.en).precision(.fractionLength(2))) }
+    private func sen(_ total: Double) -> String { km > 0 ? String(format: "%.1f sen/km", total / km * 100) : "–" }
+
+    private var cheaperTesla: Bool { tesla.total <= mazda.total }
+    /// Saving as a share of the dearer trip ("49% less").
+    private var savingPct: Int {
+        let dear = max(tesla.total, mazda.total)
+        return dear > 0 ? Int((abs(mazda.total - tesla.total) / dear * 100).rounded()) : 0
+    }
+
+    var body: some View {
+    ScrollView {
+        VStack(spacing: 0) {
+            statusCard
+            // Distance: big number over a ruler you drag sideways (build 337, design C).
+            Text("PLANNED DISTANCE").font(.app(size: 12, weight: .medium)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 4)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("\(Int(km))").font(.app(size: 56, weight: .ultraLight)).foregroundStyle(.white)
+                    .contentTransition(.numericText())
+                Text("km").font(.app(size: 20)).foregroundStyle(TeslaDark.rowLabel)
+            }
+            DistanceRuler(km: $km, lo: Int(distMin), hi: max(Int(distMin) + 1, Int(distMax)))
+                .frame(height: 54)
+                .padding(.top, 2)
+
+            HStack(alignment: .top, spacing: 12) {
+                teslaBox()
+                mazdaBox()
+            }
+            .padding(.horizontal, 20).padding(.top, 20)
+
+            verdictCard
+            TFootnote(text: src == 0
+                      ? "Solar is not free: each exported kWh is netted at \(sen(rates.solar, 2)), so charging from solar gives that credit up."
+                      : "Night grid kWh also pays AFA, SST and KWTBB, which NEM does not offset.")
+                .padding(.leading, 20).padding(.top, 6)
+            TCaption(text: "Settings")
+            NavigationLink { TripCostSettingsPage() } label: {
+                TRow("Settings", icon: "slider.horizontal.3", last: true) {
+                    HStack(spacing: 8) {
+                        Text("vehicles, solar and night").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(TeslaDark.dim)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.top, 24)   // starts below the 28 pt top fade, so the first row is not shaded at rest
+        .padding(.bottom, 90)
+    }
+    // Rows fade out softly as they scroll up under the title, instead of a hard cut.
+    .mask(
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 28)
+            Color.black
+        }
+    )
+    .ignoresSafeArea(.container, edges: .bottom)
+    .onAppear { if !seeded { seeded = true; km = clamp(distDefault, distMin, distMax) } }
+    .onChange(of: distDefault) { _, _ in km = clamp(distDefault, distMin, distMax) }
+    }
+
+    private func sen(_ rate: Double, _ d: Int) -> String { String(format: "%.\(d)f sen/kWh", rate * 100) }
+
+    // MARK: Right now, and the verdict
+
+    private var statusCard: some View {
+        Group {
+            if let soc {
+                let after = max(0, soc - tripPct)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("RIGHT NOW").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+                        Spacer()
+                        Text(car.car.chargingState == "Disconnected" ? "not plugged in" : "plugged in at home")
+                            .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+                    }
+                    HStack {
+                        Text("Battery \(Int(soc.rounded()))%").font(.app(size: 15)).foregroundStyle(.white)
+                        Spacer()
+                        if let kw = chargingKW {
+                            Text("Charging \(String(format: "%.1f", kw)) kW").font(.app(size: 15)).foregroundStyle(.white)
+                            Text(src == 0 ? "· solar" : "· grid").font(.app(size: 12))
+                                .foregroundStyle(src == 0 ? TeslaDark.importing : TeslaDark.rowLabel)
+                        } else {
+                            Text("Not charging").font(.app(size: 15)).foregroundStyle(TeslaDark.rowLabel)
+                        }
+                    }
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(TSurface.line)
+                            Capsule().fill(Color(red: 0.91, green: 0.27, blue: 0.24)).frame(width: g.size.width * min(1, soc / 100))
+                            Capsule().fill(.white).frame(width: g.size.width * min(1, after / 100))
+                        }
+                    }
+                    .frame(height: 8)
+                }
+                .padding(14)
+                .background(RoundedRectangle(cornerRadius: 14).fill(TeslaDark.card))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(TSurface.line, lineWidth: 0.5))
+                .padding(.horizontal, 20).padding(.bottom, 12)
+            }
+        }
+    }
+
+    /// Last card: the decision. Drive the Tesla unless it would end under 15% or the Mazda is cheaper.
+    private var verdictCard: some View {
+        Group {
+            if let soc {
+                let back = soc - tripPct
+                let saves = rm(abs(mazda.total - tesla.total))
+                let low = back < 15
+                let good = !low && cheaperTesla
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(low ? "Take the Mazda" : (cheaperTesla ? "Drive the Tesla" : "The Mazda is cheaper"))
+                        .font(.app(size: 15, weight: .medium))
+                        .foregroundStyle(good ? TSurface.green : TeslaDark.importing)
+                    Text(verdictText(back: back, saves: saves, low: low))
+                        .font(.app(size: 12)).foregroundStyle(TeslaDark.labelGrey)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 10).fill((good ? TSurface.green : TeslaDark.importing).opacity(0.14)))
+                .padding(.horizontal, 20).padding(.top, 12)
+            }
+        }
+    }
+
+    private func verdictText(back: Double, saves: String, low: Bool) -> String {
+        let used = String(format: "%.1f%%", tripPct)
+        if low { return "The trip uses \(used), so the Tesla would be back at only \(Int(max(0, back).rounded()))%." }
+        var t = ""
+        if let lost = lostPctPerHour {
+            t += "Stopping the charge gives up \(String(format: "%.1f%%", lost)) of charge per hour away. "
+        }
+        t += "The trip uses \(used), so you are back at \(Int(back.rounded()))%, and \(cheaperTesla ? "you save \(saves)" : "the Mazda saves \(saves)")."
+        return t
+    }
+
+    // MARK: Cards (side by side)
+
+    private func card<C: View>(win: Bool, strip: String?, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(spacing: 0) {
+            content().padding(.horizontal, 14).padding(.top, 16).padding(.bottom, strip == nil ? 14 : 12)
+            if let strip {
+                Text(strip).font(.app(size: 12.5, weight: .medium)).foregroundStyle(TSurface.green)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity).padding(.vertical, 9)
+                    .background(TSurface.green.opacity(0.14))
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 14).fill(TeslaDark.card))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(win ? TSurface.green : TSurface.line, lineWidth: win ? 1.5 : 0.5))
+    }
+
+    private func headline(_ name: String, _ total: Double, _ color: Color) -> some View {
+        let top = max(tesla.total, mazda.total)
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(name.uppercased()).font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel)
+            Text(rm(total)).font(.app(size: 32, weight: .light)).foregroundStyle(.white)
+                .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 2)
+            Text(sen(total)).font(.app(size: 13)).foregroundStyle(TeslaDark.labelGrey)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(TSurface.line)
+                    Capsule().fill(color).frame(width: top > 0 ? g.size.width * total / top : 0)
+                }
+            }
+            .frame(height: 5).padding(.top, 10)
+        }
+    }
+
+    private func line(_ l: String, _ v: String) -> some View {
+        HStack {
+            Text(l).foregroundStyle(TeslaDark.rowLabel)
+            Spacer(minLength: 4)
+            Text(v).foregroundStyle(TeslaDark.labelGrey)
+        }
+        .font(.app(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
+    }
+
+    private func teslaBox() -> some View {
+        let win = cheaperTesla
+        return card(win: win, strip: win ? "Saves \(rm(abs(mazda.total - tesla.total))) · \(savingPct)% less" : nil) {
+            VStack(alignment: .leading, spacing: 0) {
+                headline("Tesla Model 3", tesla.total, TSurface.green)
+                Rectangle().fill(TSurface.line).frame(height: 0.5).padding(.vertical, 12)
+                VStack(spacing: 7) {
+                    line("Energy", String(format: "%.2f kWh", tesla.kWh))
+                    line(src == 0 ? "Electricity (solar)" : "Electricity (night)", rm(tesla.electricity))
+                    line("Service", rm(tesla.upkeep))
+                }
+                TSegment(items: ["Solar", "Night"], selected: src) { pickedSource = $0; source = $0 }
+                    .padding(.top, 12).padding(.horizontal, -8)
+            }
+        }
+    }
+
+    private func mazdaBox() -> some View {
+        let win = !cheaperTesla
+        return card(win: win, strip: win ? "Saves \(rm(abs(mazda.total - tesla.total))) · \(savingPct)% less" : nil) {
+            VStack(alignment: .leading, spacing: 0) {
+                headline("Mazda CX-3", mazda.total, TeslaDark.rowLabel)
+                Rectangle().fill(TSurface.line).frame(height: 0.5).padding(.vertical, 12)
+                VStack(spacing: 7) {
+                    line("Used", String(format: "%.2f L", mazdaFuel.litres))
+                    line("Petrol", rm(mazdaFuel.total))
+                    line("Service", mazdaService > 0 ? rm(mazdaServiceCost) : "Excluded")
+                }
+            }
+        }
+    }
+}
+
+/// Distance ruler: a native horizontal scroll view of 1 km ticks that snaps to each km under a fixed centre line.
+struct DistanceRuler: View {
+    @Binding var km: Double
+    let lo: Int
+    let hi: Int
+    @State private var id: Int?
+    private let step: CGFloat = 14
+
+    var body: some View {
+        GeometryReader { g in
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(lo...hi, id: \.self) { k in
+                        VStack(spacing: 3) {
+                            Text(k % 5 == 0 ? "\(k)" : " ").font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel).fixedSize()
+                            Spacer(minLength: 0)
+                            Rectangle().fill(k % 5 == 0 ? TeslaDark.dim : TSurface.line).frame(width: 1, height: k % 5 == 0 ? 28 : 15)
+                        }
+                        .frame(width: step, height: 54)
+                        .id(k)
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.horizontal, (g.size.width - step) / 2)
+            }
+            .scrollPosition(id: $id, anchor: .center)
+            .scrollTargetBehavior(.viewAligned)
+            .overlay {
+                Rectangle().fill(.white).frame(width: 2, height: 54).clipShape(Capsule()).allowsHitTesting(false)
+            }
+            .mask(LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .leading, endPoint: .trailing))
+        }
+        .onAppear { id = min(max(Int(km), lo), hi) }
+        .onChange(of: id) { _, v in if let v, Double(v) != km { km = Double(v) } }
+        .onChange(of: km) { _, v in if id != Int(v) { id = Int(v) } }
+        .sensoryFeedback(.selection, trigger: id)
+    }
+}
+
+// MARK: - Settings
+
+struct TripCostSettingsPage: View {
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                TCaption(text: "Energy")
+                row("Solar and night charging", icon: "sun.max", "Solar kWh vs Night grid kWh", last: true) { CostSourcePage() }
+                TCaption(text: "Vehicles")
+                row("Tesla Model 3", icon: "bolt.car", "efficiency, tyres, alignment") { CostTeslaPage() }
+                row("Mazda CX-3", icon: "fuelpump", "petrol price", last: true) { CostMazdaPage() }
+                TCaption(text: "Calculator")
+                row("Distance ruler", icon: "ruler", "default and range") { CostSlidersPage() }
+                row("How costs are worked out", icon: "info.circle", "", last: true) { CostExplainerPage() }
+            }
+        }
+        .teslaPage("Settings", black: true)
+    }
+
+    private func row<D: View>(_ title: String, icon: String, _ value: String, last: Bool = false, @ViewBuilder _ dest: @escaping () -> D) -> some View {
+        NavigationLink { dest() } label: {
+            TRow(title, icon: icon, last: last) {
+                HStack(spacing: 8) {
+                    Text(value).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(TeslaDark.dim)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct CostSourcePage: View {
+    @AppStorage(CostKeys.source) private var source = 0
+    @AppStorage(CostKeys.solarShare) private var share = 100.0
+    @AppStorage(Tariff.revKey) private var tariffRev = 0
+
+    var body: some View {
+        _ = tariffRev
+        let r = Tariff.rates()
+        return ScrollView {
+            VStack(spacing: 0) {
+                TCaption(text: "Charging source")
+                TSegment(items: ["Solar", "Night"], selected: src) { pickedSource = $0; source = $0 }.padding(.horizontal, 20).padding(.top, 4)
+                TCaption(text: "What a kWh costs")
+                TRow("Solar kWh", icon: "sun.max") { TValue(value: String(format: "%.2f", r.exportOff * 100), unit: "sen") }
+                TRow("Night grid kWh", icon: "moon", last: true) { TValue(value: String(format: "%.2f", r.importOff * 100), unit: "sen") }
+                TFootnote(text: "Worked out from your electricity settings (off-peak rates, AFA, SST, KWTBB), so change them there. Solar saves \(String(format: "%.2f", (r.importOff - r.exportOff) * 100)) sen per kWh against night charging.")
+                    .padding(.top, 10)
+                TCaption(text: "Solar share")
+                TripSliderRow(title: "Share of charging from solar", icon: "sun.max", value: $share, range: 0...100, step: 5, unit: "%", last: true)
+                TFootnote(text: "Solar is not free. Each exported kWh is netted against import at energy + capacity + network, so charging from solar gives that credit up. The share is kept for later, when solar and night cost will be blended from the real share of each charge.")
+                    .padding(.top, 10)
+            }
+        }
+        .teslaPage("Solar and night charging", black: true)
+    }
+}
+
+struct CostTeslaPage: View {
+    @AppStorage(CostKeys.eff) private var eff = 90.0
+    @AppStorage(CostKeys.tyrePrice) private var tyrePrice = 2600.0
+    @AppStorage(CostKeys.tyreKm) private var tyreKm = 50000.0
+    @AppStorage(CostKeys.alignPrice) private var alignPrice = 100.0
+    @AppStorage(CostKeys.alignKm) private var alignKm = 10000.0
+    @AppStorage(CostKeys.whDefault) private var whDefault = 140.0
+    @FocusState private var focus: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                TCaption(text: "Consumption")
+                TRow("Consumption (at the battery)", icon: "gauge.with.dots.needle.50percent") { TValueField(value: $whDefault, unit: "Wh/km", focus: $focus, key: "w") }
+                TripSliderRow(title: "Charging efficiency", icon: "powerplug", value: $eff, range: 80...100, step: 1, unit: "%", last: true)
+                TCaption(text: "Upkeep")
+                TRow("Tyres, per set", icon: "circle.dashed") { TValueField(value: $tyrePrice, unit: "RM", focus: $focus, key: "tp") }
+                TRow("Tyres last", icon: "road.lanes") { TValueField(value: $tyreKm, unit: "km", focus: $focus, key: "tk") }
+                TRow("Alignment etc.", icon: "wrench.adjustable") { TValueField(value: $alignPrice, unit: "RM", focus: $focus, key: "ap") }
+                TRow("Alignment every", icon: "road.lanes", last: true) { TValueField(value: $alignKm, unit: "km", focus: $focus, key: "ak") }
+                TFootnote(text: "Upkeep per km = tyres ÷ km + alignment ÷ km. Defaults: RM2,600 per 50,000 km and RM100 per 10,000 km, RM0.062/km. Charging efficiency turns battery Wh/km into wall kWh.")
+                    .padding(.top, 10)
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .teslaPage("Tesla Model 3", black: true)
+        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focus = nil } } }
+    }
+}
+
+struct CostMazdaPage: View {
+    @AppStorage(CostKeys.mazdaService) private var service = 0.0
+    @AppStorage(CostKeys.petrol) private var petrol = 1.99
+    @AppStorage(CostKeys.kmLDefault) private var kmLDefault = 8.0
+    @FocusState private var focus: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                TCaption(text: "Mazda CX-3")
+                TRow("Petrol price", icon: "fuelpump") { TValueField(value: $petrol, unit: "RM/L", focus: $focus, key: "p") }
+                TRow("Default consumption", icon: "gauge.with.dots.needle.50percent") { TValueField(value: $kmLDefault, unit: "km/L", focus: $focus, key: "k") }
+                TRow("Service cost", icon: "wrench.and.screwdriver", last: true) { TValueField(value: $service, unit: "RM/km", focus: $focus, key: "sv") }
+                TFootnote(text: "RM1.99/L is the BUDI95 price; unsubsidised petrol is about RM3.40/L. Service cost is added to the Mazda trip. At 0 the card says Excluded (servicing is paid for separately).")
+                    .padding(.top, 10)
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .teslaPage("Mazda CX-3", black: true)
+        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focus = nil } } }
+    }
+}
+
+struct CostSlidersPage: View {
+    @AppStorage(CostKeys.distDefault) private var distDefault = 20.0
+    @AppStorage(CostKeys.distMin) private var distMin = 1.0
+    @AppStorage(CostKeys.distMax) private var distMax = 100.0
+    @FocusState private var focus: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                TCaption(text: "Distance ruler")
+                TRow("Default", icon: "scope") { TValueField(value: $distDefault, unit: "km", focus: $focus, key: "dd") }
+                TRow("Lowest", icon: "arrow.down.to.line") { TValueField(value: $distMin, unit: "km", focus: $focus, key: "dl") }
+                TRow("Highest", icon: "arrow.up.to.line", last: true) { TValueField(value: $distMax, unit: "km", focus: $focus, key: "dh") }
+                TFootnote(text: "The ruler on the Town page starts at the default and runs from the lowest to the highest distance, one km per tick. Tesla and Mazda consumption are set on their own pages.")
+                    .padding(.top, 10)
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .teslaPage("Distance", black: true)
+        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focus = nil } } }
+    }
+}
+
+struct CostExplainerPage: View {
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                TCaption(text: "Tesla")
+                TFootnote(text: "Wall kWh per km = (Wh/km ÷ charging efficiency) ÷ 1000. Trip cost = distance × wall kWh per km × rate + distance × upkeep per km.")
+                TCaption(text: "Rates")
+                TFootnote(text: "Solar kWh = energy + capacity + network (41.83 sen at the standard rates). Night grid kWh = that + AFA + SST × (that + AFA) + KWTBB × that (49.74 sen with AFA 3.61). Both come from your electricity settings. Solar saves only about 7.91 sen per kWh against night charging, because each exported kWh is netted at energy + capacity + network and AFA, SST and KWTBB are not offset by NEM.")
+                TCaption(text: "Mazda")
+                TFootnote(text: "Trip cost = distance ÷ km per litre × petrol price. Servicing is not included.")
+                TCaption(text: "Worked example, 20 km at the defaults")
+                TFootnote(text: "Tesla on solar RM2.54 (12.7 sen/km), Tesla at night RM2.79 (13.9 sen/km), Mazda RM4.98 (24.9 sen/km).")
+            }
+        }
+        .teslaPage("How costs are worked out", black: true)
+    }
+}

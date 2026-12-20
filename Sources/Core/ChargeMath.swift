@@ -386,3 +386,31 @@ enum TripMath {
         }
     }
 }
+
+// MARK: - Trip cost (Tesla vs Mazda, build 336)
+
+/// City-trip cost of the Tesla (solar or night charging) against the wife's Mazda CX-3.
+/// Rates are RM/kWh; SST and KWTBB are fractions (0.08, 0.016).
+enum TripCostMath {
+    struct Rates {
+        var energy = 0.2443, capacity = 0.0455, network = 0.1285
+        var afa = 0.0361, sst = 0.08, kwtbb = 0.016
+        /// Solar kWh: the NEM credit given up (energy + capacity + network).
+        var solar: Double { energy + capacity + network }
+        /// Night grid kWh: AFA, SST and KWTBB are not offset by NEM.
+        var grid: Double { solar + afa + sst * (solar + afa) + kwtbb * solar }
+    }
+
+    static func wallKWhPerKm(whPerKm: Double, eff: Double) -> Double { (whPerKm / eff) / 1000 }
+
+    static func tesla(km: Double, whPerKm: Double, eff: Double, rate: Double, upkeepPerKm: Double) -> (total: Double, kWh: Double, electricity: Double, upkeep: Double) {
+        let kWh = km * wallKWhPerKm(whPerKm: whPerKm, eff: eff)
+        let e = kWh * rate, u = km * upkeepPerKm
+        return (e + u, kWh, e, u)
+    }
+
+    static func mazda(km: Double, kmPerL: Double, price: Double) -> (total: Double, litres: Double) {
+        let l = kmPerL > 0 ? km / kmPerL : 0
+        return (l * price, l)
+    }
+}
