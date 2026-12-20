@@ -3,12 +3,6 @@ import SwiftUI
 /// "Town" side of the Trip Calculator (build 337; a page of its own in 336): what a city trip costs in the Tesla against the Mazda CX-3.
 /// Maths in `TripCostMath` (Core). All assumptions live in Settings; keys use the `trip.cost.` prefix (in backups).
 enum CostKeys {
-    static let energy = "trip.cost.energySen"       // sen/kWh, off-peak energy rate
-    static let capacity = "trip.cost.capacitySen"
-    static let network = "trip.cost.networkSen"
-    static let afa = "trip.cost.afaSen"
-    static let sst = "trip.cost.sstPct"             // % of (rate + AFA)
-    static let kwtbb = "trip.cost.kwtbbPct"         // % of the rate
     static let source = "trip.cost.source"          // 0 = Solar, 1 = Night
     static let solarShare = "trip.cost.solarSharePct"
     static let eff = "trip.cost.effPct"
@@ -23,12 +17,6 @@ enum CostKeys {
 }
 
 struct TripCostBody: View {
-    @AppStorage(CostKeys.energy) private var energy = 24.43
-    @AppStorage(CostKeys.capacity) private var capacity = 4.55
-    @AppStorage(CostKeys.network) private var network = 12.85
-    @AppStorage(CostKeys.afa) private var afa = 3.61
-    @AppStorage(CostKeys.sst) private var sst = 8.0
-    @AppStorage(CostKeys.kwtbb) private var kwtbb = 1.6
     @AppStorage(CostKeys.source) private var source = 0
     @AppStorage(CostKeys.eff) private var eff = 90.0
     @AppStorage(CostKeys.tyrePrice) private var tyrePrice = 2600.0
@@ -45,6 +33,7 @@ struct TripCostBody: View {
     @AppStorage(CostKeys.distDefault) private var distDefault = 20.0
     @AppStorage(CostKeys.distMin) private var distMin = 1.0
     @AppStorage(CostKeys.distMax) private var distMax = 100.0
+    @AppStorage(Tariff.revKey) private var tariffRev = 0   // redraws when the electricity settings change
     @State private var wh = 140.0
     @State private var kmL = 8.0
     @State private var km = 20.0
@@ -52,9 +41,12 @@ struct TripCostBody: View {
 
     private static let blue = Color(red: 0.243, green: 0.416, blue: 0.882)
 
-    private var rates: TripCostMath.Rates {
-        TripCostMath.Rates(energy: energy / 100, capacity: capacity / 100, network: network / 100,
-                           afa: afa / 100, sst: sst / 100, kwtbb: kwtbb / 100)
+    /// Solar = off-peak export (energy + capacity + network); night = off-peak import (adds AFA, SST, KWTBB).
+    /// Both come from the app's own electricity settings (`Tariff`), so there is nothing to set twice.
+    private var rates: (solar: Double, grid: Double) {
+        _ = tariffRev
+        let r = Tariff.rates()
+        return (r.exportOff, r.importOff)
     }
     private var upkeepPerKm: Double { (tyreKm > 0 ? tyrePrice / tyreKm : 0) + (alignKm > 0 ? alignPrice / alignKm : 0) }
     private var rate: Double { source == 0 ? rates.solar : rates.grid }
@@ -204,8 +196,7 @@ struct TripCostSettingsPage: View {
         ScrollView {
             VStack(spacing: 0) {
                 TCaption(text: "Energy")
-                row("Electricity tariff", icon: "bolt", "rates, SST, KWTBB") { CostTariffPage() }
-                row("Solar and night charging", icon: "sun.max", "default source", last: true) { CostSourcePage() }
+                row("Solar and night charging", icon: "sun.max", "Solar kWh vs Night grid kWh", last: true) { CostSourcePage() }
                 TCaption(text: "Vehicles")
                 row("Tesla Model 3", icon: "bolt.car", "efficiency, tyres, alignment") { CostTeslaPage() }
                 row("Mazda CX-3", icon: "fuelpump", "petrol price", last: true) { CostMazdaPage() }
@@ -230,56 +221,26 @@ struct TripCostSettingsPage: View {
     }
 }
 
-struct CostTariffPage: View {
-    @AppStorage(CostKeys.energy) private var energy = 24.43
-    @AppStorage(CostKeys.capacity) private var capacity = 4.55
-    @AppStorage(CostKeys.network) private var network = 12.85
-    @AppStorage(CostKeys.afa) private var afa = 3.61
-    @AppStorage(CostKeys.sst) private var sst = 8.0
-    @AppStorage(CostKeys.kwtbb) private var kwtbb = 1.6
-    @FocusState private var focus: String?
-
-    private var rates: TripCostMath.Rates {
-        TripCostMath.Rates(energy: energy / 100, capacity: capacity / 100, network: network / 100, afa: afa / 100, sst: sst / 100, kwtbb: kwtbb / 100)
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                TCaption(text: "Rates (TNB time of use)")
-                TRow("Energy (off-peak)", icon: "bolt") { TValueField(value: $energy, unit: "sen/kWh", focus: $focus, key: "e") }
-                TRow("Capacity", icon: "gauge.with.dots.needle.33percent") { TValueField(value: $capacity, unit: "sen/kWh", focus: $focus, key: "c") }
-                TRow("Network", icon: "point.3.connected.trianglepath.dotted") { TValueField(value: $network, unit: "sen/kWh", focus: $focus, key: "n") }
-                TRow("AFA", icon: "arrow.up.arrow.down") { TValueField(value: $afa, unit: "sen/kWh", focus: $focus, key: "a") }
-                TRow("SST", icon: "percent") { TValueField(value: $sst, unit: "%", focus: $focus, key: "s") }
-                TRow("KWTBB", icon: "percent", last: true) { TValueField(value: $kwtbb, unit: "%", focus: $focus, key: "k") }
-                TFootnote(text: "AFA is set monthly by TNB. SST applies to rate + AFA, KWTBB to the rate. The energy rate is the off-peak one (24.43 sen); the peak rate is 28.52 sen, weekdays 2 pm to 10 pm.")
-                    .padding(.top, 10)
-                TCaption(text: "Worked out")
-                TRow("Solar kWh", icon: "sun.max") { TValue(value: String(format: "%.2f", rates.solar * 100), unit: "sen") }
-                TRow("Night grid kWh", icon: "moon", last: true) { TValue(value: String(format: "%.2f", rates.grid * 100), unit: "sen") }
-                TFootnote(text: "Assumes monthly import between 800 and 1,500 kWh (SST, AFA and the RM10 retail charge apply above 800 kWh; above 1,500 kWh the energy rate goes up 10 sen) and monthly export below import.")
-                    .padding(.top, 10)
-            }
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .teslaPage("Electricity tariff", black: true)
-        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focus = nil } } }
-    }
-}
-
 struct CostSourcePage: View {
     @AppStorage(CostKeys.source) private var source = 0
     @AppStorage(CostKeys.solarShare) private var share = 100.0
+    @AppStorage(Tariff.revKey) private var tariffRev = 0
 
     var body: some View {
-        ScrollView {
+        _ = tariffRev
+        let r = Tariff.rates()
+        return ScrollView {
             VStack(spacing: 0) {
                 TCaption(text: "Charging source")
                 TSegment(items: ["Solar", "Night"], selected: source) { source = $0 }.padding(.horizontal, 20).padding(.top, 4)
+                TCaption(text: "What a kWh costs")
+                TRow("Solar kWh", icon: "sun.max") { TValue(value: String(format: "%.2f", r.exportOff * 100), unit: "sen") }
+                TRow("Night grid kWh", icon: "moon", last: true) { TValue(value: String(format: "%.2f", r.importOff * 100), unit: "sen") }
+                TFootnote(text: "Worked out from your electricity settings (off-peak rates, AFA, SST, KWTBB), so change them there. Solar saves \(String(format: "%.2f", (r.importOff - r.exportOff) * 100)) sen per kWh against night charging.")
+                    .padding(.top, 10)
                 TCaption(text: "Solar share")
                 TripSliderRow(title: "Share of charging from solar", icon: "sun.max", value: $share, range: 0...100, step: 5, unit: "%", last: true)
-                TFootnote(text: "Solar is not free. Each exported kWh is netted against import at energy + capacity + network, so charging from solar gives that credit up. A solar kWh costs 41.83 sen; a night kWh costs 49.74 sen. The share is kept for later, when solar and night cost will be blended from the real share of each charge.")
+                TFootnote(text: "Solar is not free. Each exported kWh is netted against import at energy + capacity + network, so charging from solar gives that credit up. The share is kept for later, when solar and night cost will be blended from the real share of each charge.")
                     .padding(.top, 10)
             }
         }
@@ -380,7 +341,7 @@ struct CostExplainerPage: View {
                 TCaption(text: "Tesla")
                 TFootnote(text: "Wall kWh per km = (Wh/km ÷ charging efficiency) ÷ 1000. Trip cost = distance × wall kWh per km × rate + distance × upkeep per km.")
                 TCaption(text: "Rates")
-                TFootnote(text: "Solar kWh = energy + capacity + network (41.83 sen). Night grid kWh = that + AFA + SST × (that + AFA) + KWTBB × that (49.74 sen). Solar saves only 7.91 sen per kWh against night charging, because each exported kWh is netted at energy + capacity + network and AFA, SST and KWTBB are not offset by NEM.")
+                TFootnote(text: "Solar kWh = energy + capacity + network (41.83 sen at the standard rates). Night grid kWh = that + AFA + SST × (that + AFA) + KWTBB × that (49.74 sen with AFA 3.61). Both come from your electricity settings. Solar saves only about 7.91 sen per kWh against night charging, because each exported kWh is netted at energy + capacity + network and AFA, SST and KWTBB are not offset by NEM.")
                 TCaption(text: "Mazda")
                 TFootnote(text: "Trip cost = distance ÷ km per litre × petrol price. Servicing is not included.")
                 TCaption(text: "Worked example, 20 km at the defaults")
