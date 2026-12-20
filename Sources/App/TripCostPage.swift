@@ -21,7 +21,6 @@ struct TripCostBody: View {
     @ObservedObject var car: CarModel
     @ObservedObject var myHome: MyHomeModel
     @AppStorage(CostKeys.mazdaService) private var mazdaService = 0.0
-    @State private var pickedSource: Int?   // a tap on Solar / Night overrides the live label
     @AppStorage(CostKeys.source) private var source = 0
     @AppStorage(CostKeys.eff) private var eff = 90.0
     @AppStorage(CostKeys.tyrePrice) private var tyrePrice = 2600.0
@@ -68,8 +67,11 @@ struct TripCostBody: View {
         return min(1, spare / kw)
     }
     private var liveSource: Int? { solarShare.map { $0 >= 0.5 ? 0 : 1 } }
-    private var src: Int { pickedSource ?? liveSource ?? source }
-    private var rate: Double { src == 0 ? rates.solar : rates.grid }
+    /// The Tesla trip is priced at the night grid rate: that is when the stopped charge gets finished.
+    private var rate: Double { rates.grid }
+    private var solarTripTotal: Double {
+        TripCostMath.tesla(km: km, whPerKm: whDefault, eff: eff / 100, rate: rates.solar, upkeepPerKm: upkeepPerKm).total
+    }
     private var tripPct: Double { usableKWh > 0 ? km * whDefault / 1000 / usableKWh * 100 : 0 }
     private var lostPctPerHour: Double? { chargingKW.map { $0 * eff / 100 / usableKWh * 100 } }
     private var tesla: (total: Double, kWh: Double, electricity: Double, upkeep: Double) {
@@ -105,16 +107,16 @@ struct TripCostBody: View {
                 .frame(height: 54)
                 .padding(.top, 2)
 
+            Text("YOUR OPTIONS FOR THIS TRIP").font(.app(size: 11, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
+                .frame(maxWidth: .infinity, alignment: .center).padding(.top, 20)
             HStack(alignment: .top, spacing: 12) {
                 teslaBox()
                 mazdaBox()
             }
-            .padding(.horizontal, 20).padding(.top, 20)
+            .padding(.horizontal, 20).padding(.top, 8)
 
             verdictCard
-            TFootnote(text: src == 0
-                      ? "Solar is not free: each exported kWh is netted at \(sen(rates.solar, 2)), so charging from solar gives that credit up."
-                      : "Night grid kWh also pays AFA, SST and KWTBB, which NEM does not offset.")
+            TFootnote(text: "Recharge priced at the night grid rate. If the sun is out when you recharge, the Tesla trip costs \(rm(solarTripTotal)). Solar is not free: each exported kWh is netted at \(sen(rates.solar, 2)).")
                 .padding(.leading, 20).padding(.top, 6)
             TCaption(text: "Settings")
             NavigationLink { TripCostSettingsPage() } label: {
@@ -162,8 +164,8 @@ struct TripCostBody: View {
                         Spacer()
                         if let kw = chargingKW {
                             Text("Charging \(String(format: "%.1f", kw)) kW").font(.app(size: 15)).foregroundStyle(.white)
-                            Text(src == 0 ? "· solar" : "· grid").font(.app(size: 12))
-                                .foregroundStyle(src == 0 ? TeslaDark.importing : TeslaDark.rowLabel)
+                            Text(liveSource == 0 ? "· solar" : "· grid").font(.app(size: 12))
+                                .foregroundStyle(liveSource == 0 ? TeslaDark.importing : TeslaDark.rowLabel)
                         } else {
                             Text("Not charging").font(.app(size: 15)).foregroundStyle(TeslaDark.rowLabel)
                         }
@@ -212,25 +214,29 @@ struct TripCostBody: View {
     private func verdictText(back: Double, saves: String, low: Bool) -> String {
         let used = String(format: "%.1f%%", tripPct)
         if low { return "The trip uses \(used), so the Tesla would be back at only \(Int(max(0, back).rounded()))%." }
-        var t = ""
-        if let lost = lostPctPerHour {
-            t += "Stopping the charge gives up \(String(format: "%.1f%%", lost)) of charge per hour away. "
+        var t = "The trip uses \(used), so you are back at \(Int(back.rounded()))%. "
+        if let kw = chargingKW, let lost = lostPctPerHour {
+            let each = "\(String(format: "%.1f", kw)) kWh (\(String(format: "%.1f%%", lost)))"
+            if liveSource == 0 {
+                let extra = rm(kw * (rates.grid - rates.solar))
+                t += "Stopping the solar charge gives up \(each) for each hour you are out, and charging that at night costs \(extra) more (AFA, SST and KWTBB). "
+            } else {
+                t += "Stopping the charge pauses \(each) for each hour you are out; tonight's charge tops it up. "
+            }
         }
-        t += "The trip uses \(used), so you are back at \(Int(back.rounded()))%, and \(cheaperTesla ? "you save \(saves)" : "the Mazda saves \(saves)")."
+        t += cheaperTesla ? "You still save \(saves) compared with the Mazda." : "The Mazda saves \(saves)."
         return t
     }
 
-    // MARK: Cards (side by side)
+    // MARK: Option cards (side by side)
 
-    private func card<C: View>(win: Bool, strip: String?, @ViewBuilder _ content: () -> C) -> some View {
+    private func card<C: View>(win: Bool, strip: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(spacing: 0) {
-            content().padding(.horizontal, 14).padding(.top, 16).padding(.bottom, strip == nil ? 14 : 12)
-            if let strip {
-                Text(strip).font(.app(size: 12.5, weight: .medium)).foregroundStyle(TSurface.green)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                    .frame(maxWidth: .infinity).padding(.vertical, 9)
-                    .background(TSurface.green.opacity(0.14))
-            }
+            content().padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 12)
+            Text(strip.isEmpty ? " " : strip).font(.app(size: 12.5, weight: .medium)).foregroundStyle(TSurface.green)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity).padding(.vertical, 9)
+                .background(win ? TSurface.green.opacity(0.14) : .clear)
         }
         .frame(maxWidth: .infinity)
         .background(RoundedRectangle(cornerRadius: 14).fill(TeslaDark.card))
@@ -238,10 +244,19 @@ struct TripCostBody: View {
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(win ? TSurface.green : TSurface.line, lineWidth: win ? 1.5 : 0.5))
     }
 
-    private func headline(_ name: String, _ total: Double, _ color: Color) -> some View {
+    private func best() -> some View {
+        Text("BEST").font(.app(size: 12, weight: .bold)).foregroundStyle(Color(red: 0.05, green: 0.15, blue: 0.09))
+            .padding(.horizontal, 14).padding(.vertical, 3)
+            .background(Capsule().fill(TSurface.green))
+            .padding(.top, 8)
+    }
+
+    private func headline(_ name: String, _ action: String, _ total: Double, _ color: Color) -> some View {
         let top = max(tesla.total, mazda.total)
         return VStack(alignment: .leading, spacing: 3) {
             Text(name.uppercased()).font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel)
+            Text(action).font(.app(size: 13)).foregroundStyle(TeslaDark.labelGrey)
+                .lineLimit(2).frame(minHeight: 34, alignment: .topLeading)
             Text(rm(total)).font(.app(size: 32, weight: .light)).foregroundStyle(.white)
                 .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 2)
             Text(sen(total)).font(.app(size: 13)).foregroundStyle(TeslaDark.labelGrey)
@@ -264,35 +279,41 @@ struct TripCostBody: View {
         .font(.app(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
     }
 
+    private var saveStrip: String { "Saves \(rm(abs(mazda.total - tesla.total))) · \(savingPct)% less" }
+
     private func teslaBox() -> some View {
         let win = cheaperTesla
-        return card(win: win, strip: win ? "Saves \(rm(abs(mazda.total - tesla.total))) · \(savingPct)% less" : nil) {
-            VStack(alignment: .leading, spacing: 0) {
-                headline("Tesla Model 3", tesla.total, TSurface.green)
-                Rectangle().fill(TSurface.line).frame(height: 0.5).padding(.vertical, 12)
-                VStack(spacing: 7) {
-                    line("Energy", String(format: "%.2f kWh", tesla.kWh))
-                    line(src == 0 ? "Electricity (solar)" : "Electricity (night)", rm(tesla.electricity))
-                    line("Service", rm(tesla.upkeep))
+        return VStack(spacing: 0) {
+            card(win: win, strip: win ? saveStrip : "") {
+                VStack(alignment: .leading, spacing: 0) {
+                    headline("Drive the Tesla", chargingKW != nil ? "Stop charging now, finish tonight" : "Recharge tonight", tesla.total, TSurface.green)
+                    Rectangle().fill(TSurface.line).frame(height: 0.5).padding(.vertical, 12)
+                    VStack(spacing: 7) {
+                        line("Energy", String(format: "%.2f kWh", tesla.kWh))
+                        line("Night power", rm(tesla.electricity))
+                        line("Service", rm(tesla.upkeep))
+                    }
                 }
-                TSegment(items: ["Solar", "Night"], selected: src) { pickedSource = $0; source = $0 }
-                    .padding(.top, 12).padding(.horizontal, -8)
             }
+            if win { best() }
         }
     }
 
     private func mazdaBox() -> some View {
         let win = !cheaperTesla
-        return card(win: win, strip: win ? "Saves \(rm(abs(mazda.total - tesla.total))) · \(savingPct)% less" : nil) {
-            VStack(alignment: .leading, spacing: 0) {
-                headline("Mazda CX-3", mazda.total, TeslaDark.rowLabel)
-                Rectangle().fill(TSurface.line).frame(height: 0.5).padding(.vertical, 12)
-                VStack(spacing: 7) {
-                    line("Used", String(format: "%.2f L", mazdaFuel.litres))
-                    line("Petrol", rm(mazdaFuel.total))
-                    line("Service", mazdaService > 0 ? rm(mazdaServiceCost) : "Excluded")
+        return VStack(spacing: 0) {
+            card(win: win, strip: win ? saveStrip : "") {
+                VStack(alignment: .leading, spacing: 0) {
+                    headline("Drive the Mazda", chargingKW != nil ? "Tesla keeps charging" : "Tesla stays parked", mazda.total, TeslaDark.rowLabel)
+                    Rectangle().fill(TSurface.line).frame(height: 0.5).padding(.vertical, 12)
+                    VStack(spacing: 7) {
+                        line("Used", String(format: "%.2f L", mazdaFuel.litres))
+                        line("Petrol", rm(mazdaFuel.total))
+                        line("Service", mazdaService > 0 ? rm(mazdaServiceCost) : "Excluded")
+                    }
                 }
             }
+            if win { best() }
         }
     }
 }
@@ -370,7 +391,6 @@ struct TripCostSettingsPage: View {
 }
 
 struct CostSourcePage: View {
-    @AppStorage(CostKeys.source) private var source = 0
     @AppStorage(CostKeys.solarShare) private var share = 100.0
     @AppStorage(Tariff.revKey) private var tariffRev = 0
 
@@ -379,8 +399,6 @@ struct CostSourcePage: View {
         let r = Tariff.rates()
         return ScrollView {
             VStack(spacing: 0) {
-                TCaption(text: "Charging source")
-                TSegment(items: ["Solar", "Night"], selected: source) { source = $0 }.padding(.horizontal, 20).padding(.top, 4)
                 TCaption(text: "What a kWh costs")
                 TRow("Solar kWh", icon: "sun.max") { TValue(value: String(format: "%.2f", r.exportOff * 100), unit: "sen") }
                 TRow("Night grid kWh", icon: "moon", last: true) { TValue(value: String(format: "%.2f", r.importOff * 100), unit: "sen") }
