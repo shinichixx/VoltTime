@@ -464,6 +464,88 @@ struct CostSourcePage: View {
     }
 }
 
+/// Shared pieces of the vehicle settings pages (live-result card, grouped cards, rows).
+struct TCostHero: View {
+    let title: String
+    let total: Double
+    let leftLabel: String, leftValue: Double
+    let rightLabel: String, rightValue: Double
+
+    var body: some View {
+        let sum = leftValue + rightValue
+        let share = sum > 0 ? leftValue / sum : 1
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("RM" + String(format: "%.3f", total)).font(.app(size: 36, weight: .light)).foregroundStyle(.white)
+                Text("/km").font(.app(size: 15)).foregroundStyle(TeslaDark.rowLabel)
+            }
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(TSurface.selected)
+                    Capsule().fill(.white).frame(width: g.size.width * share)
+                }
+            }
+            .frame(height: 6)
+            HStack {
+                Text(leftLabel + " RM" + String(format: "%.3f", leftValue))
+                Spacer()
+                Text(rightLabel + " RM" + String(format: "%.3f", rightValue))
+            }
+            .font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
+        }
+        .padding(18)
+        .background(RoundedRectangle(cornerRadius: 18).fill(TSurface.field))
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+    }
+}
+
+struct TCostCard<C: View>: View {
+    @ViewBuilder let content: () -> C
+    var body: some View {
+        VStack(spacing: 0) { content() }
+            .background(RoundedRectangle(cornerRadius: 16).fill(TSurface.field))
+            .padding(.horizontal, 20)
+    }
+}
+
+struct TCostDivider: View {
+    var body: some View { Rectangle().fill(TSurface.line).frame(height: 0.5).padding(.leading, 54) }
+}
+
+struct TCostLine<T: View>: View {
+    let icon: String
+    let title: String
+    var subtitle: String? = nil
+    @ViewBuilder let trailing: () -> T
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.system(size: 18, weight: .light)).foregroundStyle(TSurface.icon).frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.app(size: 15)).foregroundStyle(.white).lineLimit(1)
+                if let subtitle { Text(subtitle).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            trailing().fixedSize()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+}
+
+struct TRoundButton: View {
+    let name: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: name).font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+                .frame(width: 30, height: 30).background(Circle().fill(TSurface.selected))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 struct CostTeslaPage: View {
     @AppStorage(CostKeys.eff) private var eff = 90.0
     @AppStorage(CostKeys.tyrePrice) private var tyrePrice = 2600.0
@@ -479,31 +561,31 @@ struct CostTeslaPage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                hero
+                TCostHero(title: "Upkeep cost", total: tyrePerKm + alignPerKm, leftLabel: "Tyres", leftValue: tyrePerKm, rightLabel: "Alignment", rightValue: alignPerKm)
                 TCaption(text: "Consumption")
-                card {
-                    line(icon: "gauge.with.dots.needle.50percent", title: "Consumption", subtitle: "At the battery") {
+                TCostCard {
+                    TCostLine(icon: "gauge.with.dots.needle.50percent", title: "Consumption", subtitle: "At the battery") {
                         HStack(spacing: 8) {
-                            roundButton("minus") { whDefault = max(0, whDefault - 1) }
+                            TRoundButton(name: "minus") { whDefault = max(0, whDefault - 1) }
                             TValueField(value: $whDefault, unit: "Wh/km", focus: $focus, key: "w")
-                            roundButton("plus") { whDefault += 1 }
+                            TRoundButton(name: "plus") { whDefault += 1 }
                         }
                     }
-                    divider
+                    TCostDivider()
                     TripSliderRow(title: "Charging efficiency", icon: "powerplug", value: $eff, range: 80...100, step: 1, unit: "%", last: false)
                         .padding(.horizontal, -4)
                 }
                 TCaption(text: "Tyres")
-                card {
-                    line(icon: "circle.dashed", title: "Price per set") { TValueField(value: $tyrePrice, unit: "RM", focus: $focus, key: "tp") }
-                    divider
-                    line(icon: "road.lanes", title: "Lasts") { TValueField(value: $tyreKm, unit: "km", focus: $focus, key: "tk") }
+                TCostCard {
+                    TCostLine(icon: "circle.dashed", title: "Price per set") { TValueField(value: $tyrePrice, unit: "RM", focus: $focus, key: "tp") }
+                    TCostDivider()
+                    TCostLine(icon: "road.lanes", title: "Lasts") { TValueField(value: $tyreKm, unit: "km", focus: $focus, key: "tk") }
                 }
                 TCaption(text: "Alignment")
-                card {
-                    line(icon: "wrench.adjustable", title: "Cost per visit") { TValueField(value: $alignPrice, unit: "RM", focus: $focus, key: "ap") }
-                    divider
-                    line(icon: "road.lanes", title: "Every") { TValueField(value: $alignKm, unit: "km", focus: $focus, key: "ak") }
+                TCostCard {
+                    TCostLine(icon: "wrench.adjustable", title: "Cost per visit") { TValueField(value: $alignPrice, unit: "RM", focus: $focus, key: "ap") }
+                    TCostDivider()
+                    TCostLine(icon: "road.lanes", title: "Every") { TValueField(value: $alignKm, unit: "km", focus: $focus, key: "ak") }
                 }
                 Spacer(minLength: 40)
             }
@@ -511,65 +593,6 @@ struct CostTeslaPage: View {
         .scrollDismissesKeyboard(.interactively)
         .teslaPage("Tesla Model 3", black: true)
         .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focus = nil } } }
-    }
-
-    private var hero: some View {
-        let total = tyrePerKm + alignPerKm
-        let share = total > 0 ? tyrePerKm / total : 0.5
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("Upkeep cost").font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text("RM" + String(format: "%.3f", total)).font(.app(size: 36, weight: .light)).foregroundStyle(.white)
-                Text("/km").font(.app(size: 15)).foregroundStyle(TeslaDark.rowLabel)
-            }
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(TSurface.selected)
-                    Capsule().fill(.white).frame(width: g.size.width * share)
-                }
-            }
-            .frame(height: 6)
-            HStack {
-                Text("Tyres RM" + String(format: "%.3f", tyrePerKm))
-                Spacer()
-                Text("Alignment RM" + String(format: "%.3f", alignPerKm))
-            }
-            .font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel)
-        }
-        .padding(18)
-        .background(RoundedRectangle(cornerRadius: 18).fill(TSurface.field))
-        .padding(.horizontal, 20)
-        .padding(.top, 14)
-    }
-
-    private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
-        VStack(spacing: 0) { content() }
-            .background(RoundedRectangle(cornerRadius: 16).fill(TSurface.field))
-            .padding(.horizontal, 20)
-    }
-
-    private var divider: some View { Rectangle().fill(TSurface.line).frame(height: 0.5).padding(.leading, 54) }
-
-    private func line<T: View>(icon: String, title: String, subtitle: String? = nil, @ViewBuilder trailing: () -> T) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon).font(.system(size: 18, weight: .light)).foregroundStyle(TSurface.icon).frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.app(size: 15)).foregroundStyle(.white).lineLimit(1)
-                if let subtitle { Text(subtitle).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            trailing().fixedSize()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-    }
-
-    private func roundButton(_ name: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: name).font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
-                .frame(width: 30, height: 30).background(Circle().fill(TSurface.selected))
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -579,15 +602,29 @@ struct CostMazdaPage: View {
     @AppStorage(CostKeys.kmLDefault) private var kmLDefault = 8.0
     @FocusState private var focus: String?
 
+    private var fuelPerKm: Double { kmLDefault > 0 ? petrol / kmLDefault : 0 }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                TCaption(text: "Mazda CX-3")
-                TRow("Petrol price", icon: "fuelpump") { TValueField(value: $petrol, unit: "RM/L", focus: $focus, key: "p") }
-                TRow("Default consumption", icon: "gauge.with.dots.needle.50percent") { TValueField(value: $kmLDefault, unit: "km/L", focus: $focus, key: "k") }
-                TRow("Service cost", icon: "wrench.and.screwdriver", last: true) { TValueField(value: $service, unit: "RM/km", focus: $focus, key: "sv") }
-                TFootnote(text: "RM1.99/L is the BUDI95 price; unsubsidised petrol is about RM3.40/L. Service cost is added to the Mazda trip. At 0 the card says Excluded (servicing is paid for separately).")
-                    .padding(.top, 10)
+                TCostHero(title: "Running cost", total: fuelPerKm + service, leftLabel: "Petrol", leftValue: fuelPerKm, rightLabel: "Service", rightValue: service)
+                TCaption(text: "Fuel")
+                TCostCard {
+                    TCostLine(icon: "fuelpump", title: "Petrol price") { TValueField(value: $petrol, unit: "RM/L", focus: $focus, key: "p") }
+                    TCostDivider()
+                    TCostLine(icon: "gauge.with.dots.needle.50percent", title: "Consumption", subtitle: "Default") {
+                        HStack(spacing: 8) {
+                            TRoundButton(name: "minus") { kmLDefault = max(0, kmLDefault - 0.5) }
+                            TValueField(value: $kmLDefault, unit: "km/L", focus: $focus, key: "k")
+                            TRoundButton(name: "plus") { kmLDefault += 0.5 }
+                        }
+                    }
+                }
+                TCaption(text: "Service")
+                TCostCard {
+                    TCostLine(icon: "wrench.and.screwdriver", title: "Service cost", subtitle: service == 0 ? "Excluded from trips" : nil) { TValueField(value: $service, unit: "RM/km", focus: $focus, key: "sv") }
+                }
+                Spacer(minLength: 40)
             }
         }
         .scrollDismissesKeyboard(.interactively)
