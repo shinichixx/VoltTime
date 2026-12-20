@@ -402,12 +402,8 @@ struct CarView2: View {
         return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 0) {
-                    if limitArmed {
-                        Text("Slide to set the limit").font(.app(size: 13, weight: .semibold)).foregroundStyle(K.boxText)
-                    } else {
-                        Text("Charge limit: \(Int(limit))%").font(.app(size: 13, weight: .semibold)).foregroundStyle(K.boxText)
-                        Text("  ·  " + boxState).font(.app(size: 13, weight: .medium)).foregroundStyle(K.boxGrey).lineLimit(1)
-                    }
+                    Text("Charge limit: \(Int(limit))%").font(.app(size: 13, weight: .semibold)).foregroundStyle(K.boxText)
+                    Text("  ·  " + boxState).font(.app(size: 13, weight: .medium)).foregroundStyle(K.boxGrey).lineLimit(1)
                 }
                 .frame(height: 16)
                 if c.charging {   // like the Tesla app: kW / amps / volts only while charging
@@ -419,18 +415,18 @@ struct CarView2: View {
                     let w = g.size.width
                     ZStack(alignment: .leading) {
                         Capsule().fill(K.track).frame(height: 4.4)
+                        // Grey tick lines at 50, 55 ... 95 % fade in once the hold is armed (like the Tesla app).
+                        ForEach(Array(stride(from: 50, through: 95, by: 5)), id: \.self) { p in
+                            Rectangle().fill(Color(white: 0.45)).frame(width: 1, height: 16)
+                                .offset(x: w * CGFloat(p) / 100 - 0.5)
+                                .opacity(limitArmed ? 1 : 0)
+                        }
+                        .animation(.easeInOut(duration: 0.25), value: limitArmed)
                         Capsule().fill(c.charging ? K.sliderGreen : (c.soc ?? 0) < 20 ? CarColors.amber : K.sliderGreen)
                             .frame(width: max(4, w * (c.soc ?? 0) / 100), height: 4.4)
                         Circle().fill(K.boxText).frame(width: limitArmed ? 19 : 15, height: limitArmed ? 19 : 15)
                             .overlay(Circle().stroke(.white, lineWidth: 1.5).padding(-3).opacity(limitArmed ? 1 : 0))
                             .offset(x: w * limit / 100 - (limitArmed ? 9.5 : 7.5))
-                        if limitArmed {
-                            Text("\(Int(limit))%").font(.app(size: 12, weight: .semibold)).foregroundStyle(.white)
-                                .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(Capsule().fill(Color(white: 0.3)))
-                                .fixedSize()
-                                .offset(x: w * limit / 100 - 20, y: -24)
-                        }
                     }
                     .frame(height: 30)
                     .contentShape(Rectangle())
@@ -442,7 +438,13 @@ struct CarView2: View {
                                 limitArmed = true
                                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                             }
-                            if let drag { sliderLimit = min(max((drag.location.x / w * 100).rounded(), 50), 100) }
+                            if let drag {
+                                let v = min(max((drag.location.x / w * 100).rounded(), 50), 100)
+                                if v != sliderLimit {
+                                    if sliderLimit != nil { UISelectionFeedbackGenerator().selectionChanged() }   // light tick per 1 %
+                                    sliderLimit = v
+                                }
+                            }
                         }
                         .onEnded { _ in
                             if let s = sliderLimit { model.setLimit(s) }
