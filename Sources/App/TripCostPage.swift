@@ -119,10 +119,10 @@ struct TripCostBody: View {
                     .contentTransition(.numericText())
                 Text("km").font(.app(size: 20)).foregroundStyle(TeslaDark.rowLabel)
             }
-            if let r = townRoute, abs(km - r.km.rounded()) < 0.5 {
-                Text("Home › " + r.chain).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).lineLimit(1)
-                    .padding(.horizontal, 24).padding(.top, 2)
-            }
+            // Always reserve this line so the ruler never shifts when a route is picked (build 344).
+            Text(townRoute.flatMap { abs(km - $0.km.rounded()) < 0.5 ? "Home › " + $0.chain : nil } ?? " ")
+                .font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).lineLimit(1)
+                .padding(.horizontal, 24).padding(.top, 2)
             DistanceRuler(km: $km, lo: Int(distMin), hi: max(Int(distMin) + 1, Int(distMax), Int((townRoute?.km ?? 0).rounded(.up))))
                 .frame(height: 54)
                 .padding(.top, 2)
