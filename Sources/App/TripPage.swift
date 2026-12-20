@@ -57,6 +57,7 @@ enum TripKeys {
 
 struct TripPage: View {
     @ObservedObject var car: CarModel
+    @ObservedObject var myHome: MyHomeModel
     @ObservedObject private var recents = RecentPlaces.shared
     @AppStorage("trip.view") private var tripView = 1             // 0 = Town (Tesla vs Mazda sliders), 1 = Travel (route), build 337
     @AppStorage(TripKeys.planMode) private var planMode = 0       // 0 = My driving, 1 = Petrol match
@@ -198,7 +199,7 @@ struct TripPage: View {
                 .padding(.bottom, 4)
 
             if tripView == 0 {
-                TripCostBody()
+                TripCostBody(car: car, myHome: myHome)
             } else {
             ScrollView {
                 VStack(spacing: 0) {
