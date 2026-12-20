@@ -137,7 +137,7 @@ private struct AFAMonthRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(AFAMonthRow.name(month)).font(.app(size: 12.7, weight: .medium)).foregroundStyle(.white)
                 Text("Threshold \(Int(Tariff.threshold(month))) kWh"
-                     + (saved == nil ? " · AFA using \(String(format: "%.2f", Tariff.afa(month)))" : ""))
+                     + (saved == nil ? " · AFA using \(String(format: "%.2f", Tariff.afa(month)))" : AFAFeed.isAuto(month) ? " · AFA from Suruhanjaya Tenaga" : ""))
                     .font(.app(size: 10.3, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
             }
             Spacer()

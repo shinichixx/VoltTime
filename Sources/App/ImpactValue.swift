@@ -80,6 +80,8 @@ enum Tariff {
         var a = book.afa
         a[month(day)] = sen
         UserDefaults.standard.set(a, forKey: afaKey)
+        var auto = UserDefaults.standard.dictionary(forKey: AFAFeed.autoKey) as? [String: Bool] ?? [:]
+        if auto.removeValue(forKey: month(day)) != nil { UserDefaults.standard.set(auto, forKey: AFAFeed.autoKey) }   // typed by hand: the feed leaves it alone
         reload()
     }
 
