@@ -50,19 +50,22 @@ struct TripRouteData: Codable, Equatable {
         return out
     }
 
-    private static var url: URL {
+    /// Travel keeps "trip-route.json"; Town (build 343) has its own "town-route.json". Neither is in backups.
+    static let townFile = "town-route.json"
+
+    private static func url(_ file: String) -> URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("trip-route.json")
+        return dir.appendingPathComponent(file)
     }
 
-    static func load() -> TripRouteData? {
-        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(TripRouteData.self, from: $0) }
+    static func load(file: String = "trip-route.json") -> TripRouteData? {
+        (try? Data(contentsOf: url(file))).flatMap { try? JSONDecoder().decode(TripRouteData.self, from: $0) }
     }
 
-    static func clear() { try? FileManager.default.removeItem(at: url) }
+    static func clear(file: String = "trip-route.json") { try? FileManager.default.removeItem(at: url(file)) }
 
-    func save() {
-        if let d = try? JSONEncoder().encode(self) { try? d.write(to: Self.url, options: .atomic) }
+    func save(file: String = "trip-route.json") {
+        if let d = try? JSONEncoder().encode(self) { try? d.write(to: Self.url(file), options: .atomic) }
     }
 }

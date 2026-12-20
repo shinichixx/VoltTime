@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreLocation
 
 /// "Town" side of the Trip Calculator (build 337; a page of its own in 336): what a city trip costs in the Tesla against the Mazda CX-3.
 /// Maths in `TripCostMath` (Core). All assumptions live in Settings; keys use the `trip.cost.` prefix (in backups).
@@ -35,6 +36,9 @@ struct TripCostBody: View {
     @AppStorage(CostKeys.distMax) private var distMax = 100.0
     @AppStorage(Tariff.revKey) private var tariffRev = 0   // redraws when the electricity settings change
     @State private var km = 20.0
+    @State private var showMap = false
+    @State private var showPriceInfo = false
+    @State private var townRoute: TripRouteData? = TripRouteData.load(file: TripRouteData.townFile)
     @State private var seeded = false
 
     private static let blue = Color(red: 0.243, green: 0.416, blue: 0.882)
@@ -97,18 +101,37 @@ struct TripCostBody: View {
         VStack(spacing: 0) {
             statusCard
             // Distance: big number over a ruler you drag sideways (build 337, design C).
-            Text("PLANNED DISTANCE").font(.app(size: 12, weight: .medium)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 4)
+            HStack(spacing: 10) {
+                Text("PLANNED DISTANCE").font(.app(size: 12, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
+                Button { showMap = true } label: {
+                    Text("MAP").font(.app(size: 12, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .background(Capsule().fill(Self.blue))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.top, 4)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text("\(Int(km))").font(.app(size: 56, weight: .ultraLight)).foregroundStyle(.white)
                     .contentTransition(.numericText())
                 Text("km").font(.app(size: 20)).foregroundStyle(TeslaDark.rowLabel)
             }
-            DistanceRuler(km: $km, lo: Int(distMin), hi: max(Int(distMin) + 1, Int(distMax)))
+            if let r = townRoute, abs(km - r.km.rounded()) < 0.5 {
+                Text("Home › " + r.chain).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel).lineLimit(1)
+                    .padding(.horizontal, 24).padding(.top, 2)
+            }
+            DistanceRuler(km: $km, lo: Int(distMin), hi: max(Int(distMin) + 1, Int(distMax), Int((townRoute?.km ?? 0).rounded(.up))))
                 .frame(height: 54)
                 .padding(.top, 2)
 
-            Text("YOUR OPTIONS FOR THIS TRIP").font(.app(size: 11, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
-                .frame(maxWidth: .infinity, alignment: .center).padding(.top, 20)
+            HStack(spacing: 6) {
+                Text("YOUR OPTIONS FOR THIS TRIP").font(.app(size: 11, weight: .medium)).foregroundStyle(TeslaDark.rowLabel)
+                Button { showPriceInfo = true } label: {
+                    Image(systemName: "info.circle").font(.system(size: 13)).foregroundStyle(TeslaDark.rowLabel)
+                }
+                .buttonStyle(.plain)
+            }
+            .frame(maxWidth: .infinity, alignment: .center).padding(.top, 20)
             HStack(alignment: .top, spacing: 12) {
                 teslaBox()
                 mazdaBox()
@@ -116,8 +139,6 @@ struct TripCostBody: View {
             .padding(.horizontal, 20).padding(.top, 8)
 
             verdictCard
-            TFootnote(text: "Recharge priced at the night grid rate. If the sun is out when you recharge, the Tesla trip costs \(rm(solarTripTotal)). Solar is not free: each exported kWh is netted at \(sen(rates.solar, 2)).")
-                .padding(.leading, 20).padding(.top, 6)
             TCaption(text: "Settings")
             NavigationLink { TripCostSettingsPage() } label: {
                 TRow("Settings", icon: "slider.horizontal.3", last: true) {
@@ -140,8 +161,28 @@ struct TripCostBody: View {
         }
     )
     .ignoresSafeArea(.container, edges: .bottom)
-    .onAppear { if !seeded { seeded = true; km = clamp(distDefault, distMin, distMax) } }
+    .onAppear {
+        if !seeded {
+            seeded = true
+            km = townRoute.map { $0.km.rounded() } ?? clamp(distDefault, distMin, distMax)
+        }
+    }
+    .infoSheet($showPriceInfo, title: "How the Tesla trip is priced",
+               text: "Recharge priced at the night grid rate, because that is when the stopped charge gets finished. If the sun is out when you recharge, the Tesla trip costs \(rm(solarTripTotal)).\n\nSolar is not free: each exported kWh is netted at \(sen(rates.solar, 2)), so charging from solar gives that credit up.")
+    .sheet(isPresented: $showMap) {
+        TripMapSheet(start: startPoint, initial: townRoute) { data in
+            data.save(file: TripRouteData.townFile)
+            townRoute = data
+            km = max(1, data.km.rounded())
+        }
+    }
     .onChange(of: distDefault) { _, _ in km = clamp(distDefault, distMin, distMax) }
+    }
+
+    private var startPoint: CLLocationCoordinate2D? {
+        if let z = car.homeZone { return CLLocationCoordinate2D(latitude: z.lat, longitude: z.lon) }
+        if let la = car.car.lat, let lo = car.car.lon { return CLLocationCoordinate2D(latitude: la, longitude: lo) }
+        return nil
     }
 
     private func sen(_ rate: Double, _ d: Int) -> String { String(format: "%.\(d)f sen/kWh", rate * 100) }
@@ -215,16 +256,22 @@ struct TripCostBody: View {
         let used = String(format: "%.1f%%", tripPct)
         if low { return "The trip uses \(used), so the Tesla would be back at only \(Int(max(0, back).rounded()))%." }
         var t = "The trip uses \(used), so you are back at \(Int(back.rounded()))%. "
+        var extraCost = false
         if let kw = chargingKW, let lost = lostPctPerHour {
             let each = "\(String(format: "%.1f", kw)) kWh (\(String(format: "%.1f%%", lost)))"
             if liveSource == 0 {
                 let extra = rm(kw * (rates.grid - rates.solar))
-                t += "Stopping the solar charge gives up \(each) for each hour you are out, and charging that at night costs \(extra) more (AFA, SST and KWTBB). "
+                t += "Stopping the solar charge gives up \(each), and charging that at night costs \(extra) more (AFA, SST and KWTBB) for each hour you are out. "
+                extraCost = true
             } else {
                 t += "Stopping the charge pauses \(each) for each hour you are out; tonight's charge tops it up. "
             }
         }
-        t += cheaperTesla ? "You still save \(saves) compared with the Mazda." : "The Mazda saves \(saves)."
+        if cheaperTesla {
+            t += "You \(extraCost ? "still " : "")save \(savingPct)% (\(saves)) compared with the Mazda for your planned trip."
+        } else {
+            t += "The Mazda saves \(savingPct)% (\(saves)) for your planned trip."
+        }
         return t
     }
 
