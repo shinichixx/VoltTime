@@ -141,3 +141,12 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - The cost is now one big "RM145" (Tesla total) with a green/orange "RMx cheaper/more than petrol" pill, petrol RM and litres below, and a thin Home/Public split bar with legend (`costBars`). The two-bar chart was removed. Petrol match mode keeps its hero above and shows no saving pill.
 - Why: Ridhuan wanted the destination button and the final cost more obvious, in a Tesla style (ideas from ABRP/Google Maps). Mockup: mockups/trip_calculator_redesign_options.png (A). Untested on device.
 - 335: fix for 334: the scroll content now starts 24 pt lower, so the destination card / "Where to?" button is not shaded by the top fade when the page is at rest. Any new top card on this page needs the same offset.
+
+## Build 336: Trip cost page (5th page, thread "Add Trip cost page (Tesla vs Mazda)")
+- New `TripCostPage.swift` (pager id 4, 5 dots): compares a city trip in the Tesla Model 3 with the wife's Mazda CX-3. Maths in `TripCostMath` (Core/ChargeMath.swift, checked in SelfCheck against the 20 km example: RM2.54 solar, RM2.79 night, RM4.98 Mazda).
+- Formulas: wall kWh/km = Wh/km / 0.90 / 1000; solar kWh = energy+capacity+network = 41.83 sen; night grid kWh = solar + AFA + SST x (solar+AFA) + KWTBB x solar = 49.74 sen; upkeep RM0.062/km (tyres RM2,600/50,000 km + alignment RM100/10,000 km); Mazda = km / km-per-L x RM1.99 (BUDI95). Servicing excluded.
+- Why solar is not free: exported kWh are netted against import at energy+capacity+network, so charging from solar gives that credit up.
+- Settings (gear icon, groups open sub-pages): Energy (tariff, solar/night), Vehicles (Tesla, Mazda), Calculator (slider defaults/ranges, explainer). Keys use `trip.cost.` (inside the `trip.` backup prefix, so backed up; nothing private).
+- Assumptions that change (editable): AFA, petrol price (unsubsidised about RM3.40/L), off-peak energy rate (peak 28.52 sen weekdays 2-10 pm), import band 800-1,500 kWh, export below import.
+- Later: use real Wh/km from Tessie or Home Assistant; blend solar and night by the real solar share (`trip.cost.solarSharePct` is stored, not used yet). Untested on device; CI is the only compiler.
+

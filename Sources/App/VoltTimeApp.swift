@@ -43,7 +43,7 @@ struct ContentView: View {
             Spacer()
             // 16.5 pt centre to centre, like the iOS page dots (7.5 dot + 2×4 tap padding + 1).
             HStack(spacing: 1) {
-                ForEach(0..<4, id: \.self) { i in
+                ForEach(0..<5, id: \.self) { i in
                     Circle()
                         .fill(page == i ? Color.white : Color(white: 0.6))
                         .frame(width: 7.5, height: 7.5)
@@ -128,6 +128,9 @@ struct ContentView: View {
                         TripPage(car: car)
                             .pagerPage(top: top)
                             .id(3)
+                        TripCostPage()
+                            .pagerPage(top: top)
+                            .id(4)
                     }
                     .scrollTargetLayout()
                     .scrollBounceBehavior(.always)   // the pages' own scroll views keep the app-wide spring

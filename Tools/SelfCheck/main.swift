@@ -119,5 +119,13 @@ check("plan no stop", "\(TripMath.plan(distanceKm: 200, whPerKm: 214, usableKWh:
 var trip80 = tripIn; trip80.startSoc = 0.8
 check("trip leave 80% home cost", String(format: "%.2f", TripMath.calculate(trip80)?.homeCost ?? -1), "28.34")
 
+// Trip cost: 20 km, 140 Wh/km, 90% eff, 8 km/L, RM1.99/L, upkeep RM0.062/km
+let tcr = TripCostMath.Rates()
+check("trip cost solar rate", String(format: "%.4f", tcr.solar), "0.4183")
+check("trip cost grid rate", String(format: "%.4f", tcr.grid), "0.4974")
+check("trip cost tesla solar", String(format: "%.2f", TripCostMath.tesla(km: 20, whPerKm: 140, eff: 0.9, rate: tcr.solar, upkeepPerKm: 0.062).total), "2.54")
+check("trip cost tesla night", String(format: "%.2f", TripCostMath.tesla(km: 20, whPerKm: 140, eff: 0.9, rate: tcr.grid, upkeepPerKm: 0.062).total), "2.79")
+check("trip cost mazda", String(format: "%.2f", TripCostMath.mazda(km: 20, kmPerL: 8, price: 1.99).total), "4.98")
+
 if failures > 0 { print("\(failures) check(s) failed"); exit(1) }
 print("All checks passed")
