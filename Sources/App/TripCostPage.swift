@@ -315,8 +315,9 @@ struct DistanceRuler: View {
                     }
                 }
                 .scrollTargetLayout()
-                .padding(.horizontal, (g.size.width - step) / 2)
             }
+            // Margins (not padding) so the snap point is the centre line: padding left the ticks snapping to the left edge (build 339).
+            .contentMargins(.horizontal, max(0, (g.size.width - step) / 2), for: .scrollContent)
             .scrollPosition(id: $id, anchor: .center)
             .scrollTargetBehavior(.viewAligned)
             .overlay {
