@@ -334,17 +334,20 @@ struct TripCostBody: View {
     private func teslaBox() -> some View {
         let win = cheaperTesla
         return VStack(spacing: 0) {
-            card(win: win, strip: win ? saveStrip : "") {
-                VStack(alignment: .leading, spacing: 0) {
-                    headline("Drive the Tesla", chargingKW != nil ? "Stop charging now, finish tonight" : "Recharge tonight", tesla.total, TSurface.green)
-                    Rectangle().fill(TSurface.line).frame(height: 0.5).padding(.vertical, 12)
-                    VStack(spacing: 7) {
-                        line("Energy", String(format: "%.2f kWh", tesla.kWh))
-                        line("Night power", rm(tesla.electricity))
-                        line("Service", rm(tesla.upkeep))
+            NavigationLink { CostTeslaPage() } label: {
+                card(win: win, strip: win ? saveStrip : "") {
+                    VStack(alignment: .leading, spacing: 0) {
+                        headline("Drive the Tesla", chargingKW != nil ? "Stop charging now, finish tonight" : "Recharge tonight", tesla.total, TSurface.green)
+                        Rectangle().fill(TSurface.line).frame(height: 0.5).padding(.vertical, 12)
+                        VStack(spacing: 7) {
+                            line("Energy", String(format: "%.2f kWh", tesla.kWh))
+                            line("Night power", rm(tesla.electricity))
+                            line("Service", rm(tesla.upkeep))
+                        }
                     }
                 }
             }
+            .buttonStyle(.plain)
             if win { best() }
         }
     }
@@ -352,17 +355,20 @@ struct TripCostBody: View {
     private func mazdaBox() -> some View {
         let win = !cheaperTesla
         return VStack(spacing: 0) {
-            card(win: win, strip: win ? saveStrip : "") {
-                VStack(alignment: .leading, spacing: 0) {
-                    headline("Drive the Mazda", chargingKW != nil ? "Tesla keeps charging" : "Tesla stays parked", mazda.total, TeslaDark.rowLabel)
-                    Rectangle().fill(TSurface.line).frame(height: 0.5).padding(.vertical, 12)
-                    VStack(spacing: 7) {
-                        line("Used", String(format: "%.2f L", mazdaFuel.litres))
-                        line("Petrol", rm(mazdaFuel.total))
-                        line("Service", mazdaService > 0 ? rm(mazdaServiceCost) : "Excluded")
+            NavigationLink { CostMazdaPage() } label: {
+                card(win: win, strip: win ? saveStrip : "") {
+                    VStack(alignment: .leading, spacing: 0) {
+                        headline("Drive the Mazda", chargingKW != nil ? "Tesla keeps charging" : "Tesla stays parked", mazda.total, TeslaDark.rowLabel)
+                        Rectangle().fill(TSurface.line).frame(height: 0.5).padding(.vertical, 12)
+                        VStack(spacing: 7) {
+                            line("Used", String(format: "%.2f L", mazdaFuel.litres))
+                            line("Petrol", rm(mazdaFuel.total))
+                            line("Service", mazdaService > 0 ? rm(mazdaServiceCost) : "Excluded")
+                        }
                     }
                 }
             }
+            .buttonStyle(.plain)
             if win { best() }
         }
     }
