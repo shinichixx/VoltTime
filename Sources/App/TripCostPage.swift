@@ -11,8 +11,8 @@ enum CostKeys {
     static let alignPrice = "trip.cost.alignPrice"  // RM
     static let alignKm = "trip.cost.alignKm"
     static let petrol = "trip.cost.petrolPrice"     // RM/L
-    static let whDefault = "trip.cost.whDefault", whMin = "trip.cost.whMin", whMax = "trip.cost.whMax"
-    static let kmLDefault = "trip.cost.kmLDefault", kmLMin = "trip.cost.kmLMin", kmLMax = "trip.cost.kmLMax"
+    static let whDefault = "trip.cost.whDefault"
+    static let kmLDefault = "trip.cost.kmLDefault"
     static let distDefault = "trip.cost.distDefault", distMin = "trip.cost.distMin", distMax = "trip.cost.distMax"
 }
 
@@ -25,17 +25,11 @@ struct TripCostBody: View {
     @AppStorage(CostKeys.alignKm) private var alignKm = 10000.0
     @AppStorage(CostKeys.petrol) private var petrol = 1.99
     @AppStorage(CostKeys.whDefault) private var whDefault = 140.0
-    @AppStorage(CostKeys.whMin) private var whMin = 100.0
-    @AppStorage(CostKeys.whMax) private var whMax = 250.0
     @AppStorage(CostKeys.kmLDefault) private var kmLDefault = 8.0
-    @AppStorage(CostKeys.kmLMin) private var kmLMin = 4.0
-    @AppStorage(CostKeys.kmLMax) private var kmLMax = 16.0
     @AppStorage(CostKeys.distDefault) private var distDefault = 20.0
     @AppStorage(CostKeys.distMin) private var distMin = 1.0
     @AppStorage(CostKeys.distMax) private var distMax = 100.0
     @AppStorage(Tariff.revKey) private var tariffRev = 0   // redraws when the electricity settings change
-    @State private var wh = 140.0
-    @State private var kmL = 8.0
     @State private var km = 20.0
     @State private var seeded = false
 
@@ -51,40 +45,55 @@ struct TripCostBody: View {
     private var upkeepPerKm: Double { (tyreKm > 0 ? tyrePrice / tyreKm : 0) + (alignKm > 0 ? alignPrice / alignKm : 0) }
     private var rate: Double { source == 0 ? rates.solar : rates.grid }
     private var tesla: (total: Double, kWh: Double, electricity: Double, upkeep: Double) {
-        TripCostMath.tesla(km: km, whPerKm: wh, eff: eff / 100, rate: rate, upkeepPerKm: upkeepPerKm)
+        TripCostMath.tesla(km: km, whPerKm: whDefault, eff: eff / 100, rate: rate, upkeepPerKm: upkeepPerKm)
     }
-    private var mazda: (total: Double, litres: Double) { TripCostMath.mazda(km: km, kmPerL: kmL, price: petrol) }
+    private var mazda: (total: Double, litres: Double) { TripCostMath.mazda(km: km, kmPerL: kmLDefault, price: petrol) }
 
     private func clamp(_ v: Double, _ lo: Double, _ hi: Double) -> Double { min(max(v, lo), max(lo, hi)) }
     private func rm(_ v: Double) -> String { "RM" + v.formatted(.number.locale(Num.en).precision(.fractionLength(2))) }
     private func sen(_ total: Double) -> String { km > 0 ? String(format: "%.1f sen/km", total / km * 100) : "–" }
 
+    private var cheaperTesla: Bool { tesla.total <= mazda.total }
+    /// Saving as a share of the dearer trip ("49% less").
+    private var savingPct: Int {
+        let dear = max(tesla.total, mazda.total)
+        return dear > 0 ? Int((abs(mazda.total - tesla.total) / dear * 100).rounded()) : 0
+    }
+
     var body: some View {
     ScrollView {
         VStack(spacing: 0) {
-            TripCostSlider(title: "Tesla consumption", icon: "bolt.car", value: $wh, range: whMin...max(whMin + 1, whMax), step: 1, unit: "Wh/km")
-            TripCostSlider(title: "Mazda consumption", icon: "fuelpump", value: $kmL, range: kmLMin...max(kmLMin + 1, kmLMax), step: 0.5, unit: "km/L")
-            TripCostSlider(title: "Distance", icon: "road.lanes", value: $km, range: distMin...max(distMin + 1, distMax), step: 1, unit: "km", last: true)
-            TFootnote(text: "Tesla consumption is measured at the battery.").padding(.top, 6)
+            // Distance: big number over a ruler you drag sideways (build 337, design C).
+            Text("DISTANCE").font(.app(size: 12, weight: .medium)).foregroundStyle(TeslaDark.rowLabel).padding(.top, 4)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("\(Int(km))").font(.app(size: 56, weight: .ultraLight)).foregroundStyle(.white)
+                    .contentTransition(.numericText())
+                Text("km").font(.app(size: 20)).foregroundStyle(TeslaDark.rowLabel)
+            }
+            DistanceRuler(km: $km, lo: Int(distMin), hi: max(Int(distMin) + 1, Int(distMax)))
+                .frame(height: 54)
+                .padding(.top, 2)
 
-            let cheaperTesla = tesla.total <= mazda.total
-            let saving = abs(mazda.total - tesla.total)
-            teslaBox(win: cheaperTesla, saving: saving)
-            mazdaBox(win: !cheaperTesla, saving: saving)
+            HStack(alignment: .top, spacing: 12) {
+                teslaBox()
+                mazdaBox()
+            }
+            .padding(.horizontal, 20).padding(.top, 20)
+
             TFootnote(text: source == 0
                       ? "Solar is not free: each exported kWh is netted at \(sen(rates.solar, 2)), so charging from solar gives that credit up."
                       : "Night grid kWh also pays AFA, SST and KWTBB, which NEM does not offset.")
-                .padding(.top, 14)
-                TCaption(text: "Settings")
-                NavigationLink { TripCostSettingsPage() } label: {
-                    TRow("Settings", icon: "slider.horizontal.3", last: true) {
-                        HStack(spacing: 8) {
-                            Text("tariff, vehicles, sliders").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
-                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(TeslaDark.dim)
-                        }
+                .padding(.leading, 20).padding(.top, 6)
+            TCaption(text: "Settings")
+            NavigationLink { TripCostSettingsPage() } label: {
+                TRow("Settings", icon: "slider.horizontal.3", last: true) {
+                    HStack(spacing: 8) {
+                        Text("vehicles, solar and night").font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(TeslaDark.dim)
                     }
                 }
-                .buttonStyle(.plain)
+            }
+            .buttonStyle(.plain)
         }
         .padding(.top, 24)   // starts below the 28 pt top fade, so the first row is not shaded at rest
         .padding(.bottom, 90)
@@ -97,76 +106,82 @@ struct TripCostBody: View {
         }
     )
     .ignoresSafeArea(.container, edges: .bottom)
-
-        .onAppear { if !seeded { seeded = true; reseed() } }
-        .onChange(of: whDefault) { _, _ in reseed() }
-        .onChange(of: kmLDefault) { _, _ in reseed() }
-        .onChange(of: distDefault) { _, _ in reseed() }
+    .onAppear { if !seeded { seeded = true; km = clamp(distDefault, distMin, distMax) } }
+    .onChange(of: distDefault) { _, _ in km = clamp(distDefault, distMin, distMax) }
     }
 
-    private func reseed() {
-        wh = clamp(whDefault, whMin, whMax); kmL = clamp(kmLDefault, kmLMin, kmLMax); km = clamp(distDefault, distMin, distMax)
-    }
     private func sen(_ rate: Double, _ d: Int) -> String { String(format: "%.\(d)f sen/kWh", rate * 100) }
 
-    // MARK: Boxes
+    // MARK: Cards (side by side)
 
-    private func box<C: View>(win: Bool, strip: String?, @ViewBuilder _ content: () -> C) -> some View {
+    private func card<C: View>(win: Bool, strip: String?, @ViewBuilder _ content: () -> C) -> some View {
         VStack(spacing: 0) {
-            content().padding(16)
+            content().padding(.horizontal, 14).padding(.top, 16).padding(.bottom, strip == nil ? 14 : 12)
             if let strip {
-                Text(strip).font(.app(size: 13, weight: .medium)).foregroundStyle(TSurface.green)
+                Text(strip).font(.app(size: 12.5, weight: .medium)).foregroundStyle(TSurface.green)
+                    .lineLimit(1).minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity).padding(.vertical, 9)
                     .background(TSurface.green.opacity(0.14))
             }
         }
+        .frame(maxWidth: .infinity)
         .background(RoundedRectangle(cornerRadius: 14).fill(TeslaDark.card))
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(win ? TSurface.green : TSurface.line, lineWidth: win ? 1.5 : 0.5))
-        .padding(.horizontal, 20).padding(.top, 18)
     }
 
-    private func headline(_ name: String, _ total: Double) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(name).font(.app(size: 13)).foregroundStyle(TeslaDark.rowLabel)
-            HStack(alignment: .firstTextBaseline) {
-                Text(rm(total)).font(.app(size: 34, weight: .light)).foregroundStyle(.white)
-                Spacer()
-                Text(sen(total)).font(.app(size: 14)).foregroundStyle(TeslaDark.labelGrey)
+    private func headline(_ name: String, _ total: Double, _ color: Color) -> some View {
+        let top = max(tesla.total, mazda.total)
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(name.uppercased()).font(.app(size: 11.5)).foregroundStyle(TeslaDark.rowLabel)
+            Text(rm(total)).font(.app(size: 32, weight: .light)).foregroundStyle(.white)
+                .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 2)
+            Text(sen(total)).font(.app(size: 13)).foregroundStyle(TeslaDark.labelGrey)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(TSurface.line)
+                    Capsule().fill(color).frame(width: top > 0 ? g.size.width * total / top : 0)
+                }
             }
+            .frame(height: 5).padding(.top, 10)
         }
     }
 
     private func line(_ l: String, _ v: String) -> some View {
         HStack {
             Text(l).foregroundStyle(TeslaDark.rowLabel)
-            Spacer()
+            Spacer(minLength: 4)
             Text(v).foregroundStyle(TeslaDark.labelGrey)
         }
-        .font(.app(size: 13))
+        .font(.app(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
     }
 
-    private func teslaBox(win: Bool, saving: Double) -> some View {
-        box(win: win, strip: win ? "Tesla saves \(rm(saving))" : nil) {
-            VStack(alignment: .leading, spacing: 12) {
-                headline("Tesla Model 3", tesla.total)
-                TSegment(items: ["Solar", "Night"], selected: source) { source = $0 }
-                VStack(spacing: 6) {
-                    line("Energy used", String(format: "%.2f kWh", tesla.kWh))
+    private func teslaBox() -> some View {
+        let win = cheaperTesla
+        return card(win: win, strip: win ? "Saves \(rm(abs(mazda.total - tesla.total))) · \(savingPct)% less" : nil) {
+            VStack(alignment: .leading, spacing: 0) {
+                headline("Tesla Model 3", tesla.total, TSurface.green)
+                Rectangle().fill(TSurface.line).frame(height: 0.5).padding(.vertical, 12)
+                VStack(spacing: 7) {
+                    line("Energy", String(format: "%.2f kWh", tesla.kWh))
                     line("Electricity", rm(tesla.electricity))
-                    line("Upkeep (tyres, alignment)", rm(tesla.upkeep))
+                    line("Upkeep", rm(tesla.upkeep))
                 }
+                TSegment(items: ["Solar", "Night"], selected: source) { source = $0 }
+                    .padding(.top, 12).padding(.horizontal, -8)
             }
         }
     }
 
-    private func mazdaBox(win: Bool, saving: Double) -> some View {
-        box(win: win, strip: win ? "Mazda saves \(rm(saving))" : nil) {
-            VStack(alignment: .leading, spacing: 12) {
-                headline("Mazda CX-3", mazda.total)
-                VStack(spacing: 6) {
-                    line("Petrol used", String(format: "%.2f L", mazda.litres))
-                    line("Price per litre", rm(petrol))
+    private func mazdaBox() -> some View {
+        let win = !cheaperTesla
+        return card(win: win, strip: win ? "Saves \(rm(abs(mazda.total - tesla.total))) · \(savingPct)% less" : nil) {
+            VStack(alignment: .leading, spacing: 0) {
+                headline("Mazda CX-3", mazda.total, TeslaDark.rowLabel)
+                Rectangle().fill(TSurface.line).frame(height: 0.5).padding(.vertical, 12)
+                VStack(spacing: 7) {
+                    line("Petrol", String(format: "%.2f L", mazda.litres))
+                    line(TripPage.num(kmLDefault) + " km/L", rm(petrol) + "/L")
                     line("Servicing", "Excluded")
                 }
             }
@@ -174,18 +189,42 @@ struct TripCostBody: View {
     }
 }
 
-/// Slider row: title, value on the right, range under the slider.
-struct TripCostSlider: View {
-    let title: String
-    let icon: String
-    @Binding var value: Double
-    let range: ClosedRange<Double>
-    let step: Double
-    let unit: String
-    var last = false
+/// Distance ruler: a native horizontal scroll view of 1 km ticks that snaps to each km under a fixed centre line.
+struct DistanceRuler: View {
+    @Binding var km: Double
+    let lo: Int
+    let hi: Int
+    @State private var id: Int?
+    private let step: CGFloat = 14
 
     var body: some View {
-        TripSliderRow(title: title, icon: icon, value: $value, range: range, step: step, unit: unit, last: last)
+        GeometryReader { g in
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(lo...hi, id: \.self) { k in
+                        VStack(spacing: 3) {
+                            Text(k % 5 == 0 ? "\(k)" : " ").font(.app(size: 11)).foregroundStyle(TeslaDark.rowLabel).fixedSize()
+                            Spacer(minLength: 0)
+                            Rectangle().fill(k % 5 == 0 ? TeslaDark.dim : TSurface.line).frame(width: 1, height: k % 5 == 0 ? 28 : 15)
+                        }
+                        .frame(width: step, height: 54)
+                        .id(k)
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.horizontal, (g.size.width - step) / 2)
+            }
+            .scrollPosition(id: $id, anchor: .center)
+            .scrollTargetBehavior(.viewAligned)
+            .overlay {
+                Rectangle().fill(.white).frame(width: 2, height: 54).clipShape(Capsule()).allowsHitTesting(false)
+            }
+            .mask(LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .leading, endPoint: .trailing))
+        }
+        .onAppear { id = min(max(Int(km), lo), hi) }
+        .onChange(of: id) { _, v in if let v, Double(v) != km { km = Double(v) } }
+        .onChange(of: km) { _, v in if id != Int(v) { id = Int(v) } }
+        .sensoryFeedback(.selection, trigger: id)
     }
 }
 
@@ -201,7 +240,7 @@ struct TripCostSettingsPage: View {
                 row("Tesla Model 3", icon: "bolt.car", "efficiency, tyres, alignment") { CostTeslaPage() }
                 row("Mazda CX-3", icon: "fuelpump", "petrol price", last: true) { CostMazdaPage() }
                 TCaption(text: "Calculator")
-                row("Sliders", icon: "slider.horizontal.3", "defaults and ranges") { CostSlidersPage() }
+                row("Distance ruler", icon: "ruler", "default and range") { CostSlidersPage() }
                 row("How costs are worked out", icon: "info.circle", "", last: true) { CostExplainerPage() }
             }
         }
@@ -261,7 +300,7 @@ struct CostTeslaPage: View {
         ScrollView {
             VStack(spacing: 0) {
                 TCaption(text: "Consumption")
-                TRow("Default", icon: "gauge.with.dots.needle.50percent") { TValueField(value: $whDefault, unit: "Wh/km", focus: $focus, key: "w") }
+                TRow("Consumption (at the battery)", icon: "gauge.with.dots.needle.50percent") { TValueField(value: $whDefault, unit: "Wh/km", focus: $focus, key: "w") }
                 TripSliderRow(title: "Charging efficiency", icon: "powerplug", value: $eff, range: 80...100, step: 1, unit: "%", last: true)
                 TCaption(text: "Upkeep")
                 TRow("Tyres, per set", icon: "circle.dashed") { TValueField(value: $tyrePrice, unit: "RM", focus: $focus, key: "tp") }
@@ -301,12 +340,6 @@ struct CostMazdaPage: View {
 }
 
 struct CostSlidersPage: View {
-    @AppStorage(CostKeys.whDefault) private var whDefault = 140.0
-    @AppStorage(CostKeys.whMin) private var whMin = 100.0
-    @AppStorage(CostKeys.whMax) private var whMax = 250.0
-    @AppStorage(CostKeys.kmLDefault) private var kmLDefault = 8.0
-    @AppStorage(CostKeys.kmLMin) private var kmLMin = 4.0
-    @AppStorage(CostKeys.kmLMax) private var kmLMax = 16.0
     @AppStorage(CostKeys.distDefault) private var distDefault = 20.0
     @AppStorage(CostKeys.distMin) private var distMin = 1.0
     @AppStorage(CostKeys.distMax) private var distMax = 100.0
@@ -315,22 +348,17 @@ struct CostSlidersPage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                group("Tesla consumption", "Wh/km", $whDefault, $whMin, $whMax, "w")
-                group("Mazda consumption", "km/L", $kmLDefault, $kmLMin, $kmLMax, "m")
-                group("Distance", "km", $distDefault, $distMin, $distMax, "d")
+                TCaption(text: "Distance ruler")
+                TRow("Default", icon: "scope") { TValueField(value: $distDefault, unit: "km", focus: $focus, key: "dd") }
+                TRow("Lowest", icon: "arrow.down.to.line") { TValueField(value: $distMin, unit: "km", focus: $focus, key: "dl") }
+                TRow("Highest", icon: "arrow.up.to.line", last: true) { TValueField(value: $distMax, unit: "km", focus: $focus, key: "dh") }
+                TFootnote(text: "The ruler on the Town page starts at the default and runs from the lowest to the highest distance, one km per tick. Tesla and Mazda consumption are set on their own pages.")
+                    .padding(.top, 10)
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .teslaPage("Sliders", black: true)
+        .teslaPage("Distance", black: true)
         .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focus = nil } } }
-    }
-
-    @ViewBuilder
-    private func group(_ title: String, _ unit: String, _ def: Binding<Double>, _ lo: Binding<Double>, _ hi: Binding<Double>, _ k: String) -> some View {
-        TCaption(text: title)
-        TRow("Default", icon: "scope") { TValueField(value: def, unit: unit, focus: $focus, key: k + "d") }
-        TRow("Lowest", icon: "arrow.down.to.line") { TValueField(value: lo, unit: unit, focus: $focus, key: k + "l") }
-        TRow("Highest", icon: "arrow.up.to.line", last: true) { TValueField(value: hi, unit: unit, focus: $focus, key: k + "h") }
     }
 }
 
