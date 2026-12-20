@@ -401,6 +401,9 @@ enum TripCostMath {
         var grid: Double { solar + afa + sst * (solar + afa) + kwtbb * solar }
     }
 
+    /// Money to the sen, halves rounded up (20 km / 8 km/L x RM1.99 = 4.975 -> RM4.98, as on paper).
+    static func sen(_ v: Double) -> Double { ((v + 1e-9) * 100).rounded() / 100 }
+
     static func wallKWhPerKm(whPerKm: Double, eff: Double) -> Double { (whPerKm / eff) / 1000 }
 
     static func tesla(km: Double, whPerKm: Double, eff: Double, rate: Double, upkeepPerKm: Double) -> (total: Double, kWh: Double, electricity: Double, upkeep: Double) {

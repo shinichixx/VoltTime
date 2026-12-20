@@ -75,7 +75,7 @@ struct TripCostBody: View {
     private var mazda: (total: Double, litres: Double) { (mazdaFuel.total + mazdaServiceCost, mazdaFuel.litres) }
 
     private func clamp(_ v: Double, _ lo: Double, _ hi: Double) -> Double { min(max(v, lo), max(lo, hi)) }
-    private func rm(_ v: Double) -> String { "RM" + v.formatted(.number.locale(Num.en).precision(.fractionLength(2))) }
+    private func rm(_ v: Double) -> String { "RM" + TripCostMath.sen(v).formatted(.number.locale(Num.en).precision(.fractionLength(2))) }
     private func sen(_ total: Double) -> String { km > 0 ? String(format: "%.1f sen/km", total / km * 100) : "–" }
 
     private var cheaperTesla: Bool { tesla.total <= mazda.total }
