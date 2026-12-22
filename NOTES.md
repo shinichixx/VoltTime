@@ -171,6 +171,7 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Tesla/Mazda settings: the "Consumption" label is no longer cut off (narrower stepper value field `TValueField(width:)`, tighter −/+ spacing, title has layout priority), and the − button now sits next to the value.
 - `TValueField` shows commas (grouping on, en_US) and puts "RM" in front of the number (RM2,600). Values are still stored as plain numbers, so backups are unaffected.
 - Commas also added to `rm0` (Trip), `CarModel.kmText`, Location km text, battery history max km, `ChargeMath.rm`. Use `Num.whole` / `Num.en` for any new number display.
+- Trip Calculator subtitle is "Your trip cost against the petrol car" for both Town and Travel.
 - Why: Ridhuan's screenshot showed 2600 RM, 50000 km and a truncated label. Untested on device.
 
 ## Build 348: AFA fetched monthly

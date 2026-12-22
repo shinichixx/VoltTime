@@ -185,7 +185,7 @@ struct TripPage: View {
                     .foregroundStyle(.white)
                     .frame(height: 32)
                     .padding(.top, PageTitle.top)
-                Text(tripView == 0 ? "Tesla against the Mazda, per trip" : "Your trip cost against the petrol car")
+                Text("Your trip cost against the petrol car")
                     .font(.app(size: 15))
                     .foregroundStyle(TeslaDark.rowLabel)
                     .padding(.top, 54)
