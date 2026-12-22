@@ -185,7 +185,7 @@ struct TripPage: View {
                     .foregroundStyle(.white)
                     .frame(height: 32)
                     .padding(.top, PageTitle.top)
-                Text(tripView == 0 ? "Tesla against the Mazda, per trip" : "Your trip cost against the petrol car")
+                Text("Your trip cost against the petrol car")
                     .font(.app(size: 15))
                     .foregroundStyle(TeslaDark.rowLabel)
                     .padding(.top, 54)
@@ -424,7 +424,7 @@ struct TripPage: View {
 
     // MARK: Cost bars (build 323, Tesla style): muted shapes, labels inside, arrow for the saving
 
-    private func rm0(_ v: Double) -> String { "RM\(Int(v.rounded()))" }
+    private func rm0(_ v: Double) -> String { "RM" + Num.whole(v) }
     private static let blueEdge = Color(red: 0.37, green: 0.53, blue: 0.91)
     private static let greenEdge = Color(red: 0.24, green: 0.64, blue: 0.42)
 

@@ -586,7 +586,7 @@ enum BatteryAlerts {
 
     static func health(_ pct: Double, maxKm: Double?) {
         let level = pct < 70 ? 2 : (pct < 80 ? 1 : 0)
-        let body = String(format: "%.1f%%", pct) + (maxKm.map { " · Max \(Int($0.rounded())) km" } ?? "")
+        let body = String(format: "%.1f%%", pct) + (maxKm.map { " · Max \(Num.whole($0)) km" } ?? "")
         step(level, key: healthLevelKey, enabled: healthKey,
              title: level == 2 ? "Battery health below 70%" : "Battery health below 80%", body: body,
              normal: ("Battery health back above 80%", body))

@@ -890,7 +890,7 @@ struct CarLocationPage: View {
         guard let co = coord else { return "—" }
         let m = CLLocation(latitude: co.latitude, longitude: co.longitude).distance(from: CLLocation(latitude: p.lat, longitude: p.lon))
         if m < 1000 { return "\(Int((m / 10).rounded()) * 10) m" }
-        return m < 10_000 ? String(format: "%.1f km", m / 1000) : "\(Int((m / 1000).rounded())) km"
+        return m < 10_000 ? String(format: "%.1f km", m / 1000) : "\(Num.whole(m / 1000)) km"
     }
 
     /// "Today", "3 Days Ago", "1 Week Ago"…

@@ -170,7 +170,7 @@ enum Fmt {
         "\(minutes / 60)h " + String(format: "%02dm", minutes % 60)
     }
 
-    static func rm(_ v: Double) -> String { "RM " + String(format: "%.2f", v) }
+    static func rm(_ v: Double) -> String { "RM " + v.formatted(.number.locale(Locale(identifier: "en_US")).precision(.fractionLength(2))) }
 
     static func clock(_ d: Date, calendar: Calendar) -> String {
         let h = calendar.component(.hour, from: d), m = calendar.component(.minute, from: d)

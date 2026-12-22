@@ -284,17 +284,19 @@ struct TValueField: View {
     let unit: String
     var focus: FocusState<String?>.Binding
     let key: String
+    var width: CGFloat = 64
 
     var body: some View {
         HStack(spacing: 5) {
-            TextField("0", value: $value, format: .number.grouping(.never).precision(.fractionLength(0...4)))
+            if unit == "RM" { Text(unit).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel) }
+            TextField("0", value: $value, format: .number.locale(Num.en).grouping(.automatic).precision(.fractionLength(0...4)))
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing)
                 .font(.app(size: 15))
                 .foregroundStyle(.white)
-                .frame(width: 64)
+                .frame(width: width)
                 .focused(focus, equals: key)
-            Text(unit).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel)
+            if unit != "RM" { Text(unit).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel) }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
