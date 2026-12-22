@@ -167,6 +167,12 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - 347: Fix for 346: the scrolling route line (`MarqueeText`) made the whole Town page wider than the screen because its long text took part in layout. The text is now measured in a background and drawn in a clipped overlay, so the line is always exactly the page width. Untested on device.
 - 349: Tesla Model 3 settings page (`CostTeslaPage`) revamped to mockup A (mockups/trip_vehicle_settings_revamp.png). Top card shows live upkeep RM/km with a tyres-vs-alignment bar; rows grouped into rounded cards Consumption / Tyres / Alignment; Consumption has − / + buttons beside the Wh/km field; the long footnote is gone (the live result replaces it). Mazda CX-3 page got the same treatment (RM per km petrol + service card; helpers `TCostHero/TCostCard/TCostLine` shared). On Town, tapping the Tesla or Mazda option card opens its settings page. Same keys and values as before, so backups are unaffected. Untested on device.
 
+## Build 350: settings page layout and thousands commas
+- Tesla/Mazda settings: the "Consumption" label is no longer cut off (narrower stepper value field `TValueField(width:)`, tighter −/+ spacing, title has layout priority), and the − button now sits next to the value.
+- `TValueField` shows commas (grouping on, en_US) and puts "RM" in front of the number (RM2,600). Values are still stored as plain numbers, so backups are unaffected.
+- Commas also added to `rm0` (Trip), `CarModel.kmText`, Location km text, battery history max km, `ChargeMath.rm`. Use `Num.whole` / `Num.en` for any new number display.
+- Why: Ridhuan's screenshot showed 2600 RM, 50000 km and a truncated label. Untested on device.
+
 ## Build 348: AFA fetched monthly
 - `AFAFeed.swift`: at app open / return to front (max every 6 h) reads the public Suruhanjaya Tenaga page st.gov.my/AFA (no API; the chart data is a JS list `{ month, year, rate }` in RM/kWh) and records the AFA in `tariff.afa` (sen). Solar kWh / Night grid kWh and every bill maths already follow `Tariff.afa`, so they update by themselves.
 - Never overwrites a month already recorded by hand or from a bill; only months the feed filled (`tariff.afaAuto`) are refreshed. Typing a rate removes the auto mark. Rate row shows "AFA from Suruhanjaya Tenaga".

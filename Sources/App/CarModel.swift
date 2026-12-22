@@ -914,7 +914,7 @@ final class CarModel: ObservableObject {
     }
 
     /// "290 km", "4.2 km" under 10 km.
-    static func kmText(_ km: Double) -> String { km < 10 ? String(format: "%.1f km", km) : "\(Int(km.rounded())) km" }
+    static func kmText(_ km: Double) -> String { km < 10 ? String(format: "%.1f km", km) : "\(Num.whole(km)) km" }
 
     /// Town the car is in, from Tessie's address ("Kemaman, Terengganu, Malaysia" → "Kemaman").
     var townWord: String? {

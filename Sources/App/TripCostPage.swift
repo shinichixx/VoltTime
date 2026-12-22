@@ -529,7 +529,7 @@ struct TCostLine<T: View>: View {
         HStack(spacing: 14) {
             Image(systemName: icon).font(.system(size: 18, weight: .light)).foregroundStyle(TSurface.icon).frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.app(size: 15)).foregroundStyle(.white).lineLimit(1)
+                Text(title).font(.app(size: 15)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8).layoutPriority(1)
                 if let subtitle { Text(subtitle).font(.app(size: 12)).foregroundStyle(TeslaDark.rowLabel) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -571,9 +571,9 @@ struct CostTeslaPage: View {
                 TCaption(text: "Consumption")
                 TCostCard {
                     TCostLine(icon: "gauge.with.dots.needle.50percent", title: "Consumption", subtitle: "At the battery") {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 4) {
                             TRoundButton(name: "minus") { whDefault = max(0, whDefault - 1) }
-                            TValueField(value: $whDefault, unit: "Wh/km", focus: $focus, key: "w")
+                            TValueField(value: $whDefault, unit: "Wh/km", focus: $focus, key: "w", width: 40)
                             TRoundButton(name: "plus") { whDefault += 1 }
                         }
                     }
@@ -619,9 +619,9 @@ struct CostMazdaPage: View {
                     TCostLine(icon: "fuelpump", title: "Petrol price") { TValueField(value: $petrol, unit: "RM/L", focus: $focus, key: "p") }
                     TCostDivider()
                     TCostLine(icon: "gauge.with.dots.needle.50percent", title: "Consumption", subtitle: "Default") {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 4) {
                             TRoundButton(name: "minus") { kmLDefault = max(0, kmLDefault - 0.5) }
-                            TValueField(value: $kmLDefault, unit: "km/L", focus: $focus, key: "k")
+                            TValueField(value: $kmLDefault, unit: "km/L", focus: $focus, key: "k", width: 40)
                             TRoundButton(name: "plus") { kmLDefault += 0.5 }
                         }
                     }
