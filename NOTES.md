@@ -179,3 +179,9 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Never overwrites a month already recorded by hand or from a bill; only months the feed filled (`tariff.afaAuto`) are refreshed. Typing a rate removes the auto mark. Rate row shows "AFA from Suruhanjaya Tenaga".
 - Fails quietly (offline, page layout changed): the latest recorded AFA keeps being used, as before. If it stops working, the regex in `AFAFeed.parse` is the place to look.
 - Why: Ridhuan wanted the kWh costs to change every month without entering the AFA. Untested on device.
+
+## Build 351: Energy Value chart matches Tesla
+- `ValueBarsView` (ImpactValue.swift): year bars are thin (about 15% of the slot, max 4.5 pt) like Tesla; the peak RM label sits close to its line (spacing 2).
+- Month labels are Jan Feb Mar (abbreviated) instead of J F M, 10 pt, one per slot.
+- Months with no value yet show a dim green dot and a dim label instead of nothing. Applies to charts of 12 bars or fewer (also zero days in a week).
+- Why: Ridhuan compared with the Tesla app screenshot. Untested on device.
