@@ -329,7 +329,7 @@ extension EnergyStore {
             }
             let n = vals.count
             return (vals, starts.enumerated().map { i, d in
-                if n <= 12 { return String(d.formatted(.dateTime.month(.narrow))) }
+                if n <= 12 { return d.formatted(.dateTime.month(.abbreviated)) }
                 return i == 0 || i == n - 1 || i == n / 2 ? d.formatted(.dateTime.month(.abbreviated).year(.twoDigits)) : nil
             })
         }
@@ -361,12 +361,12 @@ struct ValueBarsView: View {
 
     var body: some View {
         let mx = values.max() ?? 0
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(RM.text(mx)).font(.app(size: 10)).foregroundStyle(TeslaDark.rowLabel)
             GeometryReader { g in
                 let n = max(values.count, 1)
                 let step = g.size.width / CGFloat(n)
-                let bw = n > 14 ? max(2, min(3.5, step * 0.45)) : min(step * 0.38, 12)
+                let bw = n > 14 ? max(2, min(3.5, step * 0.45)) : min(step * 0.15, 4.5)
                 let peakI = values.firstIndex(of: mx) ?? 0
                 ZStack(alignment: .topLeading) {
                     if mx > 0 {
@@ -375,7 +375,10 @@ struct ValueBarsView: View {
                     }
                     ForEach(values.indices, id: \.self) { i in
                         let h = mx > 0 ? g.size.height * CGFloat(values[i] / mx) : 0
-                        if values[i] > 0 {
+                        if values[i] <= 0 && n <= 12 {
+                            Circle().fill(Self.green.opacity(0.3)).frame(width: 4, height: 4)
+                                .position(x: step * (CGFloat(i) + 0.5), y: g.size.height - 2)
+                        } else if values[i] > 0 {
                             RoundedRectangle(cornerRadius: min(bw / 2, 2.5), style: .continuous)
                                 .fill(Self.green)
                                 .frame(width: bw, height: max(h, 2))
@@ -391,8 +394,9 @@ struct ValueBarsView: View {
                 ForEach(labels.indices, id: \.self) { i in
                     if let l = labels[i] {
                         let first = i == 0, last = i == labels.count - 1, every = labels.allSatisfy { $0 != nil }
-                        Text(l).font(.app(size: 10)).foregroundStyle(TeslaDark.rowLabel)
-                            .fixedSize()
+                        Text(l).font(.app(size: 10))
+                            .foregroundStyle(every && values[i] <= 0 ? TeslaDark.rowLabel.opacity(0.45) : TeslaDark.rowLabel)
+                            .lineLimit(1).fixedSize()
                             .frame(width: every ? step : 60, alignment: every ? .center : first ? .leading : last ? .trailing : .center)
                             .position(x: every ? step * (CGFloat(i) + 0.5) : first ? 30 : last ? g.size.width - 30 : step * (CGFloat(i) + 0.5),
                                       y: 7)
