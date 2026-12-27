@@ -185,3 +185,8 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Month labels are Jan Feb Mar (abbreviated) instead of J F M, 10 pt, one per slot.
 - Months with no value yet show a dim green dot and a dim label instead of nothing. Applies to charts of 12 bars or fewer (also zero days in a week).
 - Why: Ridhuan compared with the Tesla app screenshot. Untested on device.
+
+## Build 352: Energy Value week and month views
+- Week labels are Sun Mon Tue (abbreviated) instead of S M T.
+- Month view (days, 15–31 bars) shows a small dim green dot for days with no value yet, like the year view; bars stay thin.
+- Why: Ridhuan asked for the build 351 look on Week and Month too. Untested on device.

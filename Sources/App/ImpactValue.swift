@@ -306,7 +306,7 @@ extension EnergyStore {
             if period == .week {
                 return (vals, (0..<n).map { i in
                     let day = cal.date(byAdding: .day, value: i, to: r.start) ?? r.start
-                    return String(day.formatted(.dateTime.weekday(.narrow)))
+                    return String(day.formatted(.dateTime.weekday(.abbreviated)))
                 })
             }
             return (vals, (0..<n).map { i in
@@ -375,9 +375,10 @@ struct ValueBarsView: View {
                     }
                     ForEach(values.indices, id: \.self) { i in
                         let h = mx > 0 ? g.size.height * CGFloat(values[i] / mx) : 0
-                        if values[i] <= 0 && n <= 12 {
-                            Circle().fill(Self.green.opacity(0.3)).frame(width: 4, height: 4)
-                                .position(x: step * (CGFloat(i) + 0.5), y: g.size.height - 2)
+                        if values[i] <= 0 && (n <= 12 || (n > 14 && n <= 31)) {
+                            let dot: CGFloat = n > 14 ? 3 : 4
+                            Circle().fill(Self.green.opacity(0.3)).frame(width: dot, height: dot)
+                                .position(x: step * (CGFloat(i) + 0.5), y: g.size.height - dot / 2)
                         } else if values[i] > 0 {
                             RoundedRectangle(cornerRadius: min(bw / 2, 2.5), style: .continuous)
                                 .fill(Self.green)
