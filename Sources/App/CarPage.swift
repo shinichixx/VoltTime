@@ -169,6 +169,7 @@ struct CarView2: View {
     var active = true
     var topInset: CGFloat = 42
     @State private var sliderLimit: Double?
+    @State private var limitGrab: CGFloat?     // finger x minus circle x when the drag began
     @State private var limitArmed = false     // press and hold 0.5 s before the limit slider moves
     @State private var scroll: CGFloat = 0
     @EnvironmentObject private var fx: PagerFX
@@ -415,42 +416,65 @@ struct CarView2: View {
                     let w = g.size.width
                     ZStack(alignment: .leading) {
                         Capsule().fill(K.track).frame(height: 4.4)
-                        // Grey tick lines at 50, 55 ... 95 % fade in once the hold is armed (like the Tesla app).
-                        ForEach(Array(stride(from: 50, through: 95, by: 5)), id: \.self) { p in
-                            Rectangle().fill(Color(white: 0.45)).frame(width: 1, height: 16)
-                                .offset(x: w * CGFloat(p) / 100 - 0.5)
+                        Capsule().fill(c.charging ? K.sliderGreen : (c.soc ?? 0) < 20 ? CarColors.amber : K.sliderGreen)
+                            .frame(width: max(4, w * (c.soc ?? 0) / 100), height: 4.4)
+                        // Tick bars at 50, 60 ... 90 % fade in after the hold (Home Assistant car view look):
+                        // thin grey up to 70 %, thicker and whiter at 80 and 90 %.
+                        ForEach([50, 60, 70, 80, 90], id: \.self) { p in
+                            let strong = p >= 80
+                            RoundedRectangle(cornerRadius: 1).fill(Color(white: strong ? 0.78 : 0.42))
+                                .frame(width: strong ? 3 : 2, height: 16)
+                                .offset(x: w * CGFloat(p) / 100 - (strong ? 1.5 : 1))
                                 .opacity(limitArmed ? 1 : 0)
                         }
                         .animation(.easeInOut(duration: 0.25), value: limitArmed)
-                        Capsule().fill(c.charging ? K.sliderGreen : (c.soc ?? 0) < 20 ? CarColors.amber : K.sliderGreen)
-                            .frame(width: max(4, w * (c.soc ?? 0) / 100), height: 4.4)
                         Circle().fill(K.boxText).frame(width: limitArmed ? 19 : 15, height: limitArmed ? 19 : 15)
                             .overlay(Circle().stroke(.white, lineWidth: 1.5).padding(-3).opacity(limitArmed ? 1 : 0))
                             .offset(x: w * limit / 100 - (limitArmed ? 9.5 : 7.5))
                     }
                     .frame(height: 30)
-                    .contentShape(Rectangle())
-                    // A quick swipe goes to the page swipe; press and hold half a second to move the limit.
-                    .gesture(LongPressGesture(minimumDuration: 0.5).sequenced(before: DragGesture(minimumDistance: 0))
-                        .onChanged { v in
-                            guard case .second(true, let drag) = v else { return }
-                            if !limitArmed {
-                                limitArmed = true
-                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            }
-                            if let drag {
-                                let v = min(max((drag.location.x / w * 100).rounded(), 50), 100)
-                                if v != sliderLimit {
-                                    if sliderLimit != nil { UISelectionFeedbackGenerator().selectionChanged() }   // light tick per 1 %
-                                    sliderLimit = v
+                    .coordinateSpace(name: "limitTrack")
+                    // Only the white circle takes the touch: press and hold it 0.5 s (medium haptic), then drag.
+                    // Anywhere else the touch falls through, so a swipe or a tap never changes the limit and a
+                    // sideways swipe still changes page. The drag is relative to where the finger first touched
+                    // the circle, so the circle never jumps to the finger.
+                    .overlay(alignment: .leading) {
+                        Color.clear
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                            .offset(x: w * limit / 100 - 22)
+                            .gesture(LongPressGesture(minimumDuration: 0.5)
+                                .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("limitTrack")))
+                                .onChanged { v in
+                                    guard case .second(true, let drag) = v else { return }
+                                    if !limitArmed {
+                                        limitArmed = true
+                                        limitGrab = nil
+                                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                    }
+                                    guard let drag else { return }
+                                    let start = model.pendingLimit ?? c.limit ?? 80
+                                    if limitGrab == nil { limitGrab = drag.location.x - w * (sliderLimit ?? start) / 100 }
+                                    let raw = min(max((drag.location.x - (limitGrab ?? 0)) / w * 100, 50), 100)
+                                    // Every 10 % is a slot: within 2 % of it the circle drops in and stays.
+                                    let slot = (raw / 10).rounded() * 10
+                                    let inSlot = abs(raw - slot) <= 2 && slot >= 50 && slot <= 100
+                                    let v2 = inSlot ? slot : raw.rounded()
+                                    if v2 != sliderLimit {
+                                        if sliderLimit != nil {
+                                            if inSlot { UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.8) }
+                                            else { UISelectionFeedbackGenerator().selectionChanged() }   // light tick per 1 %
+                                        }
+                                        sliderLimit = v2
+                                    }
                                 }
-                            }
-                        }
-                        .onEnded { _ in
-                            if let s = sliderLimit { model.setLimit(s) }
-                            sliderLimit = nil
-                            limitArmed = false
-                        })
+                                .onEnded { _ in
+                                    if let s = sliderLimit { model.setLimit(s) }
+                                    sliderLimit = nil
+                                    limitGrab = nil
+                                    limitArmed = false
+                                })
+                    }
                 }
                 .frame(height: 30)
                 .padding(.top, 12.7)

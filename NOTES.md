@@ -190,3 +190,8 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Week labels are Sun Mon Tue (abbreviated) instead of S M T.
 - Month view (days, 15–31 bars) shows a small dim green dot for days with no value yet, like the year view; bars stay thin.
 - Why: Ridhuan asked for the build 351 look on Week and Month too. Untested on device.
+
+## Build 353: charge limit slider, hold the circle (thread "Copy Tesla charge limit slider")
+- Why: in 345 the hold area was the whole track and the limit jumped to the finger, so a hold anywhere changed it. Now only the white circle (44 pt hit area) takes the touch; hold 0.5 s (medium haptic), then the drag is relative to where the finger grabbed it (no jump). Swipes and taps elsewhere do nothing (`CarPage.chargingPanel`).
+- Ticks now every 10% (50-90) as in the Home Assistant car card: thin grey to 70%, thicker and whiter at 80 and 90; drawn above the green fill.
+- Slots: within 2% of each 10% the circle drops in and stays, with a rigid haptic; elsewhere a light tick per 1%. Untested on device.
