@@ -203,3 +203,7 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Cloudy morning (read from the live automations, not observed): Solar Excess drops the car to 5 A within a minute and stops it after about 3-4 min.
 - Applied to live HA on 2 Jan 2027, backup `volttime.yaml.bak-20270102` in the HA config root. First real run: Thu 7 Jan 2027, 18:00.
 - Live HA also has automations that are not in this repo (`automations.yaml`: Controller, Solar Excess, "ready by 6am (Saturday 7pm reset)", which puts the ready time back to 06:00 every Saturday 19:00).
+
+## Build 355: power under 1 kW shown in watts
+- My Home flow labels (Solar, Home, Grid, car), the My Car home-meter line and the Charge page "Power" row now show whole watts below 1 kW ("450 W") and one-decimal kW from 950 W ("1.3 kW"), like the Tesla app. Idle (under 50 W) stays "0 kW".
+- One helper: `MyHomeModel.power(_:)` in MyHomeView.swift; `kw(_:)` is still the number-only version.

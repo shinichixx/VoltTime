@@ -30,7 +30,7 @@ struct ChargePage: View {
                     .padding(.bottom, 18)
 
                 HStack(spacing: 8) {
-                    stat("Power", "\(MyHomeModel.kw(model.carW)) kW")
+                    stat("Power", MyHomeModel.power(model.carW))
                     stat("Current now", "\(Int((model.currentNow ?? 0).rounded())) A")
                 }
                 .padding(.bottom, 12)

@@ -270,6 +270,14 @@ final class MyHomeModel: ObservableObject {
 
     // MARK: Display text (same rules as the button-card JavaScript)
 
+    /// Power with its unit: whole watts under 1 kW ("450 W"), else one-decimal kW ("1.3 kW"). Idle stays "0 kW".
+    static func power(_ w: Double?) -> String {
+        let a = abs(w ?? 0)
+        if a < 50 { return "0 kW" }
+        if a < 950 { return "\(Int(a.rounded())) W" }
+        return kw(w) + " kW"
+    }
+
     static func kw(_ w: Double?) -> String {
         let k = abs(w ?? 0) / 1000
         return k < 0.05 ? "0" : String(format: "%.1f", k)
@@ -550,7 +558,7 @@ struct MyHomeView: View {
             }
             anchored(x: w * 0.5064 + 12, y: labelY, bottom: true) {
                 Button { openEnergy(.solar) } label: {
-                    FlowLabel(title: "SOLAR", value: Text("\(MyHomeModel.kw(model.solarW)) kW"), dim: model.offline)
+                    FlowLabel(title: "SOLAR", value: Text("\(MyHomeModel.power(model.solarW))"), dim: model.offline)
                         .padding(.horizontal, 14).padding(.vertical, 8).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -558,7 +566,7 @@ struct MyHomeView: View {
             }
             anchored(x: w * 0.7863, y: labelY, bottom: true) {
                 Button { openEnergy(.home) } label: {
-                    FlowLabel(title: "HOME", value: Text("\(MyHomeModel.kw(model.homeW)) kW"), dim: model.offline)
+                    FlowLabel(title: "HOME", value: Text("\(MyHomeModel.power(model.homeW))"), dim: model.offline)
                         .padding(.horizontal, 14).padding(.vertical, 8).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -606,7 +614,7 @@ struct MyHomeView: View {
 
     /// Grid kW, with the amps from 40 A (main DB 63 A): white, orange above 50 A, red above 60 A.
     private var gridValue: Text {
-        let kw = Text("\(MyHomeModel.kw(model.gridW)) kW")
+        let kw = Text("\(MyHomeModel.power(model.gridW))")
         guard let a = model.gridA.map(abs), a >= 40 else { return kw }
         let color: Color = a > 60 ? GridLimit.red : a > 50 ? GridLimit.orange : .white
         return kw + Text(" · ") + Text("\(Int(a.rounded())) A").foregroundColor(color)
@@ -615,7 +623,7 @@ struct MyHomeView: View {
     private var carLabel: some View {
         let value: Text
         if model.connected {
-            var t = Text("\(MyHomeModel.kw(model.carW)) kW")
+            var t = Text("\(MyHomeModel.power(model.carW))")
             if let soc = model.soc {
                 if model.charging {
                     t = t + Text("  ")
