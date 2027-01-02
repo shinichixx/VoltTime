@@ -557,7 +557,7 @@ struct MyHomeView: View {
             }
             anchored(x: w * 0.5064 + 12, y: labelY, bottom: true) {
                 Button { openEnergy(.solar) } label: {
-                    FlowLabel(title: "SOLAR", value: Text((model.solarW.map(abs) ?? 0) < 10 ? "Idle" : MyHomeModel.power(model.solarW)), dim: model.offline)
+                    FlowLabel(title: "SOLAR", value: Text((model.solarW.map(abs) ?? 0) < 0.5 ? "Idle" : MyHomeModel.power(model.solarW)), dim: model.offline)
                         .padding(.horizontal, 14).padding(.vertical, 8).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
