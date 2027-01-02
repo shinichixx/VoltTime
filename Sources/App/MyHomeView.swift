@@ -270,11 +270,10 @@ final class MyHomeModel: ObservableObject {
 
     // MARK: Display text (same rules as the button-card JavaScript)
 
-    /// Power with its unit: whole watts under 1 kW ("450 W"), else one-decimal kW ("1.3 kW"). Idle stays "0 kW".
+    /// Power with its unit: whole watts under 1 kW ("450 W", idle "0 W"), else one-decimal kW ("1.3 kW").
     static func power(_ w: Double?) -> String {
         let a = abs(w ?? 0)
-        if a < 50 { return "0 kW" }
-        if a < 950 { return "\(Int(a.rounded())) W" }
+        if a < 999.5 { return "\(Int(a.rounded())) W" }
         return kw(w) + " kW"
     }
 
