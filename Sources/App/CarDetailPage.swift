@@ -223,7 +223,6 @@ struct CarDetailPage: View {
             let f = SharedFormat.date("HH:mm", locale: "en_GB")
             return "Charging · " + (mm >= 60 ? "\(mm / 60)h \(mm % 60)m" : "\(mm)m") + " to limit (" + f.string(from: (c.updated ?? Date()).addingTimeInterval(m * 60)) + ")"
         }
-        if c.chargingState == "Complete" { return "Charge complete" }
         return c.cableConnected ? "Plugged in · not charging" : "Not plugged in"
     }
 

@@ -207,3 +207,7 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 ## Build 355: power under 1 kW shown in watts
 - My Home flow labels (Solar, Home, Grid, car), the My Car home-meter line and the Charge page "Power" row now show whole watts below 1 kW ("450 W", idle "0 W") and one-decimal kW from 1 kW ("1.3 kW"). Switch point and idle format were not checked against the HA Tesla Energy page (no HA access from the cloud). Solar shows "Idle" only when it is 0 W (night).
 - One helper: `MyHomeModel.power(_:)` in MyHomeView.swift; `kw(_:)` is still the number-only version.
+
+## Build 356: no "Charge complete" under the battery line
+- When charging is complete, the line under the battery % on My Car (and the car detail page) now shows the usual status (Awake / Asleep etc. with place) instead of "Charge complete".
+- "Complete" stays in the charge limit box, where Ridhuan wants it.

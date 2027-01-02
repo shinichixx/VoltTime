@@ -389,7 +389,6 @@ struct CarView2: View {
             let done = (c.updated ?? Date()).addingTimeInterval(m * 60)
             return (mm >= 60 ? "\(mm / 60)h \(mm % 60)m" : "\(mm)m") + " to charge limit · est. " + Self.finishText(done)
         }
-        if c.chargingState == "Complete" { return "Charge complete" }
         let place = model.whereLine
         // "Driving · Kemaman" already says it: don't repeat "Driving" from the status word
         if model.statusWord != "Driving" { return model.statusWord + " · " + place }
