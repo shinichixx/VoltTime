@@ -16,6 +16,7 @@
 #      The schedule is never switched off: when no charge is needed it stays on, parked at the ready time
 #      (the car does nothing at or above its limit). Every unplug parks it at the next ready time, so plugging
 #      in at home never starts a charge before the night plan.
+#      Friday and Saturday mornings (no night plan) are parked at 10am instead.
 #   4. Five minutes after the start time, if the car is still not charging, Home Assistant starts it.
 #
 # Install
@@ -597,6 +598,10 @@ automation:
   # (ready time minus the safety buffer): whenever you come home in the evening it is still in the future,
   # and the car waits. The night plan then moves it to the real start. Thu/Fri nights: the charging
   # controller stops any Routine night charge; Excess Solar / Off: stopped at night too.
+  # Friday and Saturday mornings have no night plan, so they are parked at 10am instead (Excess Solar has
+  # normally started by then). A Tesla starts at once when plugged in more than 18 hours before its scheduled
+  # start, so on Thu/Fri the ready time stays until 6pm (arriving at 2pm: 6am is 16 h away, 10am would be 20 h);
+  # the 6pm run, or an unplug after 6pm, then writes 10am.
   - id: volttime_rearm
     alias: VoltTime – re-arm schedule on unplug
     mode: restart
@@ -606,7 +611,15 @@ automation:
         from: "on"
         to: "off"
         for: "00:01:00"
+        id: unplugged
+      - trigger: time
+        at: "18:00:00"
+        id: evening
     conditions:
+      - condition: template
+        value_template: >-
+          {{ trigger.id != 'evening' or (now().weekday() in [3, 4]
+             and not is_state('input_select.tesla_charging_mode', 'Fast')) }}
       - condition: template # TRIP
         value_template: >-
           {{ not (is_state('input_boolean.volttime_trip', 'on')
@@ -617,8 +630,12 @@ automation:
         data:
           enabled: "true"
           start_time: >-
-            {% set r = today_at(states('input_datetime.volttime_ready_time')) %}
-            {{ ((r.hour * 60 + r.minute) - (states('input_number.volttime_buffer') | float(15) | int)) % 1440 }}
+            {% set park = today_at(states('input_datetime.volttime_ready_time')) - timedelta(minutes=states('input_number.volttime_buffer') | float(15) | int) %}
+            {% set park = park if park > now() else park + timedelta(days=1) %}
+            {% set ten = today_at('10:00') %}
+            {% set ten = ten if ten > now() else ten + timedelta(days=1) %}
+            {% set t = ten if park.weekday() in [4, 5] and park.date() == ten.date() and not 10 <= now().hour < 18 else park %}
+            {{ t.hour * 60 + t.minute }}
 
   # ---------------------------------------------------------------- trip charge (any night, incl. Thu/Fri)
   - id: volttime_trip_replan
