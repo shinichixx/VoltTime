@@ -205,5 +205,5 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Live HA also has automations that are not in this repo (`automations.yaml`: Controller, Solar Excess, "ready by 6am (Saturday 7pm reset)", which puts the ready time back to 06:00 every Saturday 19:00).
 
 ## Build 355: power under 1 kW shown in watts
-- My Home flow labels (Solar, Home, Grid, car), the My Car home-meter line and the Charge page "Power" row now show whole watts below 1 kW ("450 W", idle "0 W") and one-decimal kW from 1 kW ("1.3 kW"). Switch point and idle format were not checked against the HA Tesla Energy page (no HA access from the cloud).
+- My Home flow labels (Solar, Home, Grid, car), the My Car home-meter line and the Charge page "Power" row now show whole watts below 1 kW ("450 W", idle "0 W") and one-decimal kW from 1 kW ("1.3 kW"). Switch point and idle format were not checked against the HA Tesla Energy page (no HA access from the cloud). Solar shows "Idle" when it is under 10 W (night).
 - One helper: `MyHomeModel.power(_:)` in MyHomeView.swift; `kw(_:)` is still the number-only version.
