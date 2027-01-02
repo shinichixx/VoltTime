@@ -199,7 +199,7 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 ## Build 354: Friday and Saturday schedule parked at 10am (Home Assistant only, no app change)
 - Problem: the car showed a 6:00 start on Fri/Sat mornings, charged about 13 s, then the live "Tesla Charging - Controller" stopped it (no-charge nights until 7am). Source: `volttime_rearm` parks the schedule at ready time minus buffer (live values 06:00 and 0 min) on every unplug, and no night plan runs Thu/Fri evenings to move it.
 - Now `volttime_rearm` writes 10:00 when the next ready time falls on a Fri or Sat. Ridhuan picked 10am because Excess Solar has normally started by then.
-- The car only knows a clock time, so 10:00 is written only after that day's 10:00 has passed; an unplug before that gets the ready time first. A second trigger at 19:00 on Thu/Fri (not in Fast mode, not during a Trip charge) moves it to 10:00.
+- Tesla starts at once when plugged in with the next start more than 18 hours away and not the same day (owner's manual). So on Thu/Fri the ready time stays until 18:00 (arriving 14:00: 06:00 is 16 h away, 10:00 would be 20 h). A second trigger at 18:00 on Thu/Fri (not in Fast mode, not during a Trip charge), or any unplug after 18:00, then writes 10:00. Saturday goes back to the ready time for Sunday.
 - Cloudy morning (read from the live automations, not observed): Solar Excess drops the car to 5 A within a minute and stops it after about 3-4 min.
-- Applied to live HA on 2 Jan 2027, backup `volttime.yaml.bak-20270102` in the HA config root. First real run: Thu 7 Jan 2027, 19:00.
+- Applied to live HA on 2 Jan 2027, backup `volttime.yaml.bak-20270102` in the HA config root. First real run: Thu 7 Jan 2027, 18:00.
 - Live HA also has automations that are not in this repo (`automations.yaml`: Controller, Solar Excess, "ready by 6am (Saturday 7pm reset)", which puts the ready time back to 06:00 every Saturday 19:00).
