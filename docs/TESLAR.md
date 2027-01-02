@@ -163,7 +163,7 @@ All in **Application Support** (private to the app), following Apple's guideline
 
 File: `homeassistant/volttime.yaml`.
 
-Helpers `input_*.volttime_*` and automations that do the actual charging work: plan tonight's charge, ask where you're going tomorrow (10 pm default = destination 1), reminders, re-plan on limit change, make sure charging started, re-arm on unplug, Trip charge (plan / start / check by Wall Connector power / finish), morning reset. The Tesla Charging – Controller automation runs the Off / Routine / Excess Solar / Fast modes. Teslar only sets the helpers.
+Helpers `input_*.volttime_*` and automations that do the actual charging work: plan tonight's charge, ask where you're going tomorrow (10 pm default = destination 1), reminders, re-plan on limit change, make sure charging started, re-arm on unplug (parks the car's schedule at the ready time; Friday and Saturday mornings at 10 am), Trip charge (plan / start / check by Wall Connector power / finish), morning reset. The Tesla Charging – Controller automation runs the Off / Routine / Excess Solar / Fast modes. Teslar only sets the helpers.
 
 ---
 

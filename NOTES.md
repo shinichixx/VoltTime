@@ -195,3 +195,11 @@ Sideloaded unsigned iOS app (iOS 17, SwiftUI, XcodeGen `project.yml`). CI is the
 - Why: in 345 the hold area was the whole track and the limit jumped to the finger, so a hold anywhere changed it. Now only the white circle (44 pt hit area) takes the touch; hold 0.5 s (medium haptic), then the drag is relative to where the finger grabbed it (no jump). Swipes and taps elsewhere do nothing (`CarPage.chargingPanel`).
 - Ticks now every 10% (50-90) as in the Home Assistant car card: thin grey to 70%, thicker and whiter at 80 and 90; drawn above the green fill.
 - Slots: within 2% of each 10% the circle drops in and stays, with a rigid haptic; elsewhere a light tick per 1%. Untested on device.
+
+## Build 354: Friday and Saturday schedule parked at 10am (Home Assistant only, no app change)
+- Problem: the car showed a 6:00 start on Fri/Sat mornings, charged about 13 s, then the live "Tesla Charging - Controller" stopped it (no-charge nights until 7am). Source: `volttime_rearm` parks the schedule at ready time minus buffer (live values 06:00 and 0 min) on every unplug, and no night plan runs Thu/Fri evenings to move it.
+- Now `volttime_rearm` writes 10:00 when the next ready time falls on a Fri or Sat. Ridhuan picked 10am because Excess Solar has normally started by then.
+- The car only knows a clock time, so 10:00 is written only after that day's 10:00 has passed; an unplug before that gets the ready time first. A second trigger at 19:00 on Thu/Fri (not in Fast mode, not during a Trip charge) moves it to 10:00.
+- Cloudy morning (read from the live automations, not observed): Solar Excess drops the car to 5 A within a minute and stops it after about 3-4 min.
+- Applied to live HA on 2 Jan 2027, backup `volttime.yaml.bak-20270102` in the HA config root. First real run: Thu 7 Jan 2027, 19:00.
+- Live HA also has automations that are not in this repo (`automations.yaml`: Controller, Solar Excess, "ready by 6am (Saturday 7pm reset)", which puts the ready time back to 06:00 every Saturday 19:00).
