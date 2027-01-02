@@ -648,7 +648,7 @@ struct CarView2: View {
         }
         if let e = c.energyAddedKWh { parts.append(String(format: "+%.0f kWh this session", e)) }
         // At home: the Wall Connector's meter, as under Model 3 on My Home. Public / Supercharger (or no meter reading): Tessie.
-        let meterKW = model.isHome ? myHome.liveCarW.map { MyHomeModel.kw($0) + " kW" } : nil
+        let meterKW = model.isHome ? myHome.liveCarW.map { MyHomeModel.power($0) } : nil
         let kw = meterKW ?? c.chargerPowerKW.map { String(format: "%.1f kW", $0) } ?? "Charging"
         return Text(([kw] + parts).joined(separator: " · ")).foregroundColor(K.grey)
     }
