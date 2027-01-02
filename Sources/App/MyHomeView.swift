@@ -273,7 +273,7 @@ final class MyHomeModel: ObservableObject {
     /// Power with its unit: whole watts under 1 kW ("450 W", idle "0 W"), else one-decimal kW ("1.3 kW").
     static func power(_ w: Double?) -> String {
         let a = abs(w ?? 0)
-        if a < 999.5 { return "\(Int(a.rounded())) W" }
+        if a < 1000 { return "\(min(999, Int(a.rounded()))) W" }   // 999.6 W stays "999 W", never "1000 W"
         return kw(w) + " kW"
     }
 
